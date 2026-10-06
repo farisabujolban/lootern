@@ -1,0 +1,3 @@
+-- Populate every table using INSERT statements.
+-- Insert referenced rows before rows that depend on them.
+-- Include enough varied data to make the demonstration queries meaningful.

@@ -1,0 +1,3 @@
+-- Define tables based on the group's ER diagram.
+-- Include primary keys, foreign keys, NOT NULL, UNIQUE, and CHECK constraints
+-- where appropriate. Create referenced tables before dependent tables.
