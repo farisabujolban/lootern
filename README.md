@@ -1,7 +1,12 @@
-# Database Course Project
+# Steam Dataset Application
 
 Shared repository for the entire group project, from proposal and database
 design through implementation, reports, and the final demonstration.
+
+The project is a Python web application that uses an LLM agent and
+PostgreSQL to answer natural-language questions about Steam games,
+reviews, pricing, genres, tags, and player statistics. See
+[the proposal](docs/proposal.md) for the submitted scope and planned tools.
 
 ## Project structure
 
@@ -17,7 +22,8 @@ README.md               Setup and group workflow
 ```
 
 The application and testing folders are reserved for later implementation.
-Choose the application technology together before adding framework code.
+The proposal specifies Python, pandas, PostgreSQL, and an LLM agent;
+the orchestration details still need to be agreed before adding framework code.
 
 ## Milestones
 
@@ -73,8 +79,9 @@ Do not commit passwords, connection strings containing credentials, or personal 
 
 ## Project details to complete
 
-- Application name and description:
-- Group members and responsibilities:
+- Application: Steam Dataset Application; see `docs/proposal.md`.
+- Group members: Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
+- Group responsibilities:
 - PostgreSQL version used for the demo:
 - Instructor's submission format:
 - Final requirements and deadline:
