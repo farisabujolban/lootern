@@ -1,5 +1,7 @@
 # Lootern
 
+<img src="docs/assets/lootern-wordmark.png" alt="Lootern — lantern logo and wordmark" width="720">
+
 Lootern is a planned AI-powered Steam game explorer for discovering hidden gems,
 comparing games, and exploring player statistics through natural-language queries.
 
