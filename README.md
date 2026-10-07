@@ -209,6 +209,19 @@ To add an agreed dependency, use `uv add package-name`; use
 `pyproject.toml` and `uv.lock` together. Use `uv sync --locked` after pulling
 changes; use `uv sync` when intentionally updating dependency metadata.
 
+## Dependency updates and pull requests
+
+Dependabot proposes weekly updates for uv-managed Python dependencies and
+GitHub Actions. Review these pull requests and wait for `lint-and-format`
+to pass before merging. Dependency versions come from `pyproject.toml` and
+`uv.lock`, so Ruff configuration does not duplicate a version constraint.
+
+GitHub currently does not support enforced branch protection for this
+private repository on the account's plan. Pull requests and passing checks
+are a group convention until a plan supporting private-repository branch
+protection is enabled. Once available, configure `main` to require pull
+requests and the `lint-and-format` check; this restriction is not active yet.
+
 ## Group workflow
 
 1. Agree on database names and data mappings before finalizing SQL work.
