@@ -80,7 +80,7 @@ Download the two primary datasets from the source links above and place
 files are excluded from Git. Run from the repository root:
 
 ```sh
-python3 scripts/inspect_datasets.py data/raw/steam.csv data/raw/Valve_Player_Data.csv > docs/dataset-profile.json
+uv run --locked python scripts/inspect_datasets.py data/raw/steam.csv data/raw/Valve_Player_Data.csv > docs/dataset-profile.json
 ```
 
 `dataset-profile.json` records exact column names, counts, join coverage,

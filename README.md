@@ -171,39 +171,43 @@ The disposable test database was removed; no application tables were loaded.
 - [Official image tags](https://github.com/docker-library/official-images/blob/master/library/postgres)
 - [Docker Compose environment settings](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
 
-## Python formatting and linting
+## Python environment and quality checks
 
-Use [Ruff](https://docs.astral.sh/ruff/) for Python formatting, import sorting,
-and checks for common errors. The version is pinned in `requirements-dev.txt`
-and configuration lives in `pyproject.toml`. Downloaded data is excluded.
-
-Create a development environment once:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) once,
+then run from the repository root:
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements-dev.txt
+uv sync --locked
 ```
 
-On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` instead.
-Activate the environment in each new terminal before running these commands:
+uv creates and manages the ignored `.venv` automatically; manual creation
+or activation is unnecessary. `.python-version` selects Python 3.12 for
+local setup and CI, and uv can download it if needed. Dependencies are
+listed in `pyproject.toml`, with resolved versions committed in `uv.lock`.
+The application framework and runtime dependencies remain undecided.
+
+Use Ruff for Python formatting, import sorting, and common error checks:
 
 ```sh
-python -m ruff check . --fix
-python -m ruff format .
+uv run ruff check . --fix
+uv run ruff format .
 ```
 
 Review the resulting changes. To check without modifying files:
 
 ```sh
-python -m ruff check .
-python -m ruff format --check .
+uv run --locked ruff check .
+uv run --locked ruff format --check .
 ```
 
-GitHub runs both checks on pushes and pull requests targeting `main`.
-These tools check Python code; SQL and Markdown are outside this setup.
-The lint syntax target is Python 3.10; CI uses Python 3.12. The application
-framework and dependencies remain undecided.
+GitHub runs the same locked checks on pushes and pull requests targeting
+`main`. The Ruff configuration targets Python 3.10-compatible syntax and
+excludes downloaded data and Markdown; SQL is outside these checks.
+
+To add an agreed dependency, use `uv add package-name`; use
+`uv add --dev package-name` for development tools. Commit the updated
+`pyproject.toml` and `uv.lock` together. Use `uv sync --locked` after pulling
+changes; use `uv sync` when intentionally updating dependency metadata.
 
 ## Group workflow
 
