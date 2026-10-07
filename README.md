@@ -245,8 +245,9 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 ```
 
-GitHub runs the same locked checks on pushes and pull requests targeting
-`main`. The Ruff configuration targets Python 3.10-compatible syntax and
+GitHub validates the pre-commit configuration and runs the same shared
+quality hooks on pushes and pull requests targeting `main`. The Ruff
+configuration targets Python 3.10-compatible syntax and
 excludes downloaded data and Markdown; SQL is outside these checks.
 
 To add an agreed dependency, use `uv add package-name`; use
@@ -280,8 +281,9 @@ uv run --locked --no-sync pre-commit run --all-files
 uv run --locked --no-sync pre-commit run --all-files --hook-stage pre-push
 ```
 
-GitHub continues to run the locked Ruff checks. Local hooks are developer
-feedback; they do not enforce remote branch protection or run application tests.
+GitHub validates the hook configuration and runs the pre-commit-stage hooks.
+Commit messages are checked locally. Local hooks are developer feedback; they
+do not enforce remote branch protection or run application tests.
 
 ## Dependency updates and pull requests
 
