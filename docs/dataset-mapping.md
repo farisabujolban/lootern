@@ -5,6 +5,11 @@ the mappings below are recommendations, not an approved schema.
 
 
 An October 7 follow-up fully inspected the March 2025 cleaned catalog.
+A broader comparison subsequently inspected FronkonGames' structured JSON,
+Leinstay's release, and VintageDon's applications export. The current
+recommendation is FronkonGames JSON, with the March CSV as fallback; see
+[selection criteria](dataset-selection-criteria.md) and
+[comparison profile](catalog-comparison-profile.json).
 See [catalog selection research](catalog-selection.md) and
 [catalog-profile.json](catalog-profile.json). The original primary-source
 measurements and field mappings below describe the 2019 catalog unless noted.
@@ -22,7 +27,8 @@ Steam Store Games archive. No database was created or populated.
 | [Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) | March 2025 cleaned CSV: 89,618 rows, 47 columns, unique AppIDs; releases through March 10, 2025 | Every row inspected October 7; see [follow-up](catalog-selection.md). Other files remain metadata-only |
 
 The newer cleaned catalog resolves the observed age and Hades-coverage gaps.
-Its source selection remains a recommendation for group agreement. It has
+The broader source comparison now recommends FronkonGames JSON as primary
+and this cleaned CSV as fallback, pending group agreement. It has
 additional normalization requirements and does not supply price/review history
 or DLC relationship edges. Its mappings and currency uncertainty are recorded
 in the follow-up; do not apply the older catalog's GBP provenance to it.

@@ -25,19 +25,27 @@ Refer to `sql/seed.sql` for the INSERT statements.
 
 ### Catalog candidate verification — October 7, 2026
 
-The [catalog selection research](catalog-selection.md) recommends the March
-2025 cleaned catalog, with 89,618 unique AppIDs, Hades/Hollow Knight/Stardew
-Valley present, and 2,856 matches for the post-2020 Strategy and >90% positive
-count-ratio example. The CSV was downloaded October 7, 2026; this is a March
-2025 snapshot, not current 2026 data. Source URL, filename, input SHA-256,
-field mappings, and limitations are recorded in that research and
-[catalog-profile.json](catalog-profile.json).
+The [proposal-based criteria and comparison](dataset-selection-criteria.md)
+recommend FronkonGames' `games.json`, Kaggle version 52, as the primary game
+catalog. The downloaded file contains 143,395 unique AppIDs, includes Hades,
+Hollow Knight, and Stardew Valley, and yields 3,574 matches for the original
+post-2020 Strategy query using a consistent positive/negative count ratio.
+The raw catalog matches 91 of 98 monthly-player AppIDs. A stricter readiness
+benchmark gives 82,430 records and 88 monthly AppID matches; this is not a
+final ingestion policy.
 
-This candidate has not yet been agreed by the group or loaded into the database.
-Its currency remains unverified. Review-measurement discrepancies, missing
-metadata, unmatched monthly records, historical trends, and DLC relationships
-need the documented follow-up decisions. Replace this candidate section with
-the agreed source and actual loaded row counts before submission.
+Source version metadata records an October 2, 2026 update; retrieval was
+October 7. Individual observation dates and currency remain unverified.
+File hashes, exact fields, samples, and comparison measurements are in
+[catalog-comparison-profile.json](catalog-comparison-profile.json).
+The March 2025 cleaned file remains the fallback and its original inspection
+is preserved in [catalog-profile.json](catalog-profile.json).
+
+The group has not yet agreed on source adoption and no catalog has been
+loaded into the database. Missing tags/counts, playtests, temporal claims,
+unmatched monthly records, historical trends, and DLC relationships need the
+documented handling and follow-up decisions. Replace this candidate section
+with the agreed source and actual loaded row counts before submission.
 
 ## SQL demonstrations
 

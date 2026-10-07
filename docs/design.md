@@ -36,15 +36,21 @@ Keep the proposal as the record of submitted scope.
 
 ## Catalog selection proposal — #35
 
-Full-file inspection on October 7, 2026 supports using the March 2025 cleaned
-catalog from the optional source in the submitted proposal. It includes Hades
-and supports the post-2020 Strategy example, with 89,618 unique AppIDs and
-87 of the 98 monthly-player AppIDs matched. See [catalog selection research](catalog-selection.md)
-and [the exact profile](catalog-profile.json) for mappings, provenance,
-review-count discrepancies, missing fields, and compatible demonstrations.
+The broader October 7 comparison recommends FronkonGames' structured
+`games.json` (Kaggle version 52) as the primary catalog, with Artemiloff's
+March 2025 cleaned CSV as the fallback. This supersedes the initial narrower
+recommendation. See [proposal-based selection criteria](dataset-selection-criteria.md)
+and [the measured comparison](catalog-comparison-profile.json).
 
-This is a recommendation awaiting the group's source choice, not an approved
-schema or completed data load. The file's currency remains unverified;
-upstream USD defaults are contextual evidence only. Price/review history (#39),
-DLC relationships (#38), monthly metrics (#37), and unmatched AppIDs (#36)
-remain separate decisions. Keep #35 open until the source choice is agreed.
+The selected candidate contains 143,395 unique AppIDs, includes Hades,
+Hollow Knight, and Stardew Valley, and matches 91 of 98 monthly-player AppIDs.
+A common metadata/tag/review readiness benchmark yields 82,430 records,
+compared with 72,109 in the March 2025 file. This benchmark is not a final
+ingestion policy. Missing data, playtests, future dates, and analysis eligibility
+must be handled explicitly without silently discarding raw inputs.
+
+This remains a recommendation for group review, not an approved schema or
+completed data load. Currency remains unverified for both catalogs; release
+packaging dates do not establish every record's observation date. History
+(#39), DLC relationships (#38), monthly metrics (#37), and unmatched AppIDs
+(#36) remain separate decisions. Keep #35 open until source adoption is agreed.

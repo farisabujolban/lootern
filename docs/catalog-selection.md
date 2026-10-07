@@ -1,9 +1,11 @@
 # Catalog selection research — issue #35
 
-Inspected October 7, 2026. **Recommendation for group review; not yet an
-agreed source selection.** No schema, seed data, or database was changed.
+Inspected October 7, 2026. **The source recommendation below is superseded**
+by the [broader proposal-based comparison](dataset-selection-criteria.md),
+which recommends FronkonGames structured JSON as primary and this file as
+fallback. The measurements below remain valid research evidence. No schema, seed data, or database was changed.
 
-## Recommendation
+## Original recommendation (superseded)
 
 Use `games_march2025_cleaned.csv` from the proposal's optional
 [Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset)
