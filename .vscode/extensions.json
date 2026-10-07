@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "ms-python.python",
+    "charliermarsh.ruff",
+    "EditorConfig.EditorConfig",
+    "redhat.vscode-yaml",
+    "github.vscode-github-actions",
+    "GitHub.vscode-pull-request-github"
+  ]
+}
