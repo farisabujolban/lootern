@@ -3,7 +3,9 @@
 .env.*
 !.env.example
 *.log
-.vscode/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 .idea/
 
 # Dataset inputs and cleaning outputs; track only directory markers.
@@ -17,3 +19,8 @@ __pycache__/
 # Local Python environment and tooling cache.
 .venv/
 .ruff_cache/
+
+# Local editor files and temporary output.
+*.tmp
+*.swp
+Thumbs.db

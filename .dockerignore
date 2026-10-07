@@ -1,0 +1,17 @@
+.git
+.vscode
+.venv
+**/__pycache__
+.ruff_cache
+.pytest_cache
+coverage
+.coverage
+htmlcov
+node_modules
+.husky
+.env
+.env.*
+*.log
+data/raw
+data/cleaned
+.DS_Store

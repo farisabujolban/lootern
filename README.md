@@ -254,6 +254,35 @@ To add an agreed dependency, use `uv add package-name`; use
 `pyproject.toml` and `uv.lock` together. Use `uv sync --locked` after pulling
 changes; use `uv sync` when intentionally updating dependency metadata.
 
+## Git hooks and commit messages
+
+Developer tools use Python and uv; Node.js and npm are not required.
+After cloning or pulling dependency changes, run:
+
+```sh
+uv sync --locked
+uv run --locked --no-sync pre-commit install
+```
+
+The configuration installs pre-commit, pre-push, and commit-msg hooks.
+Ruff checks the repository before commits and pushes without rewriting files.
+Commitizen checks commit messages, for example `feat(search): add genre filters`.
+Use standard types such as `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, and
+`chore`. The previous CanCrops-specific `tests`, `types`, and `nit` aliases are
+not used; use `test`, `refactor`, or `chore` as appropriate.
+
+Hooks run tools from the existing uv environment and do not install packages.
+Refresh it with `uv sync --locked` when dependencies change. Each clone needs
+its own one-time `pre-commit install`. To run the same quality checks manually:
+
+```sh
+uv run --locked --no-sync pre-commit run --all-files
+uv run --locked --no-sync pre-commit run --all-files --hook-stage pre-push
+```
+
+GitHub continues to run the locked Ruff checks. Local hooks are developer
+feedback; they do not enforce remote branch protection or run application tests.
+
 ## Dependency updates and pull requests
 
 Dependabot proposes weekly updates for uv-managed Python dependencies and

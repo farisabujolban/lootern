@@ -1,0 +1,27 @@
+minimum_pre_commit_version: "4.6.2"
+default_install_hook_types: [pre-commit, pre-push, commit-msg]
+
+# Use the uv-managed tools; hooks do not download separate runtimes.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: Ruff lint
+        entry: uv run --locked --no-sync ruff check .
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit, pre-push]
+      - id: ruff-format
+        name: Ruff formatting
+        entry: uv run --locked --no-sync ruff format --check .
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit, pre-push]
+      - id: commitizen
+        name: Conventional commit message
+        entry: uv run --locked --no-sync cz check --commit-msg-file
+        language: system
+        always_run: true
+        stages: [commit-msg]
