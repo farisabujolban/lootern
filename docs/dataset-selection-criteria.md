@@ -12,23 +12,29 @@ statistics. The October 23 midterm requires relational DDL, seed INSERTs,
 queries, and a reproducible console demonstration. Accordingly, use these
 criteria in priority order:
 
-| Priority | Criterion | What passes / how to measure |
+| Priority | Criterion | How it affects selection |
 | --- | --- | --- |
-| Required | Relational identifiers and metadata | Stable Steam AppIDs, titles, release dates, age/platform data, and recoverable developer/publisher relationships. Check uniqueness and representation; a larger advertised row count is not sufficient. |
-| Required | Search, ratings, and recommendations | Actual genres and community tags; aggregate positive/negative counts usable without inventing values. Check missing collections, nonzero count pairs, and the proposed examples. |
-| Required | Example coverage | Hades, Hollow Knight, Stardew Valley, and nonempty post-2020 Strategy results above 90% positive. Evaluate dates, exact genre membership, and consistent review numerators/denominators. |
-| Required | Reproducible access | Downloadable records, an identifiable release, source documentation, and an explicit license. Keep file hashes and unchanged inputs. |
-| High | Effective coverage and quality | Count records with usable metadata, tags, and reviews after distinguishing incomplete data, playtests, and future releases. Preserve missing values rather than calling them measured zeros. |
-| High | Player-data compatibility | Join the existing monthly dataset by AppID. Measure matched IDs and rows; also disclose the effect of narrower analysis subsets. |
-| High | Price and temporal meaning | Prefer explicit currency, price semantics, observation dates, and genuine dated observations. Release year, recent-review summaries, and record-update timestamps are not historical price/review series. |
-| High | DLC relationships | Prefer actual DLC AppIDs linked to base-game AppIDs. A DLC count or the presence of DLC application rows does not establish the relationship. |
-| Practical | Midterm effort and future use | Prefer manageable offline ingestion into our own schema, preserved lists, and broad discovery coverage. Additional databases, embeddings, service accounts, and live collection should earn their complexity through required functionality. |
+| Essential | Usable Steam AppIDs | Preserve stable identifiers and validate keys so catalog, player data, and supplements can join. |
+| Essential | Reproducible access and provenance | Obtain actual downloadable records, identify release/source/license, retain hashes and unchanged inputs, and label unknowns. |
+| Essential at source-plan level | Enough metadata for core project functions | Search, comparisons, recommendations, and SQL relationships must be feasible across the selected source plan; every field need not exist on every game or in one file. |
+| High | Query-specific field coverage | Measure tags for tag-based recommendations, review measurements for rating queries, and publishers for publisher joins. Missing fields narrow those particular queries, not the entire catalog. Separate positive/negative counts are desirable for the proposed schema, but an alternative source may supplement them. |
+| High | Quality and missingness | Validate types, blank collections, keys, meaningful units, anomalous values, and subgroup patterns. Preserve incomplete records and assess analytical impact without universal exclusion thresholds. |
+| High | Player-data compatibility | Measure raw and query-specific AppID joins to the monthly dataset; do not silently discard unmatched rows or claim historical company ownership. |
+| High | Currency and temporal meaning | Prefer explicit price currency/semantics and dated observations. Currency uncertainty limits monetary claims; snapshots and recent-review summaries are not price/review histories. |
+| High | Coverage of proposal functions | Prefer the example titles, post-2020 releases, actual DLC links, and history. Allow equivalent examples or verified supplemental sources instead of treating one title or an all-in-one file as a hard gate. |
+| Practical | Midterm effort and future use | Balance manageable offline ingestion, preserved relationships, and broader discovery. Prefer simplicity when extra coverage does not support needed functionality. |
 
-First exclude sources that cannot independently support the required catalog
-functions. Among the remaining candidates, prioritize usable coverage and
-player joins, then provenance and processing effort. Treat historical and DLC
-coverage as explicit gaps if no suitable single catalog supplies them. These
-priorities are project-specific judgments, not universal dataset quality scores.
+Reject inaccessible or unjoinable sources first. Then compare the source plan's
+functional coverage, query-specific missingness, semantics, and implementation
+cost. The former all-fields completeness benchmark is diagnostic only and
+carries less weight than these checks; it is neither an import rule nor a
+universal dataset quality score. Low-review or untagged games may still be
+valuable hidden gems and should remain available for suitable queries.
+
+The [full validation report](dataset-validation.md), produced using the
+validate-dataset skill, assesses both leading candidates across all five
+validation areas. Fronkon provides greater absolute coverage; March has
+substantially better completeness percentages. Both are usable with caveats.
 
 ## Recommendation
 
@@ -43,7 +49,7 @@ publisher lists, genres, and tag structures without the current CSV's malformed
 `DiscountDLC count` header or its flattened comma-separated company names.
 All three example titles are present, and the count-pair Strategy query has
 3,574 matches. Its raw AppID join covers 91 of 98 monthly-player games and
-5,094 of 5,271 monthly rows. This is the best verified primary-catalog fit
+5,094 of 5,271 monthly rows. This is the preferred primary-catalog fit
 among the candidates reviewed, not a claim that it supports every proposal task.
 
 **Fallback: Artemiloff's March 2025 cleaned catalog.** It is smaller, has higher
@@ -62,7 +68,7 @@ Exact records, columns, hashes, examples, and measurements are in
 | Artemiloff March 2025 cleaned CSV | 89,618 unique AppIDs; 72,746 have tags | 87/98 | Best fallback; fewer usable records and older coverage |
 | Nik Davis 2019 CSV | 27,075 unique AppIDs | 60/98 | Fails the original post-2020/Hades examples; usable only with scope changes |
 | Leinstay October 6 JSON release | 190,125 records, including 187,815 Steam AppIDs; 68,023 Steam records have tags | 82/98 | Explicit USD fields, but no positive/negative count pair; cross-source merged company names and large gaps require reconciliation |
-| VintageDon 2025 CSV package | 239,664 applications, including 150,279 game-typed rows and 53,792 DLC-typed rows | 92/98 across all application IDs | Strong supplemental metadata candidate; export lacks tags and catalog-wide positive/negative counts; not a drop-in primary catalog |
+| VintageDon 2025 CSV package | 239,664 applications, including 150,279 game-typed rows and 53,792 DLC-typed rows | 92/98 across all application IDs | Useful metadata source with currency; export needs tag/review supplements to support the proposed functions |
 | Crawlora State of Steam 2026 export | Repository provides aggregates and 200 sample records, rather than the full advertised game-level universe | Not measured | Popularity-selected universe is poorly suited to hidden-gem discovery; public file export insufficient as primary catalog |
 
 Leinstay source: [release and schema](https://github.com/leinstay/steamdb).
@@ -70,7 +76,7 @@ VintageDon source: [CSV package release](https://zenodo.org/records/17266923) an
 [dataset card](https://github.com/vintagedon/steam-dataset-2025/blob/main/steam-dataset-2025-v1/DATASET_CARD.md).
 Crawlora source: [published exports](https://github.com/Crawlora-org/steam-catalog-data).
 
-The completeness benchmark uses the same rule for Fronkon and Artemiloff:
+The optional diagnostic completeness benchmark uses the same rule for Fronkon and Artemiloff:
 nonempty title/developer/publisher/genre/tag data, nonzero positive+negative
 counts, a parsed release date on or before October 7, 2026, and no `playtest`
 in the name. It finds **82,430 versus 72,109** records, **3,570 versus 2,852**

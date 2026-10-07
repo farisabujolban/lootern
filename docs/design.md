@@ -54,3 +54,13 @@ completed data load. Currency remains unverified for both catalogs; release
 packaging dates do not establish every record's observation date. History
 (#39), DLC relationships (#38), monthly metrics (#37), and unmatched AppIDs
 (#36) remain separate decisions. Keep #35 open until source adoption is agreed.
+
+## Catalog validation follow-up
+
+The [full dataset validation](dataset-validation.md) assesses both leading
+catalogs without changing raw inputs. Both are usable with caveats. Fronkon
+has greater absolute coverage but 41.85% empty tags and 42.13% zero review-count
+pairs, compared with 18.83% and 19.03% in March. Missingness concentrates in
+newer releases. The all-fields benchmark is diagnostic, not a catalog import
+rule. Retain incomplete games and define eligibility per query. Currency,
+observation freshness, historical data, and DLC links remain unresolved.
