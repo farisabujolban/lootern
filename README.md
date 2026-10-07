@@ -171,6 +171,40 @@ The disposable test database was removed; no application tables were loaded.
 - [Official image tags](https://github.com/docker-library/official-images/blob/master/library/postgres)
 - [Docker Compose environment settings](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
 
+## Python formatting and linting
+
+Use [Ruff](https://docs.astral.sh/ruff/) for Python formatting, import sorting,
+and checks for common errors. The version is pinned in `requirements-dev.txt`
+and configuration lives in `pyproject.toml`. Downloaded data is excluded.
+
+Create a development environment once:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+```
+
+On Windows PowerShell, activate with `.venv\Scripts\Activate.ps1` instead.
+Activate the environment in each new terminal before running these commands:
+
+```sh
+python -m ruff check . --fix
+python -m ruff format .
+```
+
+Review the resulting changes. To check without modifying files:
+
+```sh
+python -m ruff check .
+python -m ruff format --check .
+```
+
+GitHub runs both checks on pushes and pull requests targeting `main`.
+These tools check Python code; SQL and Markdown are outside this setup.
+The lint syntax target is Python 3.10; CI uses Python 3.12. The application
+framework and dependencies remain undecided.
+
 ## Group workflow
 
 1. Agree on database names and data mappings before finalizing SQL work.

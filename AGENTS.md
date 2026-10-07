@@ -46,3 +46,10 @@ agent choices do not block the midterm database work or independent research.
 - Keep credentials and downloaded files in `data/raw/` out of Git. Do not print passwords or connection strings containing them.
 - The SQL files are placeholders until implemented. Do not report a complete application or populated database based only on a healthy container.
 - Update relevant setup instructions when startup behavior changes and verify the affected commands.
+
+## Python quality checks
+
+Use the pinned Ruff version from `requirements-dev.txt` and the settings in
+`pyproject.toml`. After changing Python code, run `python -m ruff check .` and
+`python -m ruff format --check .` in the development environment. See the
+README for installation and formatting commands.

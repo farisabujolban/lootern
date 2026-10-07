@@ -10,3 +10,7 @@
 data/raw/
 __pycache__/
 *.pyc
+
+# Local Python environment and tooling cache.
+.venv/
+.ruff_cache/
