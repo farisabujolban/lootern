@@ -17,19 +17,64 @@ comparisons, recommendations, and player statistics.
 ## Project structure
 
 ```text
-.agents/skills/run-project/  Shared AI startup skill
-sql/                        Schema, inserts, and query examples
-scripts/inspect_datasets.py  Reproducible dataset inspection
-docs/                      Proposal, design, research, and reports
-compose.yaml                Proposed PostgreSQL setup
-.env.example                Local connection settings template
-README.md                   Setup and group workflow
-AGENTS.md                   AI project instructions
+steam-dataset-application/
+├── README.md
+├── AGENTS.md
+├── pyproject.toml
+├── uv.lock
+├── .python-version
+├── .env.example
+├── .gitignore
+├── compose.yaml
+├── .github/
+│   ├── dependabot.yml
+│   └── workflows/python-quality.yaml
+├── .agents/skills/run-project/SKILL.md
+├── data/
+│   ├── raw/                       Original downloaded CSVs
+│   └── cleaned/                   Generated cleaning outputs
+├── scripts/
+│   ├── inspect_datasets.py        Existing dataset inspection
+│   ├── clean_data.py              Planned: normalize and validate data
+│   └── generate_inserts.py        Planned: convert cleaned records into SQL
+├── sql/
+│   ├── schema.sql
+│   ├── seed.sql
+│   └── queries.sql
+├── app/
+│   ├── main.py                    Planned: Python web interface
+│   ├── agent.py                   Planned: LLM orchestration
+│   ├── tools.py                   Planned: proposed agent tools
+│   └── database.py                Planned: connections and queries
+├── tests/
+│   ├── test_clean_data.py         Planned: cleaning checks
+│   └── test_tools.py              Planned: agent tool checks
+└── docs/
+    ├── proposal.md
+    ├── design.md
+    ├── dataset-mapping.md
+    ├── dataset-profile.json
+    ├── midterm-report.md
+    └── diagrams/
+        └── er-diagram.png         Planned: exported ER diagram
 ```
 
-Application code, tests, and final submission materials will get their own
-folders when that work begins. Downloaded inputs are kept locally in
-`data/raw/`, which is excluded from Git.
+Files marked planned will be added when their implementation begins.
+Empty folders contain `.gitkeep` markers so they appear in fresh clones.
+Dataset files in `data/raw/` and `data/cleaned/` are excluded from Git;
+keep the original inputs unchanged and write cleaning outputs separately.
+Final submission materials will be added under `docs/` when needed.
+
+The planned data flow is:
+
+```text
+raw CSVs -> clean_data.py -> cleaned records -> generate_inserts.py
+         -> sql/seed.sql -> PostgreSQL
+```
+
+Basic cleaning can proceed independently. Table mapping and insert generation
+must follow the agreed relational schema. Application files remain independent
+of the Python web framework until the group selects one.
 
 ## Milestones
 

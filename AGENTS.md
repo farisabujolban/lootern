@@ -43,7 +43,7 @@ agent choices do not block the midterm database work or independent research.
 
 - Keep proposed schema, dataset, and framework choices distinguishable from group decisions. Progress on independent work without treating pending decisions as blanket approval requirements.
 - Preserve existing `.env` settings and database volumes. Startup should not reset the database or load schema/seed scripts automatically.
-- Keep credentials and downloaded files in `data/raw/` out of Git. Do not print passwords or connection strings containing them.
+- Keep credentials and dataset files in `data/raw/` and `data/cleaned/` out of Git. Preserve raw inputs when writing cleaned outputs. Do not print passwords or connection strings containing them.
 - The SQL files are placeholders until implemented. Do not report a complete application or populated database based only on a healthy container.
 - Update relevant setup instructions when startup behavior changes and verify the affected commands.
 

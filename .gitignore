@@ -6,8 +6,11 @@
 .vscode/
 .idea/
 
-# Downloaded dataset inputs; keep research outputs in docs.
-data/raw/
+# Dataset inputs and cleaning outputs; track only directory markers.
+data/raw/*
+!data/raw/.gitkeep
+data/cleaned/*
+!data/cleaned/.gitkeep
 __pycache__/
 *.pyc
 
