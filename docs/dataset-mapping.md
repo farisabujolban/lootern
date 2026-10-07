@@ -56,22 +56,23 @@ The main catalog CSV has no observation timestamp, price history, or review hist
 
 ## Gaps against the proposal's example requests
 
-| Proposed request | Can the inspected data support it? | Action to discuss |
+| Proposed request | Can the inspected data support it? | Decision issue |
 | --- | --- | --- |
-| Strategy games released after 2020 with over 90% positive reviews | Query logic is supported, but this catalog returns no matches because its latest release is in 2019 | Verify a newer catalog or agree to an earlier example cutoff |
-| Publisher with highest average player count | Partially, for the 60 matched games only | Add monthly average-player field; choose a common month/window and show coverage; define how multiple publishers share attribution |
-| Games similar to Stardew Valley | Yes; AppID 413150 is present and tags/genres are available | Agree on shared-tag/genre score and tie-breaking |
-| Best-rated free-to-play shooter | Partially; price, reviews, free-to-play genre and Shooter tag are available | Filter Shooter as a tag; agree on free-game definition and minimum review count |
-| Pricing and review trends for Hades and Hollow Knight | No; Hades is absent, Hollow Knight (367520) is present, and neither primary source supplies price/review history | Add newer catalog and historical observations, or agree to a snapshot comparison with available titles |
-| Developers with most DLC relative to base games | No DLC relationship data | Verify a DLC source or use explicitly synthetic demonstration records with team agreement |
+| Strategy games released after 2020 with over 90% positive reviews | Query logic is supported, but this catalog returns no matches because its latest release is in 2019 | [Catalog selection #35](https://github.com/farisabujolban/lootern/issues/35) |
+| Publisher with highest average player count | Partially, for the 60 matched games only | [Coverage #36](https://github.com/farisabujolban/lootern/issues/36), [metrics #37](https://github.com/farisabujolban/lootern/issues/37), [ranking rules #40](https://github.com/farisabujolban/lootern/issues/40) |
+| Games similar to Stardew Valley | Yes; AppID 413150 is present and tags/genres are available | [Similarity rules #40](https://github.com/farisabujolban/lootern/issues/40) |
+| Best-rated free-to-play shooter | Partially; price, reviews, free-to-play genre and Shooter tag are available | [Free-to-play and ranking rules #40](https://github.com/farisabujolban/lootern/issues/40) |
+| Pricing and review trends for Hades and Hollow Knight | No; Hades is absent, Hollow Knight (367520) is present, and neither primary source supplies price/review history | [Catalog selection #35](https://github.com/farisabujolban/lootern/issues/35), [historical-data scope #39](https://github.com/farisabujolban/lootern/issues/39) |
+| Developers with most DLC relative to base games | No DLC relationship data | [DLC data and scope #38](https://github.com/farisabujolban/lootern/issues/38) |
 
-## Recommended design questions for the group
+## Design follow-up
 
-1. Keep snapshot playtime/owner estimates separate from monthly concurrent-player statistics. The current ER attributes lack Avg_players, which the publisher-ranking example needs. A possible split is GameMetrics for snapshots and PlayerStats keyed by GameID/month.
-2. Confirm junction tables for developer, publisher, genre, and tag relationships, and a representation for platforms.
-3. Choose the catalog source and treatment of unmatched player AppIDs before finalizing data-loading code.
-4. Agree on whether price/review history and verified DLC relationships are in scope; define sources or revise examples accordingly.
-5. Record source, currency, coverage, and observation dates where known. Monthly dates do not make undated catalog snapshots monthly measurements.
+The findings above remain reference evidence. Track resolution in the linked
+issues rather than maintaining a second checklist here. The full decision
+index is in [Project Design](design.md#decision-tracking).
+Relational mappings, including junction tables and platforms, are tracked in
+[#23](https://github.com/farisabujolban/lootern/issues/23) and
+[#27](https://github.com/farisabujolban/lootern/issues/27).
 
 ## Reproduce the inspection
 

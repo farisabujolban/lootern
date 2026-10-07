@@ -68,8 +68,9 @@ appropriate tables, keys, and constraints. The executable DDL belongs in
 - [Steam Player Data](https://www.kaggle.com/datasets/jackogozaly/steam-player-data): described in the proposal as monthly average and peak player counts for the top 100 games from 2012 through 2021, sourced from SteamCharts.
 - [SteamCharts](https://steamcharts.com): secondary source for current or missing player-count history; not proposed for bulk loading.
 
-These descriptions reflect the submitted proposal. Dataset availability,
-columns, coverage, and joins have not yet been verified in this repository.
+These descriptions reflect the submitted proposal. Subsequent inspection
+results, including verified coverage and remaining limitations, are recorded
+in [Dataset research](dataset-mapping.md).
 
 ## Agent and database operations
 
@@ -101,14 +102,12 @@ operations. Application database access goes through the defined tools.
 - Clean and transform the Steam Store Games and Steam Player Data datasets with Python and pandas, then load them according to the ER design.
 - Build a simple web interface with Python.
 - Connect the interface to the database through one LLM agent and its predefined tools.
-- The agent-design section specifies LangChain. The implementation-plan section proposes Gemini Flash 2.5 using its free tier and a custom function-calling loop. The group still needs to clarify how those two orchestration descriptions fit together.
+- The agent-design section specifies LangChain. The implementation-plan section proposes Gemini Flash 2.5 using its free tier and a custom function-calling loop. The implementation choice is tracked in [#41](https://github.com/farisabujolban/lootern/issues/41).
 
-## Details to resolve during implementation
+## Implementation follow-up
 
-- Confirm actual dataset columns and coverage, including AppID mappings, DLC relationships, and monthly statistics.
-- Distinguish playtime measurements from monthly player-count measurements when mapping PlayerStats.
-- Determine whether additional historical data is needed for the example about pricing and review trends; the proposed diagram does not explicitly model price or review history.
-- Resolve the LangChain/custom-loop choice and document the implemented approach.
-
-These are implementation questions identified while summarizing the
-proposal, rather than additional submitted requirements.
+Implementation decisions are tracked in
+[Project Design](design.md#decision-tracking) and its linked GitHub issues.
+They are questions identified while reviewing the proposal, rather than
+additional submitted requirements. This document preserves the submitted
+scope; record agreed implementation decisions in `design.md`.

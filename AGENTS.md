@@ -6,9 +6,9 @@ about Steam games using PostgreSQL.
 ## Project context
 
 - Read `docs/proposal.md` for the submitted scope and tools.
-- Read `docs/design.md` for decisions and pending choices.
+- Read `docs/design.md` for agreed decisions and links to pending decision issues.
 - Dataset research, when present, is in `docs/dataset-mapping.md` and `docs/dataset-profile.json`.
-- Python and PostgreSQL are specified. The web framework and LangChain versus a custom function-calling loop remain undecided.
+- Python and PostgreSQL are specified. Track the web framework and orchestration decision in [#41](https://github.com/farisabujolban/lootern/issues/41); do not assume an open decision is approved.
 - The midterm due October 23 requires DDL, SQL INSERT data, SELECT and INSERT/UPDATE/DELETE examples, a report, and a PostgreSQL console demonstration.
 
 ## Run locally
@@ -30,7 +30,7 @@ Actual settings come from the local environment and Compose configuration.
 - Read-only analysis can include filters, joins, grouping, aggregations, and rankings against available data. The analytical tool must not perform writes, schema changes, or operations with side effects. Midterm INSERT/UPDATE/DELETE demonstrations are separate from this tool.
 - Base answers on retrieved results. Explain empty results, missing data, and coverage limitations rather than inventing values or claiming a complete catalog.
 - Read [design decisions](docs/design.md) and [dataset mappings](docs/dataset-mapping.md) before implementing queries. [Schema DDL](sql/schema.sql), [seed inserts](sql/seed.sql), and [query examples](sql/queries.sql) are currently placeholders; proposed entities are not evidence that tables exist.
-- Document eventual tool input/output contracts, error handling, SQL validation, and execution limits in `docs/design.md`. These details are undecided; do not present assumed formats or limits as agreed requirements.
+- Track tool input/output contracts, error handling, SQL validation, and execution limits in [#42](https://github.com/farisabujolban/lootern/issues/42), and record agreed outcomes in `docs/design.md`. Do not present assumed formats or limits as agreed requirements.
 
 ### Implementation dependencies
 
