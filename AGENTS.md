@@ -1,4 +1,4 @@
-# Steam Dataset Application
+# Lootern
 
 CSE 412 group project: a Python web interface and LLM agent answer questions
 about Steam games using PostgreSQL.

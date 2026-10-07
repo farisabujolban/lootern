@@ -1,4 +1,7 @@
-# Steam Dataset Application
+# Lootern
+
+Lootern is a planned AI-powered Steam game explorer for discovering hidden gems,
+comparing games, and exploring player statistics through natural-language queries.
 
 CSE 412 group project: a planned Python web application using an LLM agent
 and PostgreSQL to explore Steam games through natural-language search,
@@ -17,7 +20,7 @@ comparisons, recommendations, and player statistics.
 ## Project structure
 
 ```text
-steam-dataset-application/
+lootern/
 ├── README.md
 ├── AGENTS.md
 ├── pyproject.toml
@@ -98,6 +101,8 @@ from evolving implementation decisions.
 
 The Docker setup is merged into `main`. It uses the official PostgreSQL
 17.11 Bookworm image with a persistent volume.
+The Compose project identifier remains `cse412-steam` to preserve access to
+existing local database volumes across the Lootern rename.
 Only PostgreSQL is runnable so far; the Python app is not implemented.
 No custom Docker image is needed, and no schema or data loads automatically.
 

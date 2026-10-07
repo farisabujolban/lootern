@@ -1,6 +1,6 @@
 ---
 name: code-quality
-description: "Audit or improve Python code quality in the Steam dataset application using existing Ruff checks and repository conventions."
+description: "Audit or improve Python code quality in Lootern using existing Ruff checks and repository conventions."
 ---
 
 # Python Code Quality

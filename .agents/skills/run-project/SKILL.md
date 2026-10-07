@@ -1,6 +1,6 @@
 ---
 name: run-project
-description: Start or verify the Steam Dataset Application's local development environment when asked to run this repository or bring up its PostgreSQL database. Does not deploy, reset data, or implement the application.
+description: Start or verify Lootern's local development environment when asked to run this repository or bring up its PostgreSQL database. Does not deploy, reset data, or implement the application.
 ---
 
 # Run Project
