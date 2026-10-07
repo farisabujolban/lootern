@@ -1,5 +1,0 @@
-#!/bin/sh
-
-echo "Commit-msg hook triggered."
-
-./node_modules/.bin/commitlint --edit "$1"

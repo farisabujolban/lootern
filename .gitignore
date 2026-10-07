@@ -20,10 +20,6 @@ __pycache__/
 .venv/
 .ruff_cache/
 
-# Optional Git hook dependencies and generated hook wrappers.
-node_modules/
-.husky/_/
-
 # Local editor files and temporary output.
 *.tmp
 *.swp
