@@ -3,6 +3,12 @@
 Inspected October 6, 2026. This is research for the group's design discussion;
 the mappings below are recommendations, not an approved schema.
 
+
+An October 7 follow-up fully inspected the March 2025 cleaned catalog.
+See [catalog selection research](catalog-selection.md) and
+[catalog-profile.json](catalog-profile.json). The original primary-source
+measurements and field mappings below describe the 2019 catalog unless noted.
+
 ## What was inspected
 
 Downloaded the two primary public Kaggle archives and profiled every row of
@@ -13,11 +19,13 @@ Steam Store Games archive. No database was created or populated.
 | --- | --- | --- |
 | [Steam Store Games](https://www.kaggle.com/datasets/nikdavis/steam-store-games) | 27,075 rows, 18 columns, unique AppIDs; release dates June 30, 1997-May 1, 2019 | Full main CSV profiled; supplemental CSV headers checked |
 | [Steam Player Data](https://www.kaggle.com/datasets/jackogozaly/steam-player-data) | 5,271 monthly rows for 98 distinct AppIDs, July 2012-September 2021 | Full CSV profiled |
-| [Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) | Metadata lists cleaned/full CSVs for May 2024 and March 2025, approximately 422-471 MB each | File metadata only; columns and rows remain unverified |
+| [Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) | March 2025 cleaned CSV: 89,618 rows, 47 columns, unique AppIDs; releases through March 10, 2025 | Every row inspected October 7; see [follow-up](catalog-selection.md). Other files remain metadata-only |
 
-The newer optional dataset may address catalog age, but its title alone
-does not establish compatibility or coverage. Do not select it without
-checking its fields and sample records.
+The newer cleaned catalog resolves the observed age and Hades-coverage gaps.
+Its source selection remains a recommendation for group agreement. It has
+additional normalization requirements and does not supply price/review history
+or DLC relationship edges. Its mappings and currency uncertainty are recorded
+in the follow-up; do not apply the older catalog's GBP provenance to it.
 
 ## Proposed field mappings
 

@@ -1,0 +1,870 @@
+{
+  "inspected_on": "2026-10-07",
+  "older_catalog": {
+    "file": "steam.csv",
+    "bytes": 5815053,
+    "sha256": "783087562c9bab27faf7c4c1c8040269489ab2fc2054549971be01eb6c007f99",
+    "rows": 27075,
+    "columns": [
+      "appid",
+      "name",
+      "release_date",
+      "english",
+      "developer",
+      "publisher",
+      "platforms",
+      "required_age",
+      "categories",
+      "genres",
+      "steamspy_tags",
+      "achievements",
+      "positive_ratings",
+      "negative_ratings",
+      "average_playtime",
+      "median_playtime",
+      "owners",
+      "price"
+    ],
+    "distinct_appids": 27075,
+    "duplicate_appid_rows": 0,
+    "empty_cells": {
+      "appid": 0,
+      "name": 0,
+      "release_date": 0,
+      "english": 0,
+      "developer": 0,
+      "publisher": 6,
+      "platforms": 0,
+      "required_age": 0,
+      "categories": 0,
+      "genres": 0,
+      "steamspy_tags": 0,
+      "achievements": 0,
+      "positive_ratings": 0,
+      "negative_ratings": 0,
+      "average_playtime": 0,
+      "median_playtime": 0,
+      "owners": 0,
+      "price": 0
+    },
+    "invalid_fields": {},
+    "empty_parsed_collections": {
+      "publishers": 6
+    },
+    "release_date_min": "1997-06-30",
+    "release_date_max": "2019-05-01",
+    "releases_after_2020": 0,
+    "zero_review_total_rows": 0,
+    "zero_price_rows": 2560,
+    "review_total_disagreement_rows": null,
+    "monthly_player_join": {
+      "matched_appids": 60,
+      "unmatched_appids": [
+        480,
+        261550,
+        526870,
+        629520,
+        739630,
+        740130,
+        779340,
+        813780,
+        835570,
+        892970,
+        1049590,
+        1085660,
+        1091500,
+        1097150,
+        1100600,
+        1129580,
+        1158310,
+        1172470,
+        1172620,
+        1174180,
+        1184370,
+        1203220,
+        1222670,
+        1222680,
+        1225330,
+        1238810,
+        1238840,
+        1254120,
+        1259970,
+        1263850,
+        1281930,
+        1293830,
+        1313860,
+        1329410,
+        1366540,
+        1454400,
+        1623660,
+        1644960
+      ],
+      "matched_rows": 4648,
+      "unmatched_rows": 623
+    },
+    "example_titles": {
+      "Hollow Knight": [
+        {
+          "appid": 367520,
+          "name": "Hollow Knight",
+          "release_date": "2017-02-24",
+          "price": "10.99",
+          "developers": [
+            "Team Cherry"
+          ],
+          "publishers": [
+            "Team Cherry"
+          ],
+          "genres": [
+            "Action",
+            "Adventure",
+            "Indie"
+          ],
+          "tags": [
+            "Metroidvania",
+            "Difficult",
+            "Great Soundtrack"
+          ],
+          "positive": 40167,
+          "negative": 1927,
+          "derived_positive_percent": 95.42215042523875
+        }
+      ],
+      "Stardew Valley": [
+        {
+          "appid": 413150,
+          "name": "Stardew Valley",
+          "release_date": "2016-02-26",
+          "price": "10.99",
+          "developers": [
+            "ConcernedApe"
+          ],
+          "publishers": [
+            "ConcernedApe"
+          ],
+          "genres": [
+            "Indie",
+            "RPG",
+            "Simulation"
+          ],
+          "tags": [
+            "RPG",
+            "Simulation",
+            "Pixel Graphics"
+          ],
+          "positive": 118217,
+          "negative": 3761,
+          "derived_positive_percent": 96.91665710210037
+        }
+      ]
+    },
+    "post_2020_strategy_over_90_percent_count": 0,
+    "strategy_examples_by_review_volume": [],
+    "inspection_seconds": 0.23
+  },
+  "march_2025_catalog": {
+    "file": "games_march2025_cleaned.csv",
+    "bytes": 468641107,
+    "sha256": "04d8df2778aaa8f8b575934b7072d55224d37a2ded23e8261583f0fcf668dfab",
+    "rows": 89618,
+    "columns": [
+      "appid",
+      "name",
+      "release_date",
+      "required_age",
+      "price",
+      "dlc_count",
+      "detailed_description",
+      "about_the_game",
+      "short_description",
+      "reviews",
+      "header_image",
+      "website",
+      "support_url",
+      "support_email",
+      "windows",
+      "mac",
+      "linux",
+      "metacritic_score",
+      "metacritic_url",
+      "achievements",
+      "recommendations",
+      "notes",
+      "supported_languages",
+      "full_audio_languages",
+      "packages",
+      "developers",
+      "publishers",
+      "categories",
+      "genres",
+      "screenshots",
+      "movies",
+      "user_score",
+      "score_rank",
+      "positive",
+      "negative",
+      "estimated_owners",
+      "average_playtime_forever",
+      "average_playtime_2weeks",
+      "median_playtime_forever",
+      "median_playtime_2weeks",
+      "discount",
+      "peak_ccu",
+      "tags",
+      "pct_pos_total",
+      "num_reviews_total",
+      "pct_pos_recent",
+      "num_reviews_recent"
+    ],
+    "distinct_appids": 89618,
+    "duplicate_appid_rows": 0,
+    "empty_cells": {
+      "appid": 0,
+      "name": 0,
+      "release_date": 0,
+      "required_age": 0,
+      "price": 0,
+      "dlc_count": 0,
+      "detailed_description": 197,
+      "about_the_game": 220,
+      "short_description": 120,
+      "reviews": 79217,
+      "header_image": 0,
+      "website": 48504,
+      "support_url": 45508,
+      "support_email": 10820,
+      "windows": 0,
+      "mac": 0,
+      "linux": 0,
+      "metacritic_score": 0,
+      "metacritic_url": 86071,
+      "achievements": 0,
+      "recommendations": 0,
+      "notes": 72975,
+      "supported_languages": 0,
+      "full_audio_languages": 0,
+      "packages": 0,
+      "developers": 0,
+      "publishers": 0,
+      "categories": 0,
+      "genres": 0,
+      "screenshots": 0,
+      "movies": 0,
+      "user_score": 0,
+      "score_rank": 89579,
+      "positive": 0,
+      "negative": 0,
+      "estimated_owners": 0,
+      "average_playtime_forever": 0,
+      "average_playtime_2weeks": 0,
+      "median_playtime_forever": 0,
+      "median_playtime_2weeks": 0,
+      "discount": 0,
+      "peak_ccu": 0,
+      "tags": 0,
+      "pct_pos_total": 0,
+      "num_reviews_total": 0,
+      "pct_pos_recent": 0,
+      "num_reviews_recent": 0
+    },
+    "invalid_fields": {},
+    "empty_parsed_collections": {
+      "publishers": 547,
+      "tags": 16872,
+      "developers": 221,
+      "genres": 212
+    },
+    "release_date_min": "1997-06-30",
+    "release_date_max": "2025-03-10",
+    "releases_after_2020": 52042,
+    "zero_review_total_rows": 17055,
+    "zero_price_rows": 14160,
+    "review_total_disagreement_rows": 83401,
+    "monthly_player_join": {
+      "matched_appids": 87,
+      "unmatched_appids": [
+        10,
+        480,
+        550,
+        8930,
+        1100600,
+        1225330,
+        1259970,
+        1281930,
+        1293830,
+        1329410,
+        1644960
+      ],
+      "matched_rows": 4738,
+      "unmatched_rows": 533
+    },
+    "example_titles": {
+      "Stardew Valley": [
+        {
+          "appid": 413150,
+          "name": "Stardew Valley",
+          "release_date": "2016-02-26",
+          "price": "14.99",
+          "developers": [
+            "ConcernedApe"
+          ],
+          "publishers": [
+            "ConcernedApe"
+          ],
+          "genres": [
+            "Indie",
+            "RPG",
+            "Simulation"
+          ],
+          "tags": {
+            "Farming Sim": 7706,
+            "Pixel Graphics": 7169,
+            "Multiplayer": 7088,
+            "Life Sim": 7083,
+            "RPG": 6396,
+            "Relaxing": 6108,
+            "Agriculture": 5247,
+            "Simulation": 5198,
+            "Crafting": 4386,
+            "Sandbox": 4284,
+            "Indie": 4181,
+            "Building": 3535,
+            "Singleplayer": 3275,
+            "Casual": 3274,
+            "Open World": 3241,
+            "2D": 2935,
+            "Cute": 2747,
+            "Dating Sim": 2724,
+            "Great Soundtrack": 2521,
+            "Fishing": 2220
+          },
+          "positive": 841413,
+          "negative": 13440,
+          "derived_positive_percent": 98.42779986734561
+        }
+      ],
+      "Hollow Knight": [
+        {
+          "appid": 367520,
+          "name": "Hollow Knight",
+          "release_date": "2017-02-24",
+          "price": "14.99",
+          "developers": [
+            "Team Cherry"
+          ],
+          "publishers": [
+            "Team Cherry"
+          ],
+          "genres": [
+            "Action",
+            "Adventure",
+            "Indie"
+          ],
+          "tags": {
+            "Metroidvania": 5452,
+            "Souls-like": 4227,
+            "Platformer": 4130,
+            "Great Soundtrack": 4019,
+            "Difficult": 3920,
+            "2D": 3917,
+            "Indie": 3688,
+            "Singleplayer": 3144,
+            "Atmospheric": 3081,
+            "Exploration": 3058,
+            "Adventure": 2805,
+            "Story Rich": 2729,
+            "Hand-drawn": 2075,
+            "Multiple Endings": 2015,
+            "Action": 2007,
+            "Dark Fantasy": 1869,
+            "Open World": 1740,
+            "Cute": 1621,
+            "Controller": 1299,
+            "Side Scroller": 1237
+          },
+          "positive": 388369,
+          "negative": 11795,
+          "derived_positive_percent": 97.05245849201827
+        }
+      ],
+      "Hades": [
+        {
+          "appid": 1145360,
+          "name": "Hades",
+          "release_date": "2020-09-17",
+          "price": "24.99",
+          "developers": [
+            "Supergiant Games"
+          ],
+          "publishers": [
+            "Supergiant Games"
+          ],
+          "genres": [
+            "Action",
+            "Indie",
+            "RPG"
+          ],
+          "tags": {
+            "Action Roguelike": 1298,
+            "Rogue-lite": 933,
+            "Hack and Slash": 916,
+            "Indie": 902,
+            "Mythology": 852,
+            "Action": 806,
+            "Rogue-like": 729,
+            "Great Soundtrack": 685,
+            "Singleplayer": 685,
+            "Story Rich": 649,
+            "RPG": 643,
+            "Dungeon Crawler": 625,
+            "Replay Value": 557,
+            "Isometric": 425,
+            "Difficult": 389,
+            "Action RPG": 298,
+            "Hand-drawn": 292,
+            "Atmospheric": 278,
+            "Perma Death": 99,
+            "Souls-like": 86
+          },
+          "positive": 271755,
+          "negative": 4795,
+          "derived_positive_percent": 98.26613632254565
+        }
+      ]
+    },
+    "post_2020_strategy_over_90_percent_count": 2856,
+    "strategy_examples_by_review_volume": [
+      {
+        "appid": 1086940,
+        "name": "Baldur's Gate 3",
+        "release_date": "2023-08-03",
+        "price": "59.99",
+        "developers": [
+          "Larian Studios"
+        ],
+        "publishers": [
+          "Larian Studios"
+        ],
+        "genres": [
+          "Adventure",
+          "RPG",
+          "Strategy"
+        ],
+        "tags": {
+          "RPG": 4266,
+          "Character Customization": 3328,
+          "Choices Matter": 3300,
+          "Story Rich": 3235,
+          "Turn-Based Combat": 3168,
+          "Dungeons & Dragons": 3060,
+          "CRPG": 2517,
+          "Fantasy": 2488,
+          "Adventure": 2474,
+          "Romance": 2321,
+          "Sexual Content": 2290,
+          "Online Co-Op": 2273,
+          "Multiplayer": 2181,
+          "Strategy": 1998,
+          "Singleplayer": 1959,
+          "Co-op Campaign": 1856,
+          "Class-Based": 1737,
+          "Nudity": 1672,
+          "Dark Fantasy": 1561,
+          "Combat": 1442
+        },
+        "positive": 709860,
+        "negative": 23273,
+        "derived_positive_percent": 96.82554188666995
+      },
+      {
+        "appid": 526870,
+        "name": "Satisfactory",
+        "release_date": "2024-09-10",
+        "price": "39.99",
+        "developers": [
+          "Coffee Stain Studios"
+        ],
+        "publishers": [
+          "Coffee Stain Publishing"
+        ],
+        "genres": [
+          "Adventure",
+          "Indie",
+          "Simulation",
+          "Strategy"
+        ],
+        "tags": {
+          "Base-Building": 1971,
+          "Automation": 1752,
+          "Open World": 1597,
+          "Multiplayer": 1550,
+          "Crafting": 1492,
+          "Co-op": 1403,
+          "Resource Management": 1321,
+          "Building": 1313,
+          "Sandbox": 1218,
+          "Exploration": 1036,
+          "Adventure": 768,
+          "Open World Survival Craft": 739,
+          "Survival": 691,
+          "Simulation": 664,
+          "First-Person": 661,
+          "Strategy": 599,
+          "Sci-fi": 533,
+          "Singleplayer": 521,
+          "Early Access": 506,
+          "Indie": 434
+        },
+        "positive": 217300,
+        "negative": 6461,
+        "derived_positive_percent": 97.11254418777177
+      },
+      {
+        "appid": 2379780,
+        "name": "Balatro",
+        "release_date": "2024-02-20",
+        "price": "14.99",
+        "developers": [
+          "LocalThunk"
+        ],
+        "publishers": [
+          "Playstack"
+        ],
+        "genres": [
+          "Casual",
+          "Indie",
+          "Strategy"
+        ],
+        "tags": {
+          "Card Game": 502,
+          "Roguelike Deckbuilder": 498,
+          "Rogue-like": 488,
+          "Deckbuilding": 439,
+          "Singleplayer": 425,
+          "Strategy": 385,
+          "Pixel Graphics": 379,
+          "Replay Value": 368,
+          "Turn-Based": 342,
+          "Card Battler": 336,
+          "Rogue-lite": 333,
+          "Casual": 304,
+          "Choices Matter": 302,
+          "Difficult": 291,
+          "Turn-Based Strategy": 275,
+          "2D": 272,
+          "Relaxing": 242,
+          "Arcade": 235,
+          "Procedural Generation": 219,
+          "Indie": 216
+        },
+        "positive": 131361,
+        "negative": 2538,
+        "derived_positive_percent": 98.10454148275939
+      },
+      {
+        "appid": 508440,
+        "name": "Totally Accurate Battle Simulator",
+        "release_date": "2021-04-01",
+        "price": "19.99",
+        "developers": [
+          "Landfall"
+        ],
+        "publishers": [
+          "Landfall"
+        ],
+        "genres": [
+          "Indie",
+          "Simulation",
+          "Strategy"
+        ],
+        "tags": {
+          "Sandbox": 3284,
+          "Simulation": 3208,
+          "Funny": 3162,
+          "War": 2589,
+          "Physics": 2566,
+          "Strategy": 2557,
+          "Singleplayer": 2519,
+          "Realistic": 2482,
+          "Indie": 2476,
+          "Adventure": 2474,
+          "Colorful": 1767,
+          "Fantasy": 1739,
+          "3D": 1647,
+          "Comedy": 1610,
+          "Action": 1607,
+          "Historical": 1408,
+          "Family Friendly": 1396,
+          "Wargame": 1328,
+          "Cute": 1325,
+          "Memes": 1290
+        },
+        "positive": 130199,
+        "negative": 2886,
+        "derived_positive_percent": 97.83146109629185
+      },
+      {
+        "appid": 1167630,
+        "name": "Teardown",
+        "release_date": "2022-04-21",
+        "price": "29.99",
+        "developers": [
+          "Tuxedo Labs"
+        ],
+        "publishers": [
+          "Tuxedo Labs"
+        ],
+        "genres": [
+          "Action",
+          "Indie",
+          "Simulation",
+          "Strategy"
+        ],
+        "tags": {
+          "Destruction": 986,
+          "Physics": 864,
+          "Sandbox": 848,
+          "Voxel": 722,
+          "First-Person": 664,
+          "Singleplayer": 597,
+          "Open World": 574,
+          "Heist": 568,
+          "Realistic": 548,
+          "3D": 529,
+          "Simulation": 520,
+          "Action": 497,
+          "Puzzle": 461,
+          "Driving": 448,
+          "Indie": 418,
+          "Tactical": 413,
+          "Immersive Sim": 413,
+          "Replay Value": 412,
+          "Multiplayer": 395,
+          "Puzzle-Platformer": 379
+        },
+        "positive": 100750,
+        "negative": 4697,
+        "derived_positive_percent": 95.545629557977
+      },
+      {
+        "appid": 1313140,
+        "name": "Cult of the Lamb",
+        "release_date": "2022-08-11",
+        "price": "24.99",
+        "developers": [
+          "Massive Monster"
+        ],
+        "publishers": [
+          "Devolver Digital"
+        ],
+        "genres": [
+          "Action",
+          "Adventure",
+          "Indie",
+          "Strategy"
+        ],
+        "tags": {
+          "Base-Building": 902,
+          "Cute": 822,
+          "Action Roguelike": 801,
+          "Singleplayer": 727,
+          "Dungeon Crawler": 708,
+          "Character Customization": 700,
+          "Rogue-lite": 683,
+          "Dark Humor": 672,
+          "Colony Sim": 663,
+          "Building": 615,
+          "2D": 543,
+          "Adventure": 537,
+          "Action": 508,
+          "Faith": 499,
+          "Fantasy": 495,
+          "Funny": 494,
+          "Controller": 482,
+          "Colorful": 447,
+          "Strategy": 446,
+          "Third Person": 436
+        },
+        "positive": 94610,
+        "negative": 4376,
+        "derived_positive_percent": 95.5791728123169
+      },
+      {
+        "appid": 1366540,
+        "name": "Dyson Sphere Program",
+        "release_date": "2021-01-20",
+        "price": "19.99",
+        "developers": [
+          "Youthcat Studio"
+        ],
+        "publishers": [
+          "Gamera Games"
+        ],
+        "genres": [
+          "Indie",
+          "Simulation",
+          "Strategy",
+          "Early Access"
+        ],
+        "tags": {
+          "Automation": 482,
+          "Space": 478,
+          "Base-Building": 467,
+          "Building": 372,
+          "Open World": 356,
+          "Resource Management": 346,
+          "Simulation": 331,
+          "Sci-fi": 309,
+          "Management": 295,
+          "Sandbox": 291,
+          "City Builder": 227,
+          "Strategy": 217,
+          "Singleplayer": 186,
+          "Space Sim": 176,
+          "3D": 155,
+          "Third Person": 139,
+          "Early Access": 104,
+          "Indie": 84,
+          "RTS": 43,
+          "Casual": 36
+        },
+        "positive": 82154,
+        "negative": 1964,
+        "derived_positive_percent": 97.66518462160299
+      },
+      {
+        "appid": 1454400,
+        "name": "Cookie Clicker",
+        "release_date": "2021-09-01",
+        "price": "4.99",
+        "developers": [
+          "Orteil",
+          "DashNet"
+        ],
+        "publishers": [
+          "Playsaurus"
+        ],
+        "genres": [
+          "Casual",
+          "Indie",
+          "Simulation",
+          "Strategy"
+        ],
+        "tags": {
+          "Clicker": 689,
+          "Idler": 586,
+          "Casual": 477,
+          "Indie": 465,
+          "Pixel Graphics": 369,
+          "Management": 365,
+          "Horror": 343,
+          "Collectathon": 343,
+          "Economy": 340,
+          "Funny": 313,
+          "2D": 302,
+          "Memes": 300,
+          "Resource Management": 297,
+          "Strategy": 288,
+          "Building": 270,
+          "Comedy": 270,
+          "Simulation": 267,
+          "Colorful": 255,
+          "Touch-Friendly": 253,
+          "Singleplayer": 220
+        },
+        "positive": 74239,
+        "negative": 2535,
+        "derived_positive_percent": 96.69810091958215
+      },
+      {
+        "appid": 602960,
+        "name": "Barotrauma",
+        "release_date": "2023-03-13",
+        "price": "17.49",
+        "developers": [
+          "FakeFish",
+          "Undertow Games"
+        ],
+        "publishers": [
+          "Daedalic Entertainment"
+        ],
+        "genres": [
+          "Action",
+          "Indie",
+          "Simulation",
+          "Strategy"
+        ],
+        "tags": {
+          "Co-op": 727,
+          "Multiplayer": 658,
+          "Survival": 638,
+          "Submarine": 565,
+          "Survival Horror": 529,
+          "2D": 507,
+          "Horror": 506,
+          "Underwater": 487,
+          "Sci-fi": 436,
+          "Simulation": 431,
+          "Management": 346,
+          "Strategy": 332,
+          "Action": 310,
+          "Moddable": 293,
+          "Difficult": 290,
+          "Gore": 278,
+          "Violent": 252,
+          "Singleplayer": 227,
+          "Naval": 201,
+          "Early Access": 134
+        },
+        "positive": 67014,
+        "negative": 4385,
+        "derived_positive_percent": 93.85845740136416
+      },
+      {
+        "appid": 3097560,
+        "name": "Liar's Bar",
+        "release_date": "2024-10-02",
+        "price": "6.99",
+        "developers": [
+          "Curve Animation"
+        ],
+        "publishers": [
+          "Curve Animation"
+        ],
+        "genres": [
+          "Casual",
+          "Indie",
+          "Simulation",
+          "Strategy",
+          "Early Access"
+        ],
+        "tags": {
+          "Multiplayer": 322,
+          "Casual": 295,
+          "PvP": 254,
+          "Co-op": 231,
+          "Online Co-Op": 218,
+          "Gambling": 214,
+          "Indie": 212,
+          "FPS": 195,
+          "Funny": 183,
+          "3D": 182,
+          "First-Person": 181,
+          "Dark": 136,
+          "Puzzle": 124,
+          "Tabletop": 122,
+          "Horror": 111,
+          "Board Game": 106,
+          "Strategy": 99,
+          "Gore": 84,
+          "VR": 79,
+          "Early Access": 72
+        },
+        "positive": 42178,
+        "negative": 3602,
+        "derived_positive_percent": 92.13193534294452
+      }
+    ],
+    "inspection_seconds": 8.293
+  }
+}
