@@ -12,7 +12,6 @@ dev = ["ruff==0.16.10"]
 package = false
 
 [tool.ruff]
-required-version = "==0.16.10"
 target-version = "py310"
 line-length = 88
 extend-exclude = ["data", "*.md"]
