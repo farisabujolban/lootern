@@ -14,7 +14,7 @@ comparisons, recommendations, and player statistics.
 ## Project documents
 
 - [Proposal](docs/proposal.md): submitted application scope, entities, data sources, and agent tools.
-- [Design](docs/design.md): current decisions, implementation status, and choices awaiting the group.
+- [Design](docs/design.md): current decisions, implementation status, and links to decision issues.
 - [Dataset research](docs/dataset-mapping.md): inspected fields, mappings, coverage, and gaps; exact measurements are in [dataset-profile.json](docs/dataset-profile.json).
 - [Midterm report](docs/midterm-report.md): submission draft.
 - [AI instructions](AGENTS.md): project context and working conventions.
@@ -236,7 +236,8 @@ uv creates and manages the ignored `.venv` automatically; manual creation
 or activation is unnecessary. `.python-version` selects Python 3.12 for
 local setup and CI, and uv can download it if needed. Dependencies are
 listed in `pyproject.toml`, with resolved versions committed in `uv.lock`.
-The application framework and runtime dependencies remain undecided.
+The application framework and runtime dependency decision is tracked in
+[#41](https://github.com/farisabujolban/lootern/issues/41).
 
 Use Ruff for Python formatting, import sorting, and common error checks:
 
@@ -302,8 +303,9 @@ to pass before merging. Dependency versions come from `pyproject.toml` and
 GitHub currently does not support enforced branch protection for this
 private repository on the account's plan. Pull requests and passing checks
 are a group convention until a plan supporting private-repository branch
-protection is enabled. Once available, configure `main` to require pull
-requests and the `lint-and-format` check; this restriction is not active yet.
+protection is enabled. The enforcement decision and follow-up are tracked in
+[#44](https://github.com/farisabujolban/lootern/issues/44); this restriction
+is not active yet.
 
 ## Group workflow
 
