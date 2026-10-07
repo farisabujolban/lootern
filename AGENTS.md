@@ -22,11 +22,27 @@ console instructions.
 Default connection: `127.0.0.1:5433`, database `steam`, user `steamdev`.
 Actual settings come from the local environment and Compose configuration.
 
+## LLM Agent Requirements
+
+- Support game search/filtering, title comparisons, catalog/player trends, and recommendations based on shared genres or tags. Example requests are in [the proposal](docs/proposal.md).
+- Access PostgreSQL through the proposed tools: `get_database_schema()` for available tables/columns, `search_games(keywords, filters)` for structured searches, and `execute_sql(query)` for analytical queries. These tools are not implemented yet.
+- Use parameterized queries for structured search inputs. Validate generated analytical SQL as read-only before execution; a statement beginning with SELECT alone is not sufficient validation. Use a restricted database role for the analytical tool.
+- Read-only analysis can include filters, joins, grouping, aggregations, and rankings against available data. The analytical tool must not perform writes, schema changes, or operations with side effects. Midterm INSERT/UPDATE/DELETE demonstrations are separate from this tool.
+- Base answers on retrieved results. Explain empty results, missing data, and coverage limitations rather than inventing values or claiming a complete catalog.
+- Read [design decisions](docs/design.md) and [dataset mappings](docs/dataset-mapping.md) before implementing queries. [Schema DDL](sql/schema.sql), [seed inserts](sql/seed.sql), and [query examples](sql/queries.sql) are currently placeholders; proposed entities are not evidence that tables exist.
+- Document eventual tool input/output contracts, error handling, SQL validation, and execution limits in `docs/design.md`. These details are undecided; do not present assumed formats or limits as agreed requirements.
+
+### Implementation dependencies
+
+Dataset selection, field mappings, and the relational schema must be resolved
+before finalizing loaders and queries against real data. Agent integration
+also needs an orchestration choice and defined tool contracts. Those later
+agent choices do not block the midterm database work or independent research.
+
 ## Working conventions
 
 - Keep proposed schema, dataset, and framework choices distinguishable from group decisions. Progress on independent work without treating pending decisions as blanket approval requirements.
 - Preserve existing `.env` settings and database volumes. Startup should not reset the database or load schema/seed scripts automatically.
 - Keep credentials and downloaded files in `data/raw/` out of Git. Do not print passwords or connection strings containing them.
 - The SQL files are placeholders until implemented. Do not report a complete application or populated database based only on a healthy container.
-- The proposed agent's analytical SQL tool is read-only; its eventual database role should reflect that requirement.
 - Update relevant setup instructions when startup behavior changes and verify the affected commands.
