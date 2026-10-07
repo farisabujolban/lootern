@@ -6,11 +6,6 @@
 **Group members:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley
 **Proposal presentation:** [YouTube demo](https://youtu.be/E3JzYQkC6EQ)
 
-This document summarizes the substantive content of the submitted
-`Proposal-Phase1 (1).pdf`, including its ER diagram. Template prompts are
-omitted. The features and technologies below describe the proposal, not
-completed implementation.
-
 ## Application and users
 
 The application helps casual gamers decide what to play and helps analysts

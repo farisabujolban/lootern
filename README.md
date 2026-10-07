@@ -25,6 +25,13 @@ The application and testing folders are reserved for later implementation.
 The proposal specifies Python, pandas, PostgreSQL, and an LLM agent;
 the orchestration details still need to be agreed before adding framework code.
 
+## Dataset research
+
+See [dataset inspection and mappings](docs/dataset-mapping.md) for verified
+coverage, ER mappings, and gaps against the proposal. The reproducible
+inspection is in `scripts/inspect_datasets.py`; local datasets live in
+`data/raw/` and are excluded from Git.
+
 ## Milestones
 
 ### Proposal and design

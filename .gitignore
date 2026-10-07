@@ -5,3 +5,8 @@
 *.log
 .vscode/
 .idea/
+
+# Downloaded dataset inputs; keep research outputs in docs.
+data/raw/
+__pycache__/
+*.pyc
