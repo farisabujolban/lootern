@@ -1,4 +1,7 @@
-# Steam Dataset Application - Project Proposal
+# Lootern - Project Proposal
+
+Originally submitted as **Steam Dataset Application**; the project is now named
+**Lootern**. The submitted scope below is unchanged.
 
 **Course:** CSE 412 - Database Systems
 **Project:** LLM-Agent-Powered Database Application
