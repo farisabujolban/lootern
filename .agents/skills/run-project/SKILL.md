@@ -17,12 +17,16 @@ has not been implemented.
    info output). If Docker is unavailable, explain the missing prerequisite.
    If the daemon is stopped, explain that Docker must be started; do not
    install software or change Docker settings as part of routine startup.
-2. Preserve an existing `.env`. If it is missing, create it from `.env.example`
+2. Check that uv is installed, then run `uv sync --locked` to prepare the
+   Python tools and managed `.venv`. If uv is missing, point to the
+   [README environment setup](../../../README.md#python-environment-and-quality-checks).
+   Do not manually activate or rebuild the virtual environment.
+3. Preserve an existing `.env`. If it is missing, create it from `.env.example`
    with a generated local password and restrictive permissions. This
    standard-library snippet creates the file exclusively and prints no secrets:
 
    ```sh
-   python3 - <<'PY'
+   uv run --locked python - <<'PY'
    from pathlib import Path
    import os
    import secrets
@@ -41,7 +45,7 @@ has not been implemented.
    ```
 
    Check that `.env` is ignored by Git. Do not print or commit its contents.
-3. Validate and start the database:
+4. Validate and start the database:
 
    ```sh
    docker compose config --quiet
@@ -51,14 +55,14 @@ has not been implemented.
 
    Preserve shell and `.env` overrides. On a port conflict, report the conflict
    and the POSTGRES_PORT setting; do not stop another project's container.
-4. Verify an actual SQL connection rather than relying only on container status:
+5. Verify an actual SQL connection rather than relying only on container status:
 
    ```sh
    docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT current_database(), current_user, version();"'
    docker compose port db 5432
    ```
 
-5. Report the database health, actual host port, database/user, and how to open
+6. Report the database health, actual host port, database/user, and how to open
    the console. State that the Python application is not yet implemented.
    Use this console command, which respects the container's configured names:
 

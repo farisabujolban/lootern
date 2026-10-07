@@ -46,3 +46,12 @@ agent choices do not block the midterm database work or independent research.
 - Keep credentials and downloaded files in `data/raw/` out of Git. Do not print passwords or connection strings containing them.
 - The SQL files are placeholders until implemented. Do not report a complete application or populated database based only on a healthy container.
 - Update relevant setup instructions when startup behavior changes and verify the affected commands.
+
+## Python environment and quality checks
+
+Use uv to manage the ignored `.venv`; run `uv sync --locked` for setup.
+Dependencies are in `pyproject.toml` and resolved versions in `uv.lock`.
+Commit both when changing dependencies through `uv add` or `uv add --dev`;
+do not edit the lockfile manually. `.python-version` selects Python 3.12.
+After changing Python code, run `uv run --locked ruff check .` and
+`uv run --locked ruff format --check .`. See the README for setup and fixes.

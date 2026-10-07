@@ -171,6 +171,44 @@ The disposable test database was removed; no application tables were loaded.
 - [Official image tags](https://github.com/docker-library/official-images/blob/master/library/postgres)
 - [Docker Compose environment settings](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
 
+## Python environment and quality checks
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) once,
+then run from the repository root:
+
+```sh
+uv sync --locked
+```
+
+uv creates and manages the ignored `.venv` automatically; manual creation
+or activation is unnecessary. `.python-version` selects Python 3.12 for
+local setup and CI, and uv can download it if needed. Dependencies are
+listed in `pyproject.toml`, with resolved versions committed in `uv.lock`.
+The application framework and runtime dependencies remain undecided.
+
+Use Ruff for Python formatting, import sorting, and common error checks:
+
+```sh
+uv run ruff check . --fix
+uv run ruff format .
+```
+
+Review the resulting changes. To check without modifying files:
+
+```sh
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+```
+
+GitHub runs the same locked checks on pushes and pull requests targeting
+`main`. The Ruff configuration targets Python 3.10-compatible syntax and
+excludes downloaded data and Markdown; SQL is outside these checks.
+
+To add an agreed dependency, use `uv add package-name`; use
+`uv add --dev package-name` for development tools. Commit the updated
+`pyproject.toml` and `uv.lock` together. Use `uv sync --locked` after pulling
+changes; use `uv sync` when intentionally updating dependency metadata.
+
 ## Group workflow
 
 1. Agree on database names and data mappings before finalizing SQL work.
