@@ -3,16 +3,10 @@
 Inspected October 6, 2026. This is research for the group's design discussion;
 the mappings below are recommendations, not an approved schema.
 
-
-An October 7 follow-up fully inspected the March 2025 cleaned catalog.
-A broader comparison subsequently inspected FronkonGames' structured JSON,
-Leinstay's release, and VintageDon's applications export. The current
-recommendation is FronkonGames JSON, with the March CSV as fallback; see
-[selection criteria](dataset-selection-criteria.md) and
-[comparison profile](catalog-comparison-profile.json).
-See [catalog selection research](catalog-selection.md) and
-[catalog-profile.json](catalog-profile.json). The original primary-source
-measurements and field mappings below describe the 2019 catalog unless noted.
+An October 7 follow-up compared newer sources and fully validated the two
+leading candidates. See the [source decision](catalog-selection.md) and
+[validation appendix](catalog-validation/README.md). The original measurements
+and mappings below describe the 2019 catalog and monthly source.
 
 ## What was inspected
 
@@ -24,14 +18,11 @@ Steam Store Games archive. No database was created or populated.
 | --- | --- | --- |
 | [Steam Store Games](https://www.kaggle.com/datasets/nikdavis/steam-store-games) | 27,075 rows, 18 columns, unique AppIDs; release dates June 30, 1997-May 1, 2019 | Full main CSV profiled; supplemental CSV headers checked |
 | [Steam Player Data](https://www.kaggle.com/datasets/jackogozaly/steam-player-data) | 5,271 monthly rows for 98 distinct AppIDs, July 2012-September 2021 | Full CSV profiled |
-| [Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) | March 2025 cleaned CSV: 89,618 rows, 47 columns, unique AppIDs; releases through March 10, 2025 | Every row inspected October 7; see [follow-up](catalog-selection.md). Other files remain metadata-only |
+| [Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) | March 2025 cleaned CSV: 89,618 unique AppIDs, 47 columns | Full-file follow-up validated; see the source decision. Other variants remain metadata-only |
 
-The newer cleaned catalog resolves the observed age and Hades-coverage gaps.
-The broader source comparison now recommends FronkonGames JSON as primary
-and this cleaned CSV as fallback, pending group agreement. It has
-additional normalization requirements and does not supply price/review history
-or DLC relationship edges. Its mappings and currency uncertainty are recorded
-in the follow-up; do not apply the older catalog's GBP provenance to it.
+The current recommendation is FronkonGames structured JSON, with the March
+cleaned CSV as fallback, pending group agreement. Its mappings and caveats
+are in the follow-up; the older catalog's GBP provenance does not transfer.
 
 ## Proposed field mappings
 

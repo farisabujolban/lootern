@@ -6,12 +6,12 @@ import csv
 import hashlib
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from datetime import date, datetime
 from pathlib import Path
 
 import numpy as np
-from compare_catalogs import fingerprint, keyed_json
 
 NUMERIC = (
     "price",
@@ -23,6 +23,53 @@ NUMERIC = (
     "median_playtime_forever",
 )
 COLLECTIONS = ("developers", "publishers", "genres", "tags")
+
+
+def keyed_json(path):
+    """Stream a JSON object of AppID -> record with bounded buffering."""
+    decoder = json.JSONDecoder()
+    with path.open(encoding="utf-8") as source:
+        buffer = source.read(1024 * 1024)
+        position = buffer.index("{") + 1
+        exhausted = False
+        while True:
+            try:
+                while buffer[position].isspace() or buffer[position] == ",":
+                    position += 1
+                if buffer[position] == "}":
+                    if buffer[position + 1 :].strip() or source.read().strip():
+                        raise ValueError("Trailing JSON content")
+                    return
+                key, after_key = decoder.raw_decode(buffer, position)
+                while buffer[after_key].isspace():
+                    after_key += 1
+                if buffer[after_key] != ":":
+                    raise ValueError("Missing JSON separator")
+                start_value = after_key + 1
+                while buffer[start_value].isspace():
+                    start_value += 1
+                value, after_value = decoder.raw_decode(buffer, start_value)
+            except (IndexError, json.JSONDecodeError):
+                if exhausted:
+                    raise ValueError("Incomplete JSON") from None
+                extra = source.read(1024 * 1024)
+                exhausted = not extra
+                buffer = buffer[position:] + extra
+                position = 0
+                continue
+            yield key, value
+            position = after_value
+            if position > 1024 * 1024:
+                buffer = buffer[position:] + source.read(1024 * 1024)
+                position = 0
+
+
+def fingerprint(path):
+    sha = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            sha.update(chunk)
+    return {"file": path.name, "bytes": path.stat().st_size, "sha256": sha.hexdigest()}
 
 
 def rows(path, is_json):
@@ -64,7 +111,7 @@ def statistics(values):
     }
 
 
-def validate(path, is_json):
+def validate(path, is_json, monthly_ids, as_of):
     n = 0
     columns = set()
     keys = Counter()
@@ -85,6 +132,8 @@ def validate(path, is_json):
     titles = Counter()
     sentinels = defaultdict(Counter)
     header_duplicates = []
+    strategy_matches = 0
+    example_ids = {}
     for raw, header in rows(path, is_json):
         n += 1
         columns.update(raw)
@@ -167,7 +216,7 @@ def validate(path, is_json):
             conversions["release_date"] += 1
         else:
             release_years[released.year] += 1
-            if released > date(2026, 10, 7):
+            if released > as_of:
                 violations["future_release_observation_not_invalid_by_itself"] += 1
                 if len(examples["future_release"]) < 5:
                     examples["future_release"].append(
@@ -211,6 +260,18 @@ def validate(path, is_json):
             if positive is not None and negative is not None
             else None
         )
+        if (
+            released
+            and released.year > 2020
+            and isinstance(record.get("genres"), list)
+            and "Strategy" in record["genres"]
+            and total
+            and total > 0
+            and positive * 10 > total * 9
+        ):
+            strategy_matches += 1
+        if raw.get("name") in ("Hades", "Hollow Knight", "Stardew Valley"):
+            example_ids[raw["name"]] = appid
         if total is not None:
             numeric["review_total"].append(total)
             if total > 0:
@@ -289,6 +350,14 @@ def validate(path, is_json):
         "rows": n,
         "column_count_including_appid": len(columns),
         "column_report": column_report,
+        "as_of": as_of.isoformat(),
+        "example_appids": example_ids,
+        "post_2020_strategy_over_90_percent_count": strategy_matches,
+        "monthly_player_join": {
+            "matched_appids": len(set(monthly_ids) & set(keys)),
+            "matched_rows": sum(appid in keys for appid in monthly_ids),
+            "unmatched_appids": sorted(set(monthly_ids) - set(keys)),
+        },
         "record_schema_patterns": len(schemas),
         "duplicate_column_names": header_duplicates,
         "exact_duplicate_rows_beyond_first_including_appid": duplicates,
@@ -317,7 +386,7 @@ def validate(path, is_json):
     return result, numeric
 
 
-def plots(data, destination):
+def plots(data, destination, as_of):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -371,7 +440,7 @@ def plots(data, destination):
     axes[1, 1].set(
         title="Zero count pairs: meaning unresolved", ylabel="Percent of all records"
     )
-    fig.suptitle("Lootern catalog validation — full data, October 7, 2026")
+    fig.suptitle(f"Lootern catalog validation — full data, {as_of.isoformat()}")
     fig.savefig(destination, dpi=160)
     plt.close(fig)
 
@@ -380,17 +449,31 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data_directory", type=Path)
     parser.add_argument("output_directory", type=Path)
+    parser.add_argument("--as-of", type=date.fromisoformat, default=date(2026, 10, 7))
     args = parser.parse_args()
     args.output_directory.mkdir(parents=True, exist_ok=True)
+    player_path = args.data_directory / "Valve_Player_Data.csv"
+    with player_path.open(encoding="utf-8-sig", newline="") as source:
+        monthly_ids = []
+        for row in csv.DictReader(source):
+            match = re.search(r"/app/(\d+)(?:/|$|[?#])", row["URL"])
+            if not match:
+                raise ValueError("Monthly-player row has no parseable AppID")
+            monthly_ids.append(int(match.group(1)))
     report, distributions = {}, {}
+    report["monthly_input"] = fingerprint(player_path)
     for label, filename, is_json in (
         ("March 2025", "games_march2025_cleaned.csv", False),
         ("Fronkon JSON", "fronkon_games_2026.json", True),
     ):
         report[label], distributions[label] = validate(
-            args.data_directory / filename, is_json
+            args.data_directory / filename, is_json, monthly_ids, args.as_of
         )
     (args.output_directory / "validation-profile.json").write_text(
-        json.dumps(report, indent=2)
+        json.dumps(report, separators=(",", ":")) + "\n"
     )
-    plots(distributions, args.output_directory / "validation-distributions.png")
+    plots(
+        distributions,
+        args.output_directory / "validation-distributions.png",
+        args.as_of,
+    )

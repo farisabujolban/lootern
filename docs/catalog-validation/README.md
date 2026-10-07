@@ -1,37 +1,13 @@
-# Catalog validation for the Lootern source decision
+# Catalog validation appendix
 
-**Assessment: both leading catalogs are usable with caveats for catalog search,
-comparisons, and recommendations. Neither is ready to support the complete
-proposal without supplemental historical and DLC relationship data.**
+**Both candidates are usable with caveats.** The source choice, selection
+criteria, versions, hashes, and reproduction command are in
+[the decision document](../catalog-selection.md). This appendix records the
+five validation checks, without implying every game needs every field.
 
-FronkonGames JSON remains the preferred primary source for broader discovery
-and monthly-player coverage; the March 2025 cleaned CSV is the easier midterm
-fallback. The larger source's extra coverage comes with substantially more
-missing metadata. This validation does not recommend deleting incomplete games.
-The earlier all-fields readiness count is a diagnostic subset, not an import
-requirement or a universal quality score.
-
-## Identity, intended use, and scope
-
-Validated October 7, 2026, using the validate-dataset skill. Every record of
-both files was scanned; no sampling or source modification occurred. A record
-represents a catalog application identified by Steam AppID, rather than a
-monthly measurement or individual review.
-
-| Input | Shape | Source and provenance |
-| --- | --- | --- |
-| `fronkon_games_2026.json` | 143,395 records; 42 exported attributes plus AppID key | [Martin Bustos / FronkonGames](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset), Steam and SteamSpy collection; Kaggle version 52 metadata reports an October 2 update; retrieved October 7; source lists MIT |
-| `games_march2025_cleaned.csv` | 89,618 records; 47 columns | [Artemiy Ermilov and collaborators](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset), Steam/SteamSpy and storefront collection; author describes March 2025 cleaned snapshot; retrieved October 7; source lists MIT |
-
-The exact input hashes and field-level results are in
-[validation-profile.json](catalog-validation/validation-profile.json). Collection timestamps for
-individual observations, price currency, and consistent refresh frequency are
-unresolved. File retrieval, release packaging, and game release dates do not
-prove observation freshness. The March source documents removing duplicates
-and playtests; Fronkon's description says published games, but the inspected
-file contains 8,144 playtest-named records and one future recorded release.
-Application type is not exported in either candidate, so name-based playtest
-identification is a heuristic.
+Full scans: Fronkon JSON has 143,395 records and 43 fields including its AppID
+key; March has 89,618 records and 47 columns. No raw input was changed.
+[Generated profile](validation-profile.json) supplies field-level evidence.
 
 ## 1. Context and relevance — partial
 
@@ -138,7 +114,7 @@ is expected for popular games; no IQR-based removal rule was applied.
 
 ## 5. Distributions and summary statistics — completed, full data
 
-![Full-data distributions](assets/catalog-validation-distributions.png)
+![Full-data distributions](validation-distributions.png)
 
 Price and count histograms use log10(1+x), 40 equal-width bins over [0,4] and
 [0,8], respectively; observed maxima fall inside these plotting ranges.
@@ -173,44 +149,19 @@ For price, excluding 1,330 and 893 upper-tail observations changes raw means
 from 5.00 to 4.22 and 7.31 to 6.49. The source and primary statistics retain
 all observations. No trimmed dataset was produced.
 
-## Decision and next actions
+## Scope and reproducibility
 
-1. **Keep Fronkon JSON as the preferred broader catalog, with caveats.** It
-   preserves structured lists and increases usable tag/rating coverage in
-   absolute terms and player joins. March offers substantially better
-   completeness percentages and less midterm handling effort. Neither is an
-   unconditional winner for every feature.
-2. **Relax the selection rule.** Require usable identifiers, sufficient
-   project-relevant metadata somewhere in the source plan, reproducible access,
-   and truthful handling of gaps. Evaluate tags, review ratios, and publisher
-   joins per query. Retain games missing optional fields; example titles are
-   preferences and supplements may provide missing functionality.
-3. **Resolve questions that affect interpretation:** currency/price semantics,
-   zero review/playtime/owner values, actual record freshness, and age -1.
-   These matter more than harmless blank optional URL fields.
-4. **Keep #38/#39 separate.** Actual DLC edges and historical observations need
-   verified supplements or agreed example changes. No validation check created
-   those missing data.
-5. **Implement explicit eligibility and missingness reporting.** Preserve raw
-   inputs, join by AppID, and record each later normalization rule. A minimum
-   review threshold may be appropriate for a particular ranking, but should
-   not remove low-review hidden gems from the catalog.
+All missingness, duplicate, relevant type/domain, subgroup, and distribution
+checks cover every record in both leading candidates. Context/provenance is
+partial where currency, collection dates, and zero-value meanings are unknown.
+Free-text content, the monthly source itself, and other alternatives were not
+revalidated by this script. The prior alternatives assessment and its scope
+are summarized in the decision document. Exact duplicates include AppID;
+counts mean rows beyond the first occurrence.
 
-## Reproduce and limitations
-
-`scripts/validate_catalogs.py` scans the two recorded inputs and writes a
-JSON profile plus chart. It uses Python 3.12, NumPy 2.5.3, and Matplotlib 3.11.2;
-these are diagnostic dependencies, not application dependency decisions. Run
-in a disposable environment with the pinned libraries, for example:
-
-```sh
-uv run --with numpy==2.5.3 --with matplotlib==3.11.2 python scripts/validate_catalogs.py data/raw docs/catalog-validation
-```
-
-Expected filenames are `fronkon_games_2026.json` and
-`games_march2025_cleaned.csv`. Cutoff dates are frozen to October 7, 2026.
-Full-data statistics and source hashes make the checks reproducible; plots
-were rendered and visually inspected. The earlier comparison measured joins
-to the monthly file; this validation does not revalidate the monthly source
-or the other alternative datasets. Local Ruff lint and format checks passed.
-No database was loaded and no raw record was changed.
+Histograms and sensitivity results retain their stated denominators. Trimming
+is diagnostic only; it did not create a cleaned source. The parameterized
+cutoff is October 7, 2026 for this frozen comparison. Python 3.12, NumPy 2.5.3,
+and Matplotlib 3.11.2 generated the evidence. The consolidated script was
+rerun against unchanged inputs, checked against earlier measurements, and
+validated with the repository's lint/format configuration.

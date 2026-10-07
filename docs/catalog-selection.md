@@ -1,132 +1,109 @@
-# Catalog selection research — issue #35
+# Catalog source decision — issue #35
 
-Inspected October 7, 2026. **The source recommendation below is superseded**
-by the [broader proposal-based comparison](dataset-selection-criteria.md),
-which recommends FronkonGames structured JSON as primary and this file as
-fallback. The measurements below remain valid research evidence. No schema, seed data, or database was changed.
+**Recommendation for review:** use [FronkonGames' structured `games.json`](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset)
+(Kaggle version 52) as Lootern's primary catalog. Keep
+[Artemiloff's March 2025 cleaned CSV](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset)
+(version 2) as the simpler fallback. Both are usable with caveats.
 
-## Original recommendation (superseded)
+**Reviewer decision:** agree on the primary source and fallback, accepting the
+documented gaps and query-specific handling below. Agreement resolves the
+catalog choice in #35; historical observations, DLC links, and schema/query
+rules remain their own decisions. No database has been loaded.
 
-Use `games_march2025_cleaned.csv` from the proposal's optional
-[Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset)
-as the primary game catalog. Keep `Valve_Player_Data.csv` as the separate
-monthly player source. Retain the original 2019 catalog as reference rather
-than merging its prices or review counts into the newer snapshot.
+## Why this choice
 
-The newer file supports the original post-2020 strategy example and includes
-Hades, Hollow Knight, and Stardew Valley. Its extra loading cost is manageable
-with streamed CSV reads and a projection onto required fields; long descriptions,
-screenshots, movies, packages, and support details need not enter the database.
+The [proposal](proposal.md) calls for search, comparisons, shared-tag/genre
+recommendations, and player statistics. Both candidates support these core
+catalog functions and contain Hades, Hollow Knight, and Stardew Valley.
+Fronkon offers broader usable coverage and preserves lists/dictionaries for
+relational mapping. March has better completeness percentages and requires
+less handling before the October 23 midterm.
 
-## Full-file verification
-
-Every row in both catalogs was inspected. Exact columns, input hashes, missing
-values, sample records, and joins are in [catalog-profile.json](catalog-profile.json).
-
-| Measurement | 2019 catalog | March 2025 cleaned catalog |
+| Full-file measurement | Fronkon JSON | March cleaned CSV |
 | --- | ---: | ---: |
-| Rows / unique AppIDs | 27,075 / 27,075 | 89,618 / 89,618 |
-| Columns | 18 | 47 |
-| CSV size | 5,815,053 bytes | 468,641,107 bytes |
-| Latest release date | 2019-05-01 | 2025-03-10 |
-| Releases after 2020 | 0 | 52,042 |
-| Post-2020 Strategy genre games with >90% positive count ratio | 0 | 2,856 |
-| Hades (1145360) | Absent | Present |
-| Hollow Knight (367520), Stardew Valley (413150) | Present | Present |
-| Matched monthly-player AppIDs, out of 98 | 60 | 87 |
-| Matched monthly-player rows, out of 5,271 | 4,648 | 4,738 |
+| Records / unique AppIDs | 143,395 / 143,395 | 89,618 / 89,618 |
+| Records with tags | 83,380 (58.15%) | 72,746 (81.17%) |
+| Records with nonzero positive+negative counts | 82,983 (57.87%) | 72,563 (80.97%) |
+| Monthly-player AppIDs matched | 91/98 | 87/98 |
+| Monthly rows matched | 5,094/5,271 | 4,738/5,271 |
+| Post-2020 Strategy games with >90% positive count ratio | 3,574 | 2,856 |
 
-Release dates are game attributes, not snapshot observation dates. The query
-measurement uses release date > `2020-12-31`, exact `Strategy` genre membership,
-and `positive / (positive + negative) > 0.90` with a nonzero denominator. It
-does not apply a minimum review threshold; ranking policy remains #40.
+The Strategy measurement uses exact genre membership, release date after
+December 31, 2020, and a nonzero positive+negative denominator. It is a query
+coverage check, not a minimum-review ranking policy. Snapshot prices and review
+counts are not current observations or historical series.
 
-The local streamed inspection took about 10 seconds for the newer file,
-including parsing collections and computing its SHA-256. This is an
-inspection measurement, not a PostgreSQL ingestion benchmark.
+## Selection criteria
 
-## Required mappings and limitations
+Require usable AppIDs, reproducible access/provenance, and enough metadata
+across the source plan to implement the core functions. Compare query-specific
+coverage, missingness patterns, field meaning, player joins, and midterm effort.
+Prefer explicit currency, observation dates, and actual DLC relationships.
+Equivalent example titles and verified supplements are acceptable.
 
-| Project field | New catalog field / treatment |
+Missing tags limit tag-based recommendations; missing review measurements limit
+ratings; missing publishers limit publisher joins. Retain incomplete games for
+other uses. Neither nonzero review counts nor complete metadata on every game
+is an import requirement. The former all-fields benchmark has been removed
+from the decision summary because it overemphasized one analytical subset.
+
+## Limitations reviewers should accept
+
+- Fronkon has 60,015 records without tags and 60,412 zero review-count pairs.
+  These gaps concentrate in newer releases and playtest-named records. Zero
+  counts may indicate unavailable SteamSpy measurements, not no Steam reviews.
+- JSON avoids the current Fronkon CSV's malformed header and flattened company
+  lists. Application type is absent; a name containing `playtest` is only a
+  screening signal, not proof of type. Released-game filters are query-specific.
+- Currency, price semantics, per-record observation freshness, zero playtime,
+  and owner placeholders remain unresolved. Do not invent currency or dates.
+- Neither source supplies verified historical price/review observations (#39)
+  or base-game/DLC AppID edges (#38). Monthly-player metrics (#37), unmatched
+  AppIDs (#36), and ranking definitions (#40) remain separate work.
+
+## Other sources considered
+
+| Source | Why it is not the preferred primary catalog |
 | --- | --- |
-| Game ID, title, release date, age, price | `appid`, `name`, `release_date`, `required_age`, `price`; validate dates and use decimal prices |
-| Platforms | Boolean `windows`, `mac`, `linux` fields |
-| Developers, publishers, genres | Python-literal lists in `developers`, `publishers`, `genres`; parse safely and normalize junction records |
-| Tags | Python-literal name/weight dictionary; 16,872 rows use `[]` for unavailable tags, which must normalize to an empty collection |
-| Aggregate positive / negative reviews | `positive`, `negative`; keep their provenance and derive their own total and ratio |
-| Snapshot metrics | `estimated_owners`, lifetime/recent average and median playtime, `peak_ccu`; separate from monthly player statistics (#37) |
+| Nik Davis 2019 catalog | Smaller; lacks Hades and post-2020 releases. Existing full inspection remains in [dataset mapping](dataset-mapping.md). |
+| [Leinstay October 6 release](https://github.com/leinstay/steamdb/releases/tag/2026-10-06) | Explicit USD prices, but separate positive/negative counts are absent, Steam tags cover only 68,023 of 187,815 Steam records, and cross-source company names need reconciliation. Full records inspected; 82/98 player AppIDs matched. |
+| [VintageDon 2025 CSV release](https://zenodo.org/records/17266923) | Explicit currency and DLC application rows, but this export lacks tags, catalog-wide count pairs, and base-game edges. All 239,664 application-export rows inspected; individual review samples do not reconstruct complete review histories. Full database not restored. |
+| [Crawlora published exports](https://github.com/Crawlora-org/steam-catalog-data) | Repository offers aggregates and a 200-record sample; its popularity-selected universe is less suitable for hidden-gem discovery. Documentation reviewed; bulk data not tested. |
 
-There are 221 empty developer lists, 547 empty publisher lists, and 212 empty
-genre lists. Omit unavailable links rather than inventing names. All AppIDs and
-release dates parsed successfully, with no duplicate AppIDs.
+The recommendation is among these reviewed candidates, not an exhaustive claim
+about every Steam source. Detailed quality evidence, distributions, and
+sensitivity checks are in the [validation appendix](catalog-validation/README.md).
 
-In 17,055 rows, `positive + negative` is zero. This can indicate unavailable
-counts: Overwatch 2 (2357570), for example, has zero in both count fields but
-333,200 in `num_reviews_total`. Do not label all such rows as having no reviews.
+## Reproduce the leading-candidate validation
 
-In 83,401 rows, `num_reviews_total` differs from `positive + negative`.
-Treat these as distinct measurement families. Do not combine a count from one
-family with another family's denominator, or invent positive/negative counts
-from the rounded `pct_pos_total`. Choosing the canonical review measurement
-belongs in the schema/query decisions. The verified 2,856-match example above
-consistently uses the count pair, without resolving that broader choice.
-
-The newer catalog still lacks dated price/review observations (#39).
-`pct_pos_recent` is a recent summary, not a historical series. `dlc_count`
-does not provide DLC AppIDs or base-game relationship edges (#38).
-
-Eleven monthly-player AppIDs remain unmatched: 10, 480, 550, 8930, 1100600,
-1225330, 1259970, 1281930, 1293830, 1329410, 1644960. Preserve the 533 unmatched
-monthly rows for #36. A later catalog also does not establish historical
-publisher ownership for 2012–2021 player observations.
-
-## Provenance and currency
-
-The dataset author describes the cleaned file as a March 2025 snapshot with
-duplicate/playtest versions removed, collected through Steam store scraping
-and the linked Steam/SteamSpy scraper. Kaggle file metadata records creation
-on March 13, 2025. Neither statement supplies per-row observation timestamps.
-Record the author's snapshot month, retrieval date (October 7, 2026), source
-URL, filename, and SHA-256 separately. Do not present it as current 2026 data.
-
-Verified file SHA-256:
-`04d8df2778aaa8f8b575934b7072d55224d37a2ded23e8261583f0fcf668dfab`.
-
-The CSV has no currency column. The upstream scraper
-[documents USD as its configurable default](https://github.com/FronkonGames/Steam-Games-Scraper#%EF%B8%8F-parameters),
-which suggests USD but does not prove the setting used for this particular
-export. **Currency remains unverified for the new file.** Record that status
-explicitly and confirm it before labeling amounts or making currency-specific
-claims. The old catalog's GBP metadata does not transfer to the new source.
-The current upstream scraper also uses a final/sale-price field and can emit
-zero when price information is unavailable; this is contextual evidence, not
-a verified reconstruction of the March 2025 export. Preserve zero prices
-without automatically asserting that every such game is free to play.
-
-## Compatible demonstrations
-
-- Keep the original post-2020 Strategy query. Verified examples include
-  Balatro (2379780, 2024-02-20), Dyson Sphere Program (1366540, 2021-01-20),
-  and Baldur's Gate 3 (1086940, 2023-08-03). The recorded genre determines
-  inclusion; genre and tag are separate dimensions.
-- Keep Stardew Valley as the similarity anchor (413150).
-- Keep Hades (1145360) and Hollow Knight (367520) as comparison titles.
-  Hades's recorded release date is 2020-09-17, so it is not a match for the
-  post-2020 query. Catalog selection supplies their snapshot records;
-  history-versus-snapshot comparison scope remains #39.
-- If the group retains the older catalog, change the strategy cutoff to a
-  verified pre-2019 range and replace Hades with a title present there.
-  This is the fallback, not the recommended source.
-
-## Reproduce
-
-Download the named March 2025 cleaned CSV from Kaggle into ignored `data/raw/`.
-Keep all raw inputs unchanged. Run:
+Run from the repository root. Downloads total about 1.43 GB. Preserve existing
+files; the guards below skip them rather than overwriting raw inputs.
 
 ```sh
-uv run --locked python scripts/profile_catalog.py data/raw/steam.csv data/raw/games_march2025_cleaned.csv data/raw/Valve_Player_Data.csv > docs/catalog-profile.json
+mkdir -p data/raw
+test -e data/raw/fronkon_games_2026.json || curl --fail --location --output data/raw/fronkon_games_2026.json 'https://www.kaggle.com/api/v1/datasets/download/fronkongames/steam-games-dataset/games.json?datasetVersionNumber=52'
+test -e data/raw/games_march2025_cleaned.csv || curl --fail --location --output data/raw/games_march2025_cleaned.csv 'https://www.kaggle.com/api/v1/datasets/download/artermiloff/steam-games-dataset/games_march2025_cleaned.csv?datasetVersionNumber=2'
+test -e data/raw/Valve_Player_Data.csv || curl --fail --location --output data/raw/Valve_Player_Data.csv 'https://www.kaggle.com/api/v1/datasets/download/jackogozaly/steam-player-data/Valve_Player_Data.csv?datasetVersionNumber=1'
+uv run --no-project --python 3.12 --with numpy==2.5.3 --with matplotlib==3.11.2 python scripts/validate_catalogs.py data/raw docs/catalog-validation --as-of 2026-10-07
 ```
 
-The inspection uses only the Python standard library and loads no database.
-Adopting the source requires recording the group's choice in `docs/design.md`
-and the midterm report. Issue #35 stays open until that choice is agreed.
+The single command creates `validation-profile.json` and
+`validation-distributions.png` in the output directory. The JSON is a compact
+generated evidence file; reviewers can read the appendix rather than manually
+review every field. The script changes no raw inputs or database. NumPy and
+Matplotlib run in a temporary diagnostic environment; application dependencies
+and the project lockfile are unaffected.
+
+Match these SHA-256 values before comparing regenerated results:
+
+| Input | SHA-256 |
+| --- | --- |
+| Fronkon JSON | `4d759e57661a948bd1e302659bfd38443a736e5aa7e05e4587033ce53049b4ad` |
+| March CSV | `04d8df2778aaa8f8b575934b7072d55224d37a2ded23e8261583f0fcf668dfab` |
+| Monthly players | `5b2e8381011d002411b361961fd1d43551ed4f0a4fa8fcf16e3f9318ce55c915` |
+
+Source versions, URL prefixes, and input hashes were checked October 7, 2026.
+Fronkon version metadata dates its distribution update to October 2; March is
+the author's March 2025 snapshot. Neither is a verified per-row observation
+timestamp. A failed or interrupted download should be removed only after
+confirming it is that incomplete download; do not replace another raw input.

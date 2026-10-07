@@ -34,33 +34,11 @@ The schema, data, and query implementation tasks are tracked in the
 [Midterm-Report milestone](https://github.com/farisabujolban/lootern/milestone/1).
 Keep the proposal as the record of submitted scope.
 
-## Catalog selection proposal — #35
+## Catalog source proposal — #35
 
-The broader October 7 comparison recommends FronkonGames' structured
-`games.json` (Kaggle version 52) as the primary catalog, with Artemiloff's
-March 2025 cleaned CSV as the fallback. This supersedes the initial narrower
-recommendation. See [proposal-based selection criteria](dataset-selection-criteria.md)
-and [the measured comparison](catalog-comparison-profile.json).
-
-The selected candidate contains 143,395 unique AppIDs, includes Hades,
-Hollow Knight, and Stardew Valley, and matches 91 of 98 monthly-player AppIDs.
-A common metadata/tag/review readiness benchmark yields 82,430 records,
-compared with 72,109 in the March 2025 file. This benchmark is not a final
-ingestion policy. Missing data, playtests, future dates, and analysis eligibility
-must be handled explicitly without silently discarding raw inputs.
-
-This remains a recommendation for group review, not an approved schema or
-completed data load. Currency remains unverified for both catalogs; release
-packaging dates do not establish every record's observation date. History
-(#39), DLC relationships (#38), monthly metrics (#37), and unmatched AppIDs
-(#36) remain separate decisions. Keep #35 open until source adoption is agreed.
-
-## Catalog validation follow-up
-
-The [full dataset validation](dataset-validation.md) assesses both leading
-catalogs without changing raw inputs. Both are usable with caveats. Fronkon
-has greater absolute coverage but 41.85% empty tags and 42.13% zero review-count
-pairs, compared with 18.83% and 19.03% in March. Missingness concentrates in
-newer releases. The all-fields benchmark is diagnostic, not a catalog import
-rule. Retain incomplete games and define eligibility per query. Currency,
-observation freshness, historical data, and DLC links remain unresolved.
+[Catalog selection](catalog-selection.md) recommends FronkonGames JSON
+(version 52) as primary and the March 2025 cleaned CSV as fallback. The
+[validation appendix](catalog-validation/README.md) records full-file checks.
+This source choice is proposed for group review; #35 stays open until agreed.
+Missing data is handled per query. Currency, observation freshness, history,
+DLC edges, and schema/ranking rules remain documented follow-ups.
