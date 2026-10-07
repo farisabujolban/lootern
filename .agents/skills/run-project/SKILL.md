@@ -7,7 +7,7 @@ description: Start or verify the Steam Dataset Application's local development e
 
 Run from this repository's root, identified by `compose.yaml` and
 `docs/proposal.md`. Read `compose.yaml`, `.env.example`, and
-[the setup guide](../../../docs/docker-setup.md) to use the current
+[the README setup instructions](../../../README.md#run-the-database) to use the current
 configuration. Only PostgreSQL is runnable today; the Python application
 has not been implemented.
 
@@ -73,7 +73,7 @@ credentials, run schema/seed scripts, or recreate the database to solve a
 startup failure. Inspect the relevant failure once, explain any unresolved
 issue, and follow the user's next instruction rather than repeatedly retrying.
 
-The setup guide documents manual SQL loading. Run it only when requested,
+The README documents manual SQL loading. Run it only when requested,
 after checking that the SQL files contain the intended implementation.
 As the application is implemented, update this skill with its verified
 startup command; do not invent one now.

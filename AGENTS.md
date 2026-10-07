@@ -15,10 +15,10 @@ about Steam games using PostgreSQL.
 
 Use `.agents/skills/run-project/SKILL.md` when asked to start or verify this
 project. The current runnable component is PostgreSQL; the Python app has
-not been implemented. `docs/docker-setup.md` contains teammate setup and
+not been implemented. [The README](README.md#run-the-database) contains teammate setup and
 console instructions.
 
-`compose.yaml` defines the proposed database setup on `setup/postgres-docker`.
+`compose.yaml` defines the local database setup, which is merged into `main`.
 Default connection: `127.0.0.1:5433`, database `steam`, user `steamdev`.
 Actual settings come from the local environment and Compose configuration.
 
