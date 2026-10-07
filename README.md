@@ -1,94 +1,183 @@
 # Steam Dataset Application
 
-Shared repository for the entire group project, from proposal and database
-design through implementation, reports, and the final demonstration.
+CSE 412 group project: a planned Python web application using an LLM agent
+and PostgreSQL to explore Steam games through natural-language search,
+comparisons, recommendations, and player statistics.
 
-The project is a Python web application that uses an LLM agent and
-PostgreSQL to answer natural-language questions about Steam games,
-reviews, pricing, genres, tags, and player statistics. See
-[the proposal](docs/proposal.md) for the submitted scope and planned tools.
+**Group:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
+
+## Project documents
+
+- [Proposal](docs/proposal.md): submitted application scope, entities, data sources, and agent tools.
+- [Design](docs/design.md): current decisions, implementation status, and choices awaiting the group.
+- [Dataset research](docs/dataset-mapping.md): inspected fields, mappings, coverage, and gaps; exact measurements are in [dataset-profile.json](docs/dataset-profile.json).
+- [Midterm report](docs/midterm-report.md): submission draft.
+- [AI instructions](AGENTS.md): project context and working conventions.
 
 ## Project structure
 
 ```text
-app/                   Application source code
-sql/                   Database schema, sample data, and queries
-docs/proposal.md        Application scope and requirements
-docs/design.md          ER diagram references and design decisions
-docs/midterm-report.md  Midterm submission
-docs/final/             Final report and presentation materials
-tests/                  Database and application checks
-README.md               Setup and group workflow
+.agents/skills/run-project/  Shared AI startup skill
+sql/                        Schema, inserts, and query examples
+scripts/inspect_datasets.py  Reproducible dataset inspection
+docs/                      Proposal, design, research, and reports
+compose.yaml                Proposed PostgreSQL setup
+.env.example                Local connection settings template
+README.md                   Setup and group workflow
+AGENTS.md                   AI project instructions
 ```
 
-The application and testing folders are reserved for later implementation.
-The proposal specifies Python, pandas, PostgreSQL, and an LLM agent;
-the orchestration details still need to be agreed before adding framework code.
-
-## Dataset research
-
-See [dataset inspection and mappings](docs/dataset-mapping.md) for verified
-coverage, ER mappings, and gaps against the proposal. The reproducible
-inspection is in `scripts/inspect_datasets.py`; local datasets live in
-`data/raw/` and are excluded from Git.
+Application code, tests, and final submission materials will get their own
+folders when that work begins. Downloaded inputs are kept locally in
+`data/raw/`, which is excluded from Git.
 
 ## Milestones
 
-### Proposal and design
+### Midterm - October 23
 
-Record the submitted proposal in `docs/proposal.md` and maintain the ER diagram
-and design decisions in `docs/design.md`. Keep these updated as the project evolves.
+- `sql/schema.sql`: ER-to-relational DDL, including keys and constraints (4 points).
+- `sql/seed.sql`: SQL INSERT statements to populate the database (4 points).
+- `sql/queries.sql`: multiple SELECT queries and INSERT/UPDATE/DELETE examples supporting the proposal (4 points).
+- `docs/midterm-report.md`: report explaining the design, data, and demonstrated results.
 
-### Midterm — October 23
+Demonstrate the SQL in a PostgreSQL console. This phase does not require a GUI.
 
-- `sql/schema.sql`: Convert the proposal's ER diagram to PostgreSQL tables, keys, and constraints (4 points).
-- `sql/seed.sql`: Populate the database with SQL INSERT statements (4 points).
-- `sql/queries.sql`: Demonstrate multiple SELECT queries and INSERT, UPDATE, and DELETE operations tied to the proposal (4 points).
-- `docs/midterm-report.md`: Report explaining the design, data, and queries.
-- `docs/`: Store the ER diagram and final report here.
+### Application and final submission
 
-For the midterm, the group must demonstrate the SQL in a PostgreSQL console.
-A GUI is not required for this phase.
-
-### Implementation and final submission
-
-Build the application in `app/`, add relevant checks in `tests/`, and store
-final submission materials in `docs/final/`. Add the final rubric, deadlines,
-and required features when the instructor provides them.
+Implement the Python interface, agent, and database tools after agreeing on
+the relevant design choices. Record final requirements and deadlines when
+provided by the instructor. The submitted proposal is preserved separately
+from evolving implementation decisions.
 
 ## Run the database
 
-Create a dedicated local database once:
+The Docker setup is merged into `main`. It uses the official PostgreSQL
+17.11 Bookworm image with a persistent volume.
+Only PostgreSQL is runnable so far; the Python app is not implemented.
+No custom Docker image is needed, and no schema or data loads automatically.
+
+For AI-assisted startup, open this repository in Codex and ask to use
+`$run-project`. The manual instructions follow.
+
+### Requirements
+
+Install and start Docker Desktop (or Docker Engine with Docker Compose).
+Run all commands below from the repository root.
+
+### First-time setup
 
 ```sh
-createdb database_project
+test -e .env || cp .env.example .env
 ```
 
-Run the files in order from the repository root:
+For a new `.env`, replace the example password with a local password.
+Preserve existing `.env` settings when restarting the project.
+The database is `steam`, the development user is `steamdev`, and the
+default host port is `5433`. `.env` is ignored by Git. Each teammate gets
+an independent local database and persistent volume.
 
 ```sh
-psql -X -v ON_ERROR_STOP=1 -d database_project -f sql/schema.sql
-psql -X -v ON_ERROR_STOP=1 -d database_project -f sql/seed.sql
-psql -X -v ON_ERROR_STOP=1 -d database_project -f sql/queries.sql
+docker compose config --quiet
+docker compose up -d --wait
+docker compose ps
 ```
 
-These files are starter placeholders. Fill them in using the group's proposal and ER diagram before the demonstration. Use a fresh dedicated database for each full rehearsal; the scripts are not intended to reset an existing database.
+The first startup downloads PostgreSQL. The health check waits for the
+server to accept connections. PostgreSQL is exposed on `127.0.0.1` only.
+If port 5433 is occupied, change POSTGRES_PORT in `.env` and run the startup
+command again.
+
+### Open the PostgreSQL console
+
+```sh
+docker compose exec db sh -c 'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+Inside the console:
+
+```sql
+SELECT version();
+SELECT current_database(), current_user;
+\dt
+\q
+```
+
+No application tables exist until the group implements and runs the schema.
+This console is suitable for the midterm demonstration.
+
+### Run agreed SQL files manually
+
+Once schema, seed data, and queries are implemented, run them in order:
+
+```sh
+docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema.sql
+docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/seed.sql
+docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/queries.sql
+```
+
+The current SQL files are placeholders. These commands do not reset the
+database; rehearse completed scripts in a dedicated fresh database when needed.
+
+### Connect the future local Python application
+
+Use these connection parameters with the Python PostgreSQL driver:
+
+| Parameter | Value |
+| --- | --- |
+| Host | `127.0.0.1` |
+| Port | POSTGRES_PORT from `.env` (default `5433`) |
+| Database | POSTGRES_DB from `.env` (default `steam`) |
+| User | POSTGRES_USER from `.env` (default `steamdev`) |
+| Password | POSTGRES_PASSWORD from `.env` |
+
+The future application must explicitly load its environment settings;
+Docker Compose's `.env` loading does not load them into local Python.
+The image's bootstrap user has administrative privileges for development.
+Create a separate restricted database role before connecting the LLM's
+read-only query tool.
+
+### Stop and restart
+
+```sh
+docker compose down
+docker compose up -d --wait
+```
+
+The named volume preserves data across these commands and container
+recreation. Avoid `docker compose down -v` unless intentionally deleting
+this project's database data. Keep backups of important work.
+
+Database name, user, and password initialize a new volume. Changing these
+values in `.env` does not update an already-initialized database; use SQL to
+change existing accounts, or intentionally initialize a fresh volume.
+
+### Troubleshooting
+
+- Cannot connect to Docker: start Docker Desktop and check `docker info`.
+- Database startup fails: inspect `docker compose logs db`.
+- Host connection fails: check `docker compose ps`, the configured port, and credentials.
+- PostgreSQL version changes: agree as a group and plan any major-version migration; do not simply attach the old data directory to a different major version.
+
+### Verification
+
+Verified locally on October 6, 2026: configuration validation, healthy
+PostgreSQL 17.11 startup, console and password-authenticated connections,
+host access on port 5433, and data persistence across container recreation.
+The disposable test database was removed; no application tables were loaded.
+
+### References
+
+- [Official PostgreSQL image documentation](https://github.com/docker-library/docs/tree/master/postgres)
+- [Official image tags](https://github.com/docker-library/official-images/blob/master/library/postgres)
+- [Docker Compose environment settings](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
 
 ## Group workflow
 
-1. Agree on table and column names before splitting the SQL work.
-2. Assign owners for each milestone, including database work, application features, checks, and reports.
-3. Make changes on a branch and submit a pull request for a teammate to review.
-4. Keep the report and ER diagram consistent with the SQL.
-5. Rehearse all scripts in order on a fresh database before submission.
+1. Agree on database names and data mappings before finalizing SQL work.
+2. Assign owners for database work, application features, verification, and reports.
+3. Use branches and pull requests for teammate review.
+4. Keep the design, diagrams, and reports consistent with the implementation.
+5. Rehearse the completed SQL scripts in order on a fresh dedicated database.
 
-Do not commit passwords, connection strings containing credentials, or personal data. Prefer synthetic data unless the proposal requires another source.
-
-## Project details to complete
-
-- Application: Steam Dataset Application; see `docs/proposal.md`.
-- Group members: Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
-- Group responsibilities:
-- PostgreSQL version used for the demo:
-- Instructor's submission format:
-- Final requirements and deadline:
+Keep credentials and personal data out of Git. Use synthetic data where
+appropriate and document the sources of imported records.
