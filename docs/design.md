@@ -9,9 +9,8 @@
 
 ## Decision tracking
 
-GitHub issues track unresolved decisions, owners, and completion. This index links to focused design documents and ADRs as they are written.
-A proposal accepted by one member remains proposed until team approval is
-recorded; an open issue is not evidence of approval.
+Issues track unresolved work; ADRs record decisions and approval. Acceptance
+by one member remains proposed until the team approves.
 
 | Decision | Issue |
 | --- | --- |
@@ -37,13 +36,10 @@ Keep the proposal as the record of submitted scope.
 
 ## Documentation structure
 
-- `docs/design.md`: architecture overview, implementation status, and decision index.
-- `docs/design/`: detailed models, contracts, and source verification for each developed design.
-- `docs/decisions/`: numbered ADRs recording context, decisions, alternatives, consequences, and approval status.
-- `docs/diagrams/`: original diagram sources and previews.
+- `docs/design.md`: architecture, implementation status, and decision index.
+- `docs/design/`: implementation contracts and source verification.
+- `docs/decisions/`: rationale, alternatives, consequences, and approval status.
+- `docs/diagrams/`: original and proposed diagram sources and previews.
 
-Design documents describe the intended implementation; ADRs record why an
-approach was chosen. Link between them rather than duplicate specifications.
-Use proposed, approved, or superseded status, recording approval when it occurs.
-Add focused documents as decisions develop; unresolved issues remain the work
-tracker. Preserve the submitted proposal as the original scope record.
+Link specifications and ADRs without duplicating them. Preserve the submitted
+proposal as the scope record; mark decisions proposed, approved, or superseded.

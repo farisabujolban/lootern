@@ -5,9 +5,8 @@
 Decision and rationale: [ADR 001](../decisions/001-metrics-model.md).
 Project overview: [Project Design](../design.md).
 
-This proposed contract adjusts the submitted PlayerStats entity by separating catalog snapshot
-measurements from monthly concurrent-player statistics. It does not change the
-submitted proposal or claim that executable tables already exist.
+This contract separates catalog snapshots from monthly concurrent-player
+statistics. It is proposed; executable tables are not yet implemented.
 
 ## Entities, fields, and keys
 
@@ -17,24 +16,18 @@ submitted proposal or claim that executable tables already exist.
 | GameSnapshotMetrics | `(appid, source_snapshot_id)` | Nullable `average_playtime_minutes`, `median_playtime_minutes`, `owners_lower`, `owners_upper`, and per-playtime-field quality reasons. Playtime is a lifetime snapshot measure only where the source mapping verifies that meaning. |
 | MonthlyPlayerStats | `(appid, month)` | `avg_concurrent_players` as a decimal, `peak_concurrent_players` as an integer, and `source_snapshot_id` for provenance. One record per game/reporting month from the selected monthly source. |
 
-Both metrics entities reference Game by Steam AppID and SourceSnapshot by its
-identifier. SourceSnapshot is independent of Game. Its identifier is generated;
-reimports must reuse the source artifact identified by source name and file
-SHA-256 rather than create duplicate metric records. Record import executions
-separately if repeated-import auditing is needed.
+Both metrics entities reference Game by AppID and the independent SourceSnapshot
+by its generated identifier. Reimports reuse the artifact identified by source
+name and file SHA-256; audit repeated import executions separately if needed.
 
-Use a DATE at the first day of the month for `month`, such as `2021-09-01`.
-It labels the reporting period; it is not an observation timestamp. Store
-actual recorded download/import instants with time zone. Never substitute
-release, publication, download, or import dates for an unknown observation date.
-If a source supplies a date at coarser precision, preserve that precision in
-its provenance rather than manufacture an exact instant.
+Store `month` as a first-of-month DATE (e.g. `2021-09-01`), a reporting period.
+Record download/import instants with time zone; keep observation dates unknown
+unless supplied. Release, publication, and acquisition dates cannot substitute
+for observation dates. Preserve coarser source date precision in provenance.
 
-The monthly key assumes one authoritative monthly source. Conflicting rows
-for the same game/month require review rather than silent overwrite. Supporting
-multiple competing monthly sources later requires an explicit key/query policy.
-Unmatched AppIDs remain in staging for resolution under #36 before loading
-tables that require a Game foreign key.
+The monthly key assumes one authoritative source. Review game/month conflicts;
+multiple competing sources require a new key/query policy. Stage unmatched
+AppIDs for resolution under #36 before loading Game foreign keys.
 
 ## ER relationships
 
@@ -79,34 +72,33 @@ erDiagram
 
 ## Playtime and missing values
 
-Verify each selected catalog's units and lifetime/recent meaning from source
-documentation or transformation code before populating the minute fields.
-The original Nik Davis catalog [renames SteamSpy's average_forever and
-median_forever](https://nik-davis.github.io/posts/2019/steamspy-data-cleaning/)
-to average_playtime and median_playtime; that transformation alone does not
-verify units for another catalog. Recent/two-week measurements must not be
-loaded into the lifetime fields.
+Verify each catalog's units and measurement window before loading minute fields.
+Nik Davis [renames SteamSpy's forever fields](https://nik-davis.github.io/posts/2019/steamspy-data-cleaning/)
+to average_playtime and median_playtime; other catalogs need their own verification.
+Recent/two-week values remain separate from lifetime fields.
 
-Keep raw inputs unchanged. For an ambiguous source zero, write NULL to the
-analytical field and record `ambiguous_source_zero`; retain a verified measured
-zero as zero. Missing values use NULL with `missing_source_value`. Unverified
-units or metric meaning use NULL with `unverified_definition` until verified.
-Apply these rules independently to average and median. Verified values are
-nonnegative. Display hours by converting minutes at presentation time.
+Preserve raw inputs. Apply these analytical rules independently to average and median:
+
+| Source value | Analytical value | Quality reason |
+| --- | --- | --- |
+| Ambiguous zero | NULL | `ambiguous_source_zero` |
+| Missing | NULL | `missing_source_value` |
+| Unverified units or meaning | NULL | `unverified_definition` |
+| Verified measurement, including measured zero | Nonnegative value in minutes | — |
+
+Convert minutes to hours only for display.
 
 NULLs must not be replaced with zero in averages or rankings. Report usable
 measurement counts and coverage because excluding unknowns can bias comparisons.
 Snapshot `peak_ccu` must not populate monthly peak players: its source-specific
 measurement period needs separate verification and representation if retained.
 
-
 ## Verified Fronkon playtime mapping
 
-Verified October 7, 2026 for the recommended FronkonGames JSON source plan
-(Kaggle version 52; catalog adoption remains #35). The
-[dataset author](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset)
-identifies the upstream scraper as its generator. The local JSON contains all
-four playtime fields listed below.
+Verified October 7, 2026 for FronkonGames JSON v52 (adoption pending under #35).
+The [author](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset)
+identifies the upstream scraper as its generator; the local export contains
+all four fields below.
 
 [SteamSpy's API definitions](https://steamspy.com/api.php) specify minutes for
 all four fields: `*_forever` is accumulated playtime since March 2009, while
@@ -114,10 +106,8 @@ all four fields: `*_forever` is accumulated playtime since March 2009, while
 source's accumulated `forever` window, not a claim of complete pre-2009 history.
 
 The [upstream scraper at a pinned revision preceding the dataset release](https://github.com/FronkonGames/Steam-Games-Scraper/blob/a91bd6f1f02e1946714a0ea17a173a6b9479a0a6/SteamGamesScraper.py#L402-L428)
-copies these fields directly without unit conversion. The current upstream
-revision has the same assignments. This verifies the source mapping; the
-dataset does not identify the exact generator commit or each record's capture
-date, so neither is invented.
+copies the fields without conversion, as does the current revision. The export
+does not identify its exact generator commit or per-record capture dates.
 
 | Fronkon JSON field | SteamSpy field | Meaning / destination |
 | --- | --- | --- |
@@ -126,22 +116,15 @@ date, so neither is invented.
 | `average_playtime_2weeks` | `average_2weeks` | Mean last-two-weeks playtime, minutes; not loaded into lifetime or monthly fields |
 | `median_playtime_2weeks` | `median_2weeks` | Median last-two-weeks playtime, minutes; not loaded into lifetime or monthly fields |
 
-The scraper's failure branch writes zero to every playtime field when
-SteamSpy returns no usable response, and writes `estimated_owners = "0 - 0"`.
-Successful responses may also contain zeros. The export has no explicit
-success/failure flag, so an individual zero cannot be classified from its
-value alone. Preserve raw zeros and keep analytical playtime NULL with
-`ambiguous_source_zero` unless separate evidence establishes a measured zero.
-Treat Fronkon's `0 - 0` ownership value as an ambiguous placeholder, with both
-analytical bounds NULL; retain valid intervals such as 0–20,000.
+When SteamSpy returns no usable response, the scraper writes zero playtime
+and `estimated_owners = "0 - 0"`. Successful responses may also contain zeros;
+the export has no success flag. Apply the ambiguous-zero rule above, and map
+Fronkon's `0 - 0` owner placeholder to NULL bounds. Valid intervals such as
+0–20,000 remain ranges.
 
 The same direct mapping sets `peak_ccu` from SteamSpy's `ccu`, defined as
 yesterday's peak concurrent users. That is neither a monthly peak nor proof
 of the day before the dataset was downloaded; record capture dates are unknown.
-
-This verification covers the recommended Fronkon source. If #35 adopts another
-catalog, verify that catalog's transformations before loading its playtime
-fields; similar column names alone do not establish equivalent definitions.
 
 ## Ownership and derived trends
 
@@ -166,15 +149,9 @@ Absent months are absent records, not invented zero-player months.
 
 ## Implementation follow-up
 
-Fronkon's playtime units and windows are verified above. Team review and merge
-of [PR #47](https://github.com/farisabujolban/lootern/pull/47) remain before
-closing [#37](https://github.com/farisabujolban/lootern/issues/37). Record team
-approval in [ADR 001](../decisions/001-metrics-model.md) when it occurs.
-
-Implement this contract in the full DDL, transformations, and example queries
-under #23, #26, #27, #24, #29, and #32. Catalog adoption (#35), unmatched AppIDs
-(#36), and publisher ranking period/weighting/coverage (#40) remain separate
-decisions. If another catalog is adopted, verify its mapping before importing
-its metrics. The zero policy preserves unknown measurements; it does not claim
-that each raw zero's meaning has been established.
-
+Record team approval in [ADR 001](../decisions/001-metrics-model.md) and merge
+[PR #47](https://github.com/farisabujolban/lootern/pull/47) before closing
+[#37](https://github.com/farisabujolban/lootern/issues/37). Implement the contract
+in DDL, transformations, and queries under #23, #26, #27, #24, #29, and #32.
+Catalog adoption (#35), unmatched AppIDs (#36), and ranking period/weighting/
+coverage (#40) remain separate. Verify source mappings if another catalog is adopted.

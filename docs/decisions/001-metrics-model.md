@@ -1,9 +1,7 @@
 # ADR 001: Separate snapshot metrics from monthly player statistics
 
-**Status:** Proposed — accepted by Faris on October 7, 2026; awaiting team review.  
-**Team approval:** Pending.  
-**Issue:** [#37](https://github.com/farisabujolban/lootern/issues/37)  
-**Review:** [PR #47](https://github.com/farisabujolban/lootern/pull/47)
+**Status:** Proposed — accepted by Faris on October 7, 2026; awaiting team approval.  
+**Issue / review:** [#37](https://github.com/farisabujolban/lootern/issues/37) · [PR #47](https://github.com/farisabujolban/lootern/pull/47)
 
 ## Context
 
@@ -35,19 +33,14 @@ The [original ER diagram](../diagrams/README.md) remains the baseline.
 
 ## Consequences
 
-The model adds tables and joins, but keeps incompatible measurement periods
-separate and supports reproducible imports. Explicit units prevent accidental
-mixing of playtime and concurrent-player counts. Owner bounds avoid false
-precision; derived trends avoid stale redundant values.
-
-Conservative NULL handling reduces usable coverage, so analytical answers must
-report measurement counts and limitations. Individual exported zeros remain
-ambiguous even though the Fronkon units and windows are verified. Catalog
-adoption (#35), unmatched AppIDs (#36), and ranking rules (#40) remain separate.
+Additional tables and joins separate measurement periods and preserve provenance.
+Explicit units distinguish playtime from player counts; owner bounds retain
+uncertainty, and derived trends avoid stale values. Conservative NULL handling
+reduces coverage, so answers must report usable counts and limitations. Fronkon
+zeros remain ambiguous despite verified units. Catalog adoption (#35), unmatched
+AppIDs (#36), and ranking rules (#40) remain separate.
 
 ## Approval and future changes
 
-Team review is pending; Faris's acceptance is recorded separately from team
-approval. Record approval when the team approves the decision. If the choice is
-later replaced, mark this ADR superseded and link to its successor so the
-rationale remains available.
+Record team approval here before closing #37. If replaced, mark this ADR
+superseded and link to its successor.

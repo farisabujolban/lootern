@@ -15,18 +15,13 @@ Mermaid source files: [original](er-diagram-original.mmd) and [proposed](er-diag
 | Month_year partial key | Monthly month partial key, giving (GameID, month) | Preserve game/month identity |
 | No snapshot provenance entity | SourceSnapshot, linked to both metrics entities | Track source artifacts without inventing observation dates |
 
-Snapshot metrics use (GameID, source_snapshot_id); monthly metrics use
-(GameID, month). The snapshot source reference is a partial key relative to
-Game, while the monthly source reference is provenance only and is not part
-of its key. Blue entities and relationships mark the proposed metrics changes.
-Playtime values and owner bounds may be NULL under the
-[metrics contract](../design/metrics.md); date and quality rules are specified
-there rather than encoded in every attribute label.
+Keys: snapshot `(GameID, source_snapshot_id)`; monthly `(GameID, month)`.
+The monthly source reference is provenance only. Blue marks the metrics changes;
+[the contract](../design/metrics.md) defines NULL, date, and quality rules.
 
-Game, Genre, Tag, Publisher, Developer, Review, and the recursive HasDLC
-relationship are preserved from the original. DLC data availability remains
-#38. These conceptual flowcharts do not introduce cardinalities absent from
-the original transcription or finalize the full relational schema under #23/#27.
+All non-metrics entities and relationships are preserved; DLC data remains #38.
+These conceptual flowcharts preserve the original's unspecified cardinalities;
+full relational schema work remains #23/#27.
 
 ## Original diagram
 
