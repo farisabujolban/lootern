@@ -39,14 +39,15 @@ tables that require a Game foreign key.
 ## ER relationships
 
 This diagram covers the metrics portion of the proposed implementation.
-Compare it with the [original full ER diagram](../diagrams/README.md).
+See the [original and full proposed ER diagrams](../diagrams/README.md) for
+comparison across the whole conceptual model.
 
 ```mermaid
 erDiagram
     Game ||--o{ GameSnapshotMetrics : has
     Game ||--o{ MonthlyPlayerStats : has
     SourceSnapshot ||--o{ GameSnapshotMetrics : supplies
-    SourceSnapshot ||--o{ MonthlyPlayerStats : supplies
+    SourceSnapshot ||..o{ MonthlyPlayerStats : supplies
     Game {
         bigint appid PK
     }
