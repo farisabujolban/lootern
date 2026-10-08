@@ -5,31 +5,78 @@
 Decision and rationale: [ADR 001](../decisions/001-metrics-model.md).
 Project overview: [Project Design](../design.md).
 
-This contract separates catalog snapshots from monthly concurrent-player
-statistics. It is proposed; executable tables are not yet implemented.
+## Problem, goals, and scope
+
+The original PlayerStats model mixes catalog playtime/ownership snapshots with
+monthly player counts. A snapshot records a source's measurements; a monthly
+row describes a reporting period. Conflating them could make answers claim
+history the sources do not supply or rank publishers by playtime instead of
+concurrent players.
+
+The proposal separates those periods, preserves source identity, and keeps
+unknown values distinguishable from measured zeros. It covers metrics imports
+and query semantics, not catalog adoption, publisher ranking policy, historical
+price/review collection, or the complete schema. Tables and loaders are not yet
+implemented.
+
+## Proposed approach and data lifecycle
+
+GameSnapshotMetrics holds playtime/owner measurements for one game and source
+artifact. MonthlyPlayerStats holds average/peak concurrent players for one
+game/month. Both reference SourceSnapshot for provenance. Steam AppID is the
+game identifier; NULL represents an unknown analytical value.
+
+For an import, the proposed loader would:
+
+1. Preserve the raw file and identify its source artifact by source name and
+   SHA-256 content hash. Reuse that identity for a repeated import.
+2. Parse records in staging and apply the source-specific mappings below.
+   Hold unmatched AppIDs and invalid/conflicting rows for review.
+3. Load valid rows under the defined keys and constraints. A repeated file
+   must not create duplicate metrics; changed values under an existing monthly
+   key require review.
+4. Let queries join monthly counts to games and publishers, derive adjacent-month
+   trends, and report usable measurement counts. Snapshot values remain separate.
+
+The extra joins buy temporal correctness and source traceability. Keeping all
+values in monthly PlayerStats would imply unsupported history; putting snapshots
+on Game is simpler for a single artifact but obscures multiple-source identity.
+A generic metric/value model offers flexibility at the cost of less direct
+field constraints. [ADR 001](../decisions/001-metrics-model.md) records the tradeoffs.
 
 ## Entities, fields, and keys
 
-| Entity | Key | Fields and meaning |
-| --- | --- | --- |
-| SourceSnapshot | `source_snapshot_id` | Source name/URL, dataset version when known, file SHA-256, download/import times when recorded, and nullable `observed_at`. Identifies a reproducible source artifact; it does not imply an observation date. |
-| GameSnapshotMetrics | `(appid, source_snapshot_id)` | Nullable `average_playtime_minutes`, `median_playtime_minutes`, `owners_lower`, `owners_upper`, and per-playtime-field quality reasons. Playtime is a lifetime snapshot measure only where the source mapping verifies that meaning. |
-| MonthlyPlayerStats | `(appid, month)` | `avg_concurrent_players` as a decimal, `peak_concurrent_players` as an integer, and `source_snapshot_id` for provenance. One record per game/reporting month from the selected monthly source. |
+### SourceSnapshot — one source artifact
+
+Key: `source_snapshot_id`. Record source name/URL, known dataset version, file
+SHA-256, and recorded download/import times. `observed_at` is nullable and used
+only when known; artifact identity does not imply an observation date.
+
+### GameSnapshotMetrics — one game per artifact
+
+Key: `(appid, source_snapshot_id)`. Fields: nullable
+`average_playtime_minutes`, `median_playtime_minutes`, `owners_lower`,
+`owners_upper`, and independent average/median quality reasons. Use lifetime
+playtime only where the source verifies that window.
+
+### MonthlyPlayerStats — one game per reporting month
+
+Key: `(appid, month)`. Fields: decimal `avg_concurrent_players`, integer
+`peak_concurrent_players`, and provenance `source_snapshot_id`. The key
+assumes one authoritative monthly source.
 
 Both metrics entities reference Game by AppID and the independent SourceSnapshot
-by its generated identifier. Reimports reuse the artifact identified by source
-name and file SHA-256; audit repeated import executions separately if needed.
+by its generated identifier. Audit repeated import executions separately if needed.
 
 Store `month` as a first-of-month DATE (e.g. `2021-09-01`), a reporting period.
 Record download/import instants with time zone; keep observation dates unknown
 unless supplied. Release, publication, and acquisition dates cannot substitute
 for observation dates. Preserve coarser source date precision in provenance.
 
-The monthly key assumes one authoritative source. Review game/month conflicts;
-multiple competing sources require a new key/query policy. Stage unmatched
-AppIDs for resolution under #36 before loading Game foreign keys.
+Review game/month conflicts; multiple competing sources require a new key/query
+policy. Resolve unmatched AppIDs under #36 before loading Game foreign keys.
 
-## ER relationships
+## Entity–relationship (ER) model
 
 This diagram covers the metrics portion of the proposed implementation.
 See the [original and full proposed ER diagrams](../diagrams/README.md) for
@@ -147,11 +194,34 @@ For monthly records require nonnegative counts and average <= peak. Review
 invalid rows in staging rather than coercing them into valid-looking values.
 Absent months are absent records, not invented zero-player months.
 
-## Implementation follow-up
+## Validation and delivery
 
-Record team approval in [ADR 001](../decisions/001-metrics-model.md) and merge
-[PR #47](https://github.com/farisabujolban/lootern/pull/47) before closing
-[#37](https://github.com/farisabujolban/lootern/issues/37). Implement the contract
-in DDL, transformations, and queries under #23, #26, #27, #24, #29, and #32.
-Catalog adoption (#35), unmatched AppIDs (#36), and ranking period/weighting/
-coverage (#40) remain separate. Verify source mappings if another catalog is adopted.
+Source definitions and the Fronkon mapping above have been inspected; executable
+schema/loader/query checks remain proposed. Validate these behaviors before
+using metrics in demonstrations:
+
+| Requirement | Proposed acceptance check |
+| --- | --- |
+| Stable source identity and keys | Import the same artifact twice; source and metric row counts stay unchanged. |
+| Honest missingness and units | Verify ambiguous zero, missing, unverified, and measured-zero cases independently for average/median; confirm recent fields never enter lifetime columns. |
+| Valid owners and monthly counts | Reject invalid bounds, negative counts, and average > peak; preserve affected raw records for review. |
+| Correct monthly trends | Check adjacent, skipped, and zero-baseline months; missing/undefined changes return NULL. |
+| Traceable coverage | Reconcile loaded, unmatched, invalid, and conflicting rows against staging; answers report usable counts. |
+
+Implement approved keys/constraints first, then transformations and example
+queries under #23, #26, #27, #24, #29, and #32. Verify an initial import in an
+isolated database before loading the demonstration database; preserve existing
+raw inputs and database volumes. There is no implemented PlayerStats table to
+migrate. If later schema work introduces one, document migration/recovery before
+replacing its data.
+
+Team approval in [ADR 001](../decisions/001-metrics-model.md) and merge of
+[PR #47](https://github.com/farisabujolban/lootern/pull/47) precede closing
+[#37](https://github.com/farisabujolban/lootern/issues/37). Catalog adoption (#35),
+unmatched AppIDs (#36), and ranking period/weighting/coverage (#40) remain separate.
+
+Before finalizing the loader, specify conflict resolution, transactional failure
+recovery, monthly-field nullability, and the representation of verified quality
+status. These are implementation details still to resolve, not completed
+features. Competing monthly sources would require a revised key/query policy;
+a different catalog requires its own verified mapping.

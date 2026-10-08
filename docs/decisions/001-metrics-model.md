@@ -1,46 +1,68 @@
 # ADR 001: Separate snapshot metrics from monthly player statistics
 
+Architecture Decision Record (ADR) 001 documents the proposed metrics model.
+
 **Status:** Proposed — accepted by Faris on October 7, 2026; awaiting team approval.  
 **Issue / review:** [#37](https://github.com/farisabujolban/lootern/issues/37) · [PR #47](https://github.com/farisabujolban/lootern/pull/47)
 
-## Context
+## Context and decision drivers
 
-The original PlayerStats entity associates Month_year with playtime, estimated
-owners, and peak concurrent players. Available catalog playtime and ownership
-are snapshots, while the monthly source provides average and peak concurrent
-players. Repeating snapshot values each month would imply unsupported history.
-The publisher-ranking request also needs average concurrent players.
+The original PlayerStats entity combines a month with playtime, owners, and
+peak players. Catalog playtime and ownership describe a source snapshot;
+the monthly source supplies average and peak concurrent players. Repeating
+snapshot values each month would imply history the sources do not provide.
 
-## Decision
+The [proposal's publisher query](../proposal.md#example-user-requests) needs
+average concurrent players, distinct from average playtime. The drivers are
+correct measurement periods and units, traceable sources, and honest handling
+of unknown measurements.
 
-Separate GameSnapshotMetrics from MonthlyPlayerStats, linked to Game by AppID.
-Track source artifacts independently through SourceSnapshot. Store verified
-playtime in minutes, ownership as numeric bounds, and unknown values as NULL
-while preserving raw inputs. Derive changes only across adjacent calendar months.
+## Proposed decision and rationale
 
-The [metrics design](../design/metrics.md) is the specification for fields,
-keys, ER relationships, constraints, time semantics, and source verification.
-The [original ER diagram](../diagrams/README.md) remains the baseline.
+Separate GameSnapshotMetrics from MonthlyPlayerStats, each linked to Game by
+Steam AppID (game identifier). SourceSnapshot identifies the source artifact.
+Store verified playtime in minutes, ownership as lower/upper bounds, and unknown
+values as NULL while preserving raw inputs. Derive trends from adjacent months.
+
+This structure follows the available evidence: [dataset inspection](../dataset-mapping.md#join-and-data-quality-findings)
+found 5,271 monthly rows for 98 AppIDs, with no duplicate game/month pairs;
+the [verified Fronkon mapping](../design/metrics.md#verified-fronkon-playtime-mapping)
+distinguishes accumulated playtime from two-week values and shows that failures
+can produce zero placeholders. Source-specific verification therefore precedes
+loading, and a raw zero alone cannot establish a measured zero.
+
+The [metrics design](../design/metrics.md) defines fields, keys, constraints,
+import behavior, and proposed validation. The
+[original/full proposed diagrams](../diagrams/README.md) show the conceptual change.
 
 ## Alternatives considered
 
-| Alternative | Benefit | Reason for choosing the proposed approach |
+| Alternative | Benefit | Tradeoff against correctness and provenance |
 | --- | --- | --- |
-| Put every metric in monthly PlayerStats | Fewer tables | Snapshot repetition implies monthly observations the sources do not supply. |
-| Put snapshot values on Game | Simple for one fixed catalog | A separate metrics entity supports source/version provenance and multiple snapshots. |
-| Use a generic metric/value table | Flexible additions | Typed columns make this project's constraints and common queries simpler. |
-| Use raw zeros, ownership midpoints, and imported trend columns analytically | Convenient single values | Unknown zeros can bias results, midpoints hide uncertainty, and stored trends can disagree with underlying monthly values. |
+| Keep all metrics in monthly PlayerStats | Fewer tables | Repeated snapshots imply unsupported monthly observations. |
+| Put snapshot values on Game | Simple for one fixed catalog | Separate metrics support multiple artifacts and explicit provenance. |
+| Use a generic metric/value table | Flexible new measurements | Typed columns simplify this project's constraints and common queries. |
+| Analyze raw zeros, owner midpoints, and imported trends | Convenient single values | Unknown zeros bias comparisons; midpoints hide uncertainty; stored trends can disagree with monthly values. |
 
-## Consequences
+Snapshot columns on Game could suffice for a permanently fixed single catalog;
+the proposed model instead keeps artifact identity explicit. A generic model
+becomes more attractive if many additional metric types are required.
 
-Additional tables and joins separate measurement periods and preserve provenance.
-Explicit units distinguish playtime from player counts; owner bounds retain
-uncertainty, and derived trends avoid stale values. Conservative NULL handling
-reduces coverage, so answers must report usable counts and limitations. Fronkon
-zeros remain ambiguous despite verified units. Catalog adoption (#35), unmatched
-AppIDs (#36), and ranking rules (#40) remain separate.
+## Consequences and boundaries
 
-## Approval and future changes
+Extra tables and joins preserve measurement periods, units, and source lineage.
+Conservative NULL handling reduces usable coverage; answers must report usable
+counts and limitations. Derived trends depend on adjacent observations and
+cannot fill missing months.
 
-Record team approval here before closing #37. If replaced, mark this ADR
-superseded and link to its successor.
+Catalog adoption (#35), unmatched AppIDs (#36), and publisher ranking
+period/weighting/coverage (#40) remain separate. This decision does not create
+historical price/review data or change non-metrics entities.
+
+## Approval and revisit conditions
+
+Record team approval here and merge PR #47 before closing #37. Revisit the keys
+if competing monthly sources must coexist, or the mapping if a new catalog has
+different units/windows. Keep source verification current without silently
+changing the approved model; replace a later accepted decision with a linked
+successor ADR when its architectural choice changes.
