@@ -1,28 +1,17 @@
 # Catalog validation appendix
 
-**Both candidates are usable with caveats.** The source choice, selection
-criteria, versions, hashes, and reproduction command are in
-[the decision document](../catalog-selection.md). This appendix records the
-five validation checks, without implying every game needs every field.
-
-Full scans: Fronkon JSON has 143,395 records and 43 fields including its AppID
-key; March has 89,618 records and 47 columns. No raw input was changed.
-[Generated profile](validation-profile.json) supplies field-level evidence.
+Full scans cover Fronkon JSON (143,395 records; 43 fields including AppID) and
+March CSV (89,618 records; 47 columns). The
+[generated profile](validation-profile.json) supplies field-level evidence;
+[catalog research](../catalog-selection.md) records versions, hashes, and reproduction.
 
 ## 1. Context and relevance — partial
 
-Both sources contain Hades, Hollow Knight, Stardew Valley, post-2020 Strategy
-games, developers/publishers, genres/tags, and aggregate count pairs. Existing
-full-file AppID joins cover 91/98 monthly-player games for Fronkon and 87/98
-for March. AppIDs establish joins, not historical publisher ownership.
-
-Confirmed coverage limitations include absent tags/review measurements and
-uneven missingness by release period. These can bias which games a tag-based
-recommendation or review ranking can include; the checks do not establish that
-the population is unbiased or representative of all Steam games. Unmeasured
-survivorship and collection-selection effects remain plausible concerns, not
-proven findings. Neither catalog supplies a price/review observation series
-or actual base-game/DLC AppID links.
+Both sources cover the example titles and core catalog fields. Missing tags,
+review measurements, and uneven coverage by release period can bias query
+eligibility. Representativeness, survivorship, and collection-selection effects
+are unverified. Neither source supplies historical price/review observations
+or base-game/DLC edges. AppID joins establish identity, not historical publisher ownership.
 
 ## 2. Missingness and duplicates — completed, full data
 
@@ -62,29 +51,23 @@ interpret zeros as no reviews. In March, 83,401 rows (93.06%) have
 total despite both count fields being zero. Treat the measurement families
 separately, and mark undefined count-pair percentages as unknown.
 
-The profile reports blank/null counts, empty collections, observed types,
-absent fields, and potential sentinel strings for every column. Optional
-Metacritic links, written review blurbs, and score ranks are largely blank;
-these are not the aggregate counts required for the proposed rating queries.
-Zeros and `0 - 0` owner intervals are reported without blanket reclassification
-as missing. Zero owner intervals occur in 40,401 Fronkon and 8,418 March records.
+The profile distinguishes blank/null cells, empty collections, absent fields,
+and potential sentinels. Optional links, review blurbs, and score ranks are
+largely blank; aggregate review counts are separate. Zero owner intervals occur
+in 40,401 Fronkon and 8,418 March records; zeros are not blanket-classified as missing.
 
 ## 3. Structure and semantic types — completed for relevant fields
 
-Each input has one consistent record schema. The March CSV has no duplicate
-headers or inconsistent row widths. AppIDs parse as positive integers, with
-zero key duplicates. Identifiers were used as keys, not statistical quantities.
-All release dates, relevant numeric fields, owner intervals, and platform
-booleans parse successfully. Count/playtime/age fields are integral; no
-negative price, review count, playtime, or peak-CCU value was detected.
+Both schemas are consistent; March has no duplicate headers or inconsistent
+row widths. AppIDs are unique positive integers. Release dates, relevant
+numeric fields, owner intervals, and platform booleans parse successfully.
+Count/playtime/age fields are integral; price, review counts, playtime, and
+peak CCU are nonnegative.
 
-CSV values remain strings in the raw source. Collection parsing and numeric/date
-conversions occurred only in the analysis copy. Tags may be a dictionary or an
-empty list, so `[]` must be handled deliberately. Inspected nonempty tag
-weights were numeric and nonnegative. Developer/publisher/genre values are
-recoverable lists. All exported columns and raw observed types are recorded;
-the HTML/descriptive content of optional free-text columns was not semantically
-validated.
+Conversions occurred only in the analysis copy. Tags are dictionaries or empty
+lists; nonempty weights were numeric and nonnegative. Company and genre fields
+are recoverable lists. The profile records every column's observed types;
+optional free-text/HTML semantics were not validated.
 
 The separately inspected current Fronkon CSV has a merged `DiscountDLC count`
 header and ambiguous flattened company lists. This is a confirmed reason to
@@ -92,22 +75,18 @@ prefer the structured JSON representation, independent of row completeness.
 
 ## 4. Outliers and domain flags — completed; interpretation partial
 
-March has one age value of -1 for Ys X: Nordics (AppID 2731870). It cannot be
-used as a literal age threshold; whether it is an undocumented sentinel needs
-source clarification. Preserve the original and map to an unknown status only
-under a documented cleaning rule. The maximum age is 21 in both files; no
-arbitrary 18-year cutoff was imposed.
+March has one age of -1: Ys X: Nordics (AppID 2731870). Preserve it raw;
+use an unknown analytical age only under a documented rule, pending source
+clarification. Both maxima are 21; no 18-year cutoff was imposed.
 
 Fronkon has one future release date: Roten (4418940), December 1, 2026. Keep
 upcoming games separate from released-game queries rather than declaring a
 future date intrinsically corrupt. Release date is not observation date.
 
-Price maxima are 999.99 for Fronkon and 999.98 for March. The Leverage Game
-records and an expensive VR experience appear among the extremes. These are
-unresolved or plausible rare prices, not automatically invalid. Currency
-cannot be confirmed from the file; values are reported in raw price units.
-Zero-price shares are 20.04% and 15.80%, respectively, and do not establish
-free-to-play status without another classification signal.
+Price maxima are 999.99 and 999.98; extremes include The Leverage Game and an
+expensive VR experience. These are not automatically invalid. Currency is
+unverified, so summaries use raw units. Zero-price shares (20.04% and 15.80%)
+do not establish free-to-play status.
 
 Review counts and peak concurrency are highly skewed. A statistical upper tail
 is expected for popular games; no IQR-based removal rule was applied.
@@ -134,12 +113,10 @@ with unverified currency and mixed observation freshness.
 | Positive-share mode | 100% | 100% |
 | Raw price mean / median / mode | 5.00 / 2.79 / 0 | 7.31 / 4.99 / 0 |
 
-These are per-game unweighted summaries. A 100% share from one review is not
-equal evidence to 100% from thousands; ranking definitions remain #40. The
-profile includes n, mean, median, modes/tie counts, min/max, quantiles, and
-standard deviation for relevant numeric fields, plus genre and release-year
-frequencies. Empty/constant cases have explicit handling; categorical labels
-and identifiers were not averaged.
+Summaries are unweighted per game; one review and thousands provide different
+evidence (#40). The profile includes n, mean, median, modes/tie counts, min/max,
+quantiles, standard deviation, genre frequencies, and release-year frequencies,
+with empty/constant handling. Identifiers and categorical labels are not averaged.
 
 A sensitivity copy excludes values strictly above each full-data 99th
 percentile, solely to measure the tail's effect. Removing 1,434 Fronkon
@@ -151,17 +128,12 @@ all observations. No trimmed dataset was produced.
 
 ## Scope and reproducibility
 
-All missingness, duplicate, relevant type/domain, subgroup, and distribution
-checks cover every record in both leading candidates. Context/provenance is
-partial where currency, collection dates, and zero-value meanings are unknown.
-Free-text content, the monthly source itself, and other alternatives were not
-revalidated by this script. The prior alternatives assessment and its scope
-are summarized in the decision document. Exact duplicates include AppID;
-counts mean rows beyond the first occurrence.
+Checks cover every record in both candidates; currency, collection dates, and
+zero meanings remain partly unresolved. The script does not revalidate free
+text, the monthly source itself, or other alternatives. Duplicate counts mean
+rows beyond the first; exact duplicates include AppID.
 
-Histograms and sensitivity results retain their stated denominators. Trimming
-is diagnostic only; it did not create a cleaned source. The parameterized
-cutoff is October 7, 2026 for this frozen comparison. Python 3.12, NumPy 2.5.3,
-and Matplotlib 3.11.2 generated the evidence. The consolidated script was
-rerun against unchanged inputs, checked against earlier measurements, and
-validated with the repository's lint/format configuration.
+Raw inputs and primary statistics retain every observation; sensitivity
+trimming is diagnostic only. The frozen cutoff is October 7, 2026. Python 3.12,
+NumPy 2.5.3, and Matplotlib 3.11.2 generated the evidence. The consolidated
+script reproduced earlier measurements and passed repository lint/format checks.

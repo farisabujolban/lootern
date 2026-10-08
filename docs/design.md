@@ -33,14 +33,3 @@ do not block independent database work.
 The schema, data, and query implementation tasks are tracked in the
 [Midterm-Report milestone](https://github.com/farisabujolban/lootern/milestone/1).
 Keep the proposal as the record of submitted scope.
-
-## Catalog source proposal — #35
-
-[ADR 002](decisions/002-catalog-source.md) records the proposed decision,
-alternatives, consequences, and pending team approval.
-[Catalog selection](catalog-selection.md) recommends FronkonGames JSON
-(version 52) as primary and the March 2025 cleaned CSV as fallback. The
-[validation appendix](catalog-validation/README.md) records full-file checks.
-This source choice is proposed for group review; #35 stays open until agreed.
-Missing data is handled per query. Currency, observation freshness, history,
-DLC edges, and schema/ranking rules remain documented follow-ups.

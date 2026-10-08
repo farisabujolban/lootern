@@ -1,27 +1,17 @@
-# Catalog source decision — issue #35
+# Catalog source research — issue #35
 
-**Status:** Proposed — awaiting team approval. The decision record is
-[ADR 002](decisions/002-catalog-source.md); this document retains the detailed
-research and reproduction instructions.
-
-**Recommendation for review:** use [FronkonGames' structured `games.json`](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset)
-(Kaggle version 52) as Lootern's primary catalog. Keep
-[Artemiloff's March 2025 cleaned CSV](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset)
-(version 2) as the simpler fallback. Both are usable with caveats.
-
-**Reviewer decision:** agree on the primary source and fallback, accepting the
-documented gaps and query-specific handling below. Agreement resolves the
-catalog choice in #35; historical observations, DLC links, and schema/query
-rules remain their own decisions. No database has been loaded.
+[ADR 002](decisions/002-catalog-source.md) proposes FronkonGames JSON (Kaggle
+version 52) as primary and Artemiloff's March 2025 cleaned CSV (version 2) as
+fallback, pending team approval. Sources:
+[FronkonGames](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset) ·
+[Artemiloff](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset).
+This document provides comparison evidence, inspection scope, and reproduction instructions.
 
 ## Why this choice
 
-The [proposal](proposal.md) calls for search, comparisons, shared-tag/genre
-recommendations, and player statistics. Both candidates support these core
-catalog functions and contain Hades, Hollow Knight, and Stardew Valley.
-Fronkon offers broader usable coverage and preserves lists/dictionaries for
-relational mapping. March has better completeness percentages and requires
-less handling before the October 23 midterm.
+Both candidates support the [proposal's](proposal.md) core catalog functions
+and contain Hades, Hollow Knight, and Stardew Valley. Fronkon offers broader
+coverage and structured collections; March is more complete and simpler to load.
 
 | Full-file measurement | Fronkon JSON | March cleaned CSV |
 | --- | ---: | ---: |
@@ -39,17 +29,14 @@ counts are not current observations or historical series.
 
 ## Selection criteria
 
-Require usable AppIDs, reproducible access/provenance, and enough metadata
-across the source plan to implement the core functions. Compare query-specific
-coverage, missingness patterns, field meaning, player joins, and midterm effort.
-Prefer explicit currency, observation dates, and actual DLC relationships.
-Equivalent example titles and verified supplements are acceptable.
+Require usable AppIDs, reproducible provenance, and enough metadata across
+sources for the core functions. Compare query coverage, missingness, field
+meaning, player joins, and midterm effort; prefer explicit currency,
+observation dates, and DLC relationships. Equivalent example titles and
+verified supplements are acceptable.
 
-Missing tags limit tag-based recommendations; missing review measurements limit
-ratings; missing publishers limit publisher joins. Retain incomplete games for
-other uses. Neither nonzero review counts nor complete metadata on every game
-is an import requirement. The former all-fields benchmark has been removed
-from the decision summary because it overemphasized one analytical subset.
+Retain incomplete games for supported queries: tags, review counts, and
+publisher names are requirements for their respective queries, not every import.
 
 ## Limitations reviewers should accept
 
@@ -79,9 +66,8 @@ from the decision summary because it overemphasized one analytical subset.
 | [VintageDon 2025 CSV release](https://zenodo.org/records/17266923) | Explicit currency and DLC application rows, but this export lacks tags, catalog-wide count pairs, and base-game edges. All 239,664 application-export rows inspected; individual review samples do not reconstruct complete review histories. Full database not restored. |
 | [Crawlora published exports](https://github.com/Crawlora-org/steam-catalog-data) | Repository offers aggregates and a 200-record sample; its popularity-selected universe is less suitable for hidden-gem discovery. Documentation reviewed; bulk data not tested. |
 
-The recommendation is among these reviewed candidates, not an exhaustive claim
-about every Steam source. Detailed quality evidence, distributions, and
-sensitivity checks are in the [validation appendix](catalog-validation/README.md).
+See the [validation appendix](catalog-validation/README.md) for quality findings,
+distributions, and sensitivity checks.
 
 ## Reproduce the leading-candidate validation
 
@@ -96,12 +82,9 @@ test -e data/raw/Valve_Player_Data.csv || curl --fail --location --output data/r
 uv run --no-project --python 3.12 --with numpy==2.5.3 --with matplotlib==3.11.2 python scripts/validate_catalogs.py data/raw docs/catalog-validation --as-of 2026-10-07
 ```
 
-The single command creates `validation-profile.json` and
-`validation-distributions.png` in the output directory. The JSON is a compact
-generated evidence file; reviewers can read the appendix rather than manually
-review every field. The script changes no raw inputs or database. NumPy and
-Matplotlib run in a temporary diagnostic environment; application dependencies
-and the project lockfile are unaffected.
+The validation command writes `validation-profile.json` and
+`validation-distributions.png`. Dependencies run in a temporary environment;
+raw inputs, the database, and the project lockfile are unchanged.
 
 Match these SHA-256 values before comparing regenerated results:
 
