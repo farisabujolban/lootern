@@ -1,59 +1,76 @@
 # ADR 002: Select the primary Steam catalog and fallback
 
+Architecture Decision Record (ADR) 002 documents the proposed source choice.
+
 **Status:** Proposed — awaiting team approval. Created October 8, 2026.  
 **Issue / review:** [#35](https://github.com/farisabujolban/lootern/issues/35) · [PR #46](https://github.com/farisabujolban/lootern/pull/46)
 
-## Context
+## Context and decision drivers
 
-The 2019 catalog lacks Hades and post-2020 releases required by the proposal.
-A replacement must balance catalog coverage, metadata completeness,
-monthly-player joins, reproducibility, and loading effort. See the
-[catalog research](../catalog-selection.md) and
-[validation appendix](../catalog-validation/README.md) for evidence and reproduction.
+The 2019 catalog lacks Hades and post-2020 releases required by the
+[proposal](../proposal.md#example-user-requests). A replacement needs stable
+Steam AppIDs (game identifiers), usable metadata for discovery, and joins to
+monthly-player data. Breadth, completeness, reproducibility, and loading effort
+before the October 23 midterm drive the choice.
 
-## Decision
+## Proposed decision and rationale
 
-Propose FronkonGames' structured games.json (Kaggle version 52) as the primary
-catalog, with Artemiloff's March 2025 cleaned CSV (version 2) as the simpler
-fallback. A fallback is an alternative catalog to adopt explicitly if needed,
-not an instruction to silently merge conflicting records from both sources.
+Use FronkonGames' structured `games.json` (Kaggle version 52) as primary.
+Keep Artemiloff's March 2025 cleaned CSV (version 2) as an explicitly selected
+fallback; do not silently combine conflicting records from both.
 
-Fronkon offers broader discovery coverage, structured collections, and 91/98
-monthly-player AppID matches. March is more complete, simpler to load, and
-matches 87/98. Both contain the example titles; choose the fallback if loading
-effort and completeness take priority over breadth.
+The [full-file comparison](../catalog-selection.md#why-this-choice) favors
+Fronkon for broader discovery coverage despite lower completeness:
+
+| Decisive evidence | Fronkon JSON | March CSV |
+| --- | ---: | ---: |
+| Unique AppIDs | 143,395 | 89,618 |
+| Games with tags | 83,380 (58.15%) | 72,746 (81.17%) |
+| Games with nonzero positive+negative counts | 82,983 (57.87%) | 72,563 (80.97%) |
+| Monthly-player AppIDs matched | 91/98 | 87/98 |
+
+Both contain the example titles. Fronkon's structured collections also avoid
+its CSV's malformed header and flattened company lists. March is simpler to
+load and has higher completeness; it wins if the team prioritizes those
+properties over breadth. Loading effort is a qualitative assessment, not a
+measured benchmark. A nonzero count pair establishes query eligibility, not
+a minimum-review ranking policy.
 
 ## Alternatives considered
 
-| Alternative | Benefit | Reason it is not the proposed primary |
+| Alternative | Strength | Limitation against the same discovery/query needs |
 | --- | --- | --- |
-| March 2025 cleaned CSV | Better completeness and simpler loading | Smaller catalog and fewer monthly-player matches; retain as fallback. |
-| Original Nik Davis 2019 catalog | Already inspected and familiar | Cannot support the post-2020 and Hades examples. |
-| Leinstay release | Explicit USD prices | Lacks separate positive/negative counts and requires company reconciliation. |
-| VintageDon export | Explicit currency and DLC application rows | Lacks tags, catalog-wide review count pairs, and verified base-game/DLC edges. |
-| Crawlora exports | Published aggregates and sample | Popularity-selected coverage is less suited to hidden-gem discovery; bulk data was not tested. |
+| March 2025 cleaned CSV | Better completeness and simpler loading | Smaller usable catalog and fewer monthly joins; retain as fallback. |
+| Nik Davis 2019 catalog | Already inspected and familiar | Requires changing the Hades and post-2020 examples. |
+| Leinstay release | Explicit USD prices | No separate positive/negative counts; company reconciliation required. |
+| VintageDon export | Explicit currency and DLC application rows | No tags, catalog-wide count pairs, or verified base-game/DLC edges. |
+| Crawlora exports | Published aggregates and sample | Popularity-selected coverage limits hidden-gem discovery; bulk data untested. |
 
-Comparisons apply to the inspected exports; the research documents record scope.
+Comparisons apply to inspected exports. [Research](../catalog-selection.md#other-sources-considered)
+and the [validation appendix](../catalog-validation/README.md) record scope,
+limitations, and reproducible evidence.
 
-## Consequences
+## Consequences and unresolved dependencies
 
-The primary supports broader browsing and more monthly joins, but has more
-missing tags/review measurements and requires careful JSON normalization.
-Retain incomplete games for supported queries and report coverage limitations.
-Do not treat unavailable review measurements as proof that a game has no reviews.
+The proposed tradeoff is more usable games and joins in exchange for more
+missing metadata and JSON normalization. Retain incomplete games for queries
+they support; report usable counts and coverage. Unavailable review
+measurements do not establish that a game has no reviews.
 
-Currency, price semantics, observation freshness, application classification,
-DLC relationships, and historical price/review series remain unresolved.
-Dataset release dates are not per-record observation dates. Switching to the
-fallback requires its own verified field mapping and import plan.
+Currency, price semantics, observation freshness, and application classification
+remain unresolved. Release dates are not observation dates. Neither candidate
+resolves historical price/review data (#39) or base-game/DLC links (#38).
+Playtime and ambiguous-zero rules follow the separately proposed
+[metrics contract](https://github.com/farisabujolban/lootern/blob/0933041e496da94e86693b14ff34e98503ec9be1/docs/design/metrics.md)
+under #37 / [PR #47](https://github.com/farisabujolban/lootern/pull/47).
+Unmatched AppIDs (#36) and ranking rules (#40) need their own decisions.
 
-Playtime definitions and ambiguous-zero handling follow the proposed
-[metrics contract](https://github.com/farisabujolban/lootern/blob/3569c69b6ca675b0cac8e343d34055d58cf560c5/docs/design/metrics.md)
-under [#37](https://github.com/farisabujolban/lootern/issues/37) /
-[PR #47](https://github.com/farisabujolban/lootern/pull/47), also awaiting team approval.
-
-## Approval and future changes
+## Approval and revisit conditions
 
 Record team approval here before closing #35, then update the index and report.
-No database has been loaded. If replaced, mark this ADR superseded and link to
-its successor.
+No database has been loaded. Switching to March requires a verified mapping
+and import plan, not just a filename change.
+
+Revisit if Fronkon cannot be loaded in time for the midterm, required queries
+have inadequate usable coverage, or source access/licensing changes. If a later
+approved choice replaces this one, preserve this record and link its successor.
