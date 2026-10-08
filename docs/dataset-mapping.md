@@ -1,7 +1,10 @@
 # Dataset Inspection and ER Mapping
 
 Inspected October 6, 2026. This is research for the group's design discussion;
-the mappings below are recommendations, not an approved schema.
+the original inspection below remains source evidence. The metrics choices
+accepted by Faris on October 7, 2026 are specified in the
+[metrics schema contract](design.md#metrics-schema-contract--issue-37);
+other mappings remain recommendations until their decisions are resolved.
 
 ## What was inspected
 
@@ -30,8 +33,9 @@ checking its fields and sample records.
 | Genre / Game-Genre | `genres` | Split semicolons and create junction records; Shooter is not an actual genre value in this CSV |
 | Tag / Game-Tag | `steamspy_tags` | Split semicolons; Shooter is represented as a tag; the supplemental steamspy_tag_data.csv offers a wider tag matrix keyed by AppID |
 | Review | `positive_ratings`, `negative_ratings` | Store aggregate counts, not individual reviews; derive total and positive percentage; protect percentage calculation against zero totals |
-| Playtime and owner estimates | `average_playtime`, `median_playtime`, `owners` | Catalog snapshot measurements; owner values are ranges, not exact counts; verify playtime units before labeling |
-| Monthly PlayerStats | `URL`, `Date`, `Avg_players`, `Peak_Players` in Valve_Player_Data.csv | Extract AppID from URL; use Date as month; store average concurrent players separately from playtime, plus peak concurrent players |
+| GameSnapshotMetrics | `average_playtime`, `median_playtime`, `owners` | Separate snapshot table keyed by AppID/source snapshot; verified playtime in minutes, ambiguous zeros as NULL with quality reasons, owner lower/upper bounds. Verify selected-source units and lifetime meaning before loading. |
+| MonthlyPlayerStats | `URL`, `Date`, `Avg_players`, `Peak_Players` in Valve_Player_Data.csv | Extract AppID; primary key AppID/month; decimal average concurrent players and integer peak concurrent players, with source-snapshot provenance. Derive changes only across adjacent calendar months. |
+| SourceSnapshot | Dataset source/version, file SHA-256, known acquisition and observation metadata | Reusable source-artifact record; keep unknown observation dates NULL and acquisition times separate. See the metrics contract for keys and temporal rules. |
 | DLC / HasDLC | No DLC IDs or base-game links in inspected primary files | Needs another source or explicitly labeled synthetic data |
 
 The catalog also supplies `english`, `categories`, and `achievements`.
@@ -43,8 +47,8 @@ These are optional additions to discuss rather than existing ER requirements.
 - Of 98 player-data AppIDs, 60 match the catalog and 38 do not. An inner join retains 4,648 monthly rows and excludes 623. Retain unmatched rows for review; do not silently discard them or invent game metadata.
 - The catalog has no duplicate AppIDs. The monthly file has no duplicate AppID/Date pairs, and every Month_Year label agrees with Date.
 - Multi-valued fields require normalization: 1,670 developer rows, 862 publisher rows, 23,032 genre rows, and 26,517 tag rows contain semicolons.
-- `Gain` and `Percent_Gain` each have 98 blanks. They are optional derived trend fields; use NULL rather than zero if retained.
-- Both average and median playtime are zero in 20,905 catalog rows. Investigate their meaning before treating them as evidence of no play; no empty cell does not guarantee a measured value.
+- `Gain` and `Percent_Gain` each have 98 blanks. Preserve raw values for audit; derive analytical trends from adjacent months under the agreed metrics contract. Missing or undefined changes are NULL rather than zero.
+- Both average and median playtime are zero in 20,905 catalog rows. Under the agreed metrics contract, ambiguous zeros become analytical NULLs with quality reasons while raw zeros are preserved. Verified measured zeros remain zero; units and meaning must be verified per selected source.
 - There are 2,560 zero-price games. Distinguish a snapshot price of zero from a verified free-to-play classification where needed.
 - Every inspected game has a nonzero review total, but the implementation should still handle zero-review games.
 - Owner values are intervals such as `0-20000`. Preserve the interval, or use lower/upper bound columns, without presenting its midpoint as an exact owner count.
