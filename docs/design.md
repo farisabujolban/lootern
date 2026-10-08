@@ -16,7 +16,7 @@ agreed outcomes here once resolved; an open issue is not an approved design.
 | --- | --- |
 | Catalog source and compatible examples | [#35](https://github.com/farisabujolban/lootern/issues/35) |
 | Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
-| Snapshot metrics and monthly player statistics: choices accepted by Faris; source verification and documentation merge pending | [#37](https://github.com/farisabujolban/lootern/issues/37) |
+| Snapshot metrics and monthly player statistics: choices accepted by Faris; Fronkon units verified; documentation merge pending | [#37](https://github.com/farisabujolban/lootern/issues/37) |
 | DLC data and scope | [#38](https://github.com/farisabujolban/lootern/issues/38) |
 | Price/review history and scope | [#39](https://github.com/farisabujolban/lootern/issues/39) |
 | Ranking, similarity, and free-to-play definitions | [#40](https://github.com/farisabujolban/lootern/issues/40) |
@@ -125,6 +125,50 @@ measurement counts and coverage because excluding unknowns can bias comparisons.
 Snapshot `peak_ccu` must not populate monthly peak players: its source-specific
 measurement period needs separate verification and representation if retained.
 
+
+### Verified Fronkon playtime mapping
+
+Verified October 7, 2026 for the recommended FronkonGames JSON source plan
+(Kaggle version 52; catalog adoption remains #35). The
+[dataset author](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset)
+identifies the upstream scraper as its generator. The local JSON contains all
+four playtime fields listed below.
+
+[SteamSpy's API definitions](https://steamspy.com/api.php) specify minutes for
+all four fields: `*_forever` is accumulated playtime since March 2009, while
+`*_2weeks` covers the last two weeks. Here “lifetime” is shorthand for the
+source's accumulated `forever` window, not a claim of complete pre-2009 history.
+
+The [upstream scraper at a pinned revision preceding the dataset release](https://github.com/FronkonGames/Steam-Games-Scraper/blob/a91bd6f1f02e1946714a0ea17a173a6b9479a0a6/SteamGamesScraper.py#L402-L428)
+copies these fields directly without unit conversion. The current upstream
+revision has the same assignments. This verifies the source mapping; the
+dataset does not identify the exact generator commit or each record's capture
+date, so neither is invented.
+
+| Fronkon JSON field | SteamSpy field | Meaning / destination |
+| --- | --- | --- |
+| `average_playtime_forever` | `average_forever` | Mean accumulated playtime, minutes → `average_playtime_minutes` |
+| `median_playtime_forever` | `median_forever` | Median accumulated playtime, minutes → `median_playtime_minutes` |
+| `average_playtime_2weeks` | `average_2weeks` | Mean last-two-weeks playtime, minutes; not loaded into lifetime or monthly fields |
+| `median_playtime_2weeks` | `median_2weeks` | Median last-two-weeks playtime, minutes; not loaded into lifetime or monthly fields |
+
+The scraper's failure branch writes zero to every playtime field when
+SteamSpy returns no usable response, and writes `estimated_owners = "0 - 0"`.
+Successful responses may also contain zeros. The export has no explicit
+success/failure flag, so an individual zero cannot be classified from its
+value alone. Preserve raw zeros and keep analytical playtime NULL with
+`ambiguous_source_zero` unless separate evidence establishes a measured zero.
+Treat Fronkon's `0 - 0` ownership value as an ambiguous placeholder, with both
+analytical bounds NULL; retain valid intervals such as 0–20,000.
+
+The same direct mapping sets `peak_ccu` from SteamSpy's `ccu`, defined as
+yesterday's peak concurrent users. That is neither a monthly peak nor proof
+of the day before the dataset was downloaded; record capture dates are unknown.
+
+This verification covers the recommended Fronkon source. If #35 adopts another
+catalog, verify that catalog's transformations before loading its playtime
+fields; similar column names alone do not establish equivalent definitions.
+
 ### Ownership and derived trends
 
 Parse verified owner intervals into BIGINT lower/upper bounds. Require both
@@ -155,8 +199,9 @@ owner bounds support filtering without false precision. Derived trends avoid
 stale redundant data. Source tracking adds a small entity but makes imports
 reproducible without invented timestamps.
 
-Before closing #37, verify the selected catalog's playtime definitions with
-source evidence and merge this contract/mapping. The agreed ambiguous-zero
+Fronkon's playtime units and windows are verified above. Before closing #37,
+merge this contract/mapping; if another catalog is adopted, verify its mapping
+before importing its metrics. The agreed ambiguous-zero
 policy permits unknown zeros to remain unresolved measurements; it does not
 claim their source meaning has been established. Implement this contract in
 the full DDL, transformations, and example queries under #23, #26, #27, #24,
