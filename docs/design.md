@@ -14,7 +14,7 @@ agreed outcomes here once resolved; an open issue is not an approved design.
 
 | Decision | Issue |
 | --- | --- |
-| Catalog source and compatible examples | [#35](https://github.com/farisabujolban/lootern/issues/35) |
+| Catalog source and compatible examples — proposed; [ADR 002](decisions/002-catalog-source.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
 | Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
 | Snapshot metrics and monthly player statistics | [#37](https://github.com/farisabujolban/lootern/issues/37) |
 | DLC data and scope | [#38](https://github.com/farisabujolban/lootern/issues/38) |
@@ -36,6 +36,8 @@ Keep the proposal as the record of submitted scope.
 
 ## Catalog source proposal — #35
 
+[ADR 002](decisions/002-catalog-source.md) records the proposed decision,
+alternatives, consequences, and pending team approval.
 [Catalog selection](catalog-selection.md) recommends FronkonGames JSON
 (version 52) as primary and the March 2025 cleaned CSV as fallback. The
 [validation appendix](catalog-validation/README.md) records full-file checks.

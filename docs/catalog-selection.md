@@ -1,5 +1,9 @@
 # Catalog source decision — issue #35
 
+**Status:** Proposed — awaiting team approval. The decision record is
+[ADR 002](decisions/002-catalog-source.md); this document retains the detailed
+research and reproduction instructions.
+
 **Recommendation for review:** use [FronkonGames' structured `games.json`](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset)
 (Kaggle version 52) as Lootern's primary catalog. Keep
 [Artemiloff's March 2025 cleaned CSV](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset)
@@ -55,8 +59,13 @@ from the decision summary because it overemphasized one analytical subset.
 - JSON avoids the current Fronkon CSV's malformed header and flattened company
   lists. Application type is absent; a name containing `playtest` is only a
   screening signal, not proof of type. Released-game filters are query-specific.
-- Currency, price semantics, per-record observation freshness, zero playtime,
-  and owner placeholders remain unresolved. Do not invent currency or dates.
+- Currency, price semantics, and per-record observation freshness remain
+  unresolved. Do not invent currency or dates. Fronkon's playtime units and
+  windows, plus its zero/owner-placeholder behavior, are verified in the
+  [metrics design](https://github.com/farisabujolban/lootern/blob/3569c69b6ca675b0cac8e343d34055d58cf560c5/docs/design/metrics.md)
+  proposed in [PR #47](https://github.com/farisabujolban/lootern/pull/47).
+  Individual zeros remain ambiguous; analytical NULL handling awaits approval
+  under #37.
 - Neither source supplies verified historical price/review observations (#39)
   or base-game/DLC AppID edges (#38). Monthly-player metrics (#37), unmatched
   AppIDs (#36), and ranking definitions (#40) remain separate work.
