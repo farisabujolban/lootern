@@ -5,7 +5,7 @@ changes. The [original source](er-diagram-original.mmd) is committed unchanged.
 The comments in that source describe its approximations of the original Chen
 notation; this transcription does not establish additional cardinalities.
 
-For comparison, see the [proposed metrics relationships and contract](../design.md#metrics-schema-contract--issue-37)
+For comparison, see the [proposed metrics relationships and contract](../design/metrics.md#er-relationships)
 in PR #47. That diagram covers the metrics portion only; it is not a replacement
 for the full ER diagram below.
 

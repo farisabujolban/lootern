@@ -3,7 +3,7 @@
 Inspected October 6, 2026. This is research for the group's design discussion;
 the original inspection below remains source evidence. The metrics choices
 accepted by Faris on October 7, 2026 are specified in the
-[metrics schema contract](design.md#metrics-schema-contract--issue-37);
+[metrics schema contract](design/metrics.md);
 other mappings remain recommendations until their decisions are resolved.
 
 ## What was inspected
@@ -47,8 +47,8 @@ These are optional additions to discuss rather than existing ER requirements.
 - Of 98 player-data AppIDs, 60 match the catalog and 38 do not. An inner join retains 4,648 monthly rows and excludes 623. Retain unmatched rows for review; do not silently discard them or invent game metadata.
 - The catalog has no duplicate AppIDs. The monthly file has no duplicate AppID/Date pairs, and every Month_Year label agrees with Date.
 - Multi-valued fields require normalization: 1,670 developer rows, 862 publisher rows, 23,032 genre rows, and 26,517 tag rows contain semicolons.
-- `Gain` and `Percent_Gain` each have 98 blanks. Preserve raw values for audit; derive analytical trends from adjacent months under the agreed metrics contract. Missing or undefined changes are NULL rather than zero.
-- Both average and median playtime are zero in 20,905 catalog rows. Under the agreed metrics contract, ambiguous zeros become analytical NULLs with quality reasons while raw zeros are preserved. Verified measured zeros remain zero; units and meaning must be verified per selected source.
+- `Gain` and `Percent_Gain` each have 98 blanks. Preserve raw values for audit; derive analytical trends from adjacent months under the proposed metrics contract. Missing or undefined changes are NULL rather than zero.
+- Both average and median playtime are zero in 20,905 catalog rows. Under the proposed metrics contract, ambiguous zeros become analytical NULLs with quality reasons while raw zeros are preserved. Verified measured zeros remain zero; units and meaning must be verified per selected source.
 - There are 2,560 zero-price games. Distinguish a snapshot price of zero from a verified free-to-play classification where needed.
 - Every inspected game has a nonzero review total, but the implementation should still handle zero-review games.
 - Owner values are intervals such as `0-20000`. Preserve the interval, or use lower/upper bound columns, without presenting its midpoint as an exact owner count.
