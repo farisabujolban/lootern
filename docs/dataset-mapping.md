@@ -32,7 +32,7 @@ checking its fields and sample records.
 | Review | `positive_ratings`, `negative_ratings` | Store aggregate counts, not individual reviews; derive total and positive percentage; protect percentage calculation against zero totals |
 | Playtime and owner estimates | `average_playtime`, `median_playtime`, `owners` | Catalog snapshot measurements; owner values are ranges, not exact counts; verify playtime units before labeling |
 | Monthly PlayerStats | `URL`, `Date`, `Avg_players`, `Peak_Players` in Valve_Player_Data.csv | Extract AppID from URL; use Date as month; store average concurrent players separately from playtime, plus peak concurrent players |
-| DLC / HasDLC | No DLC IDs or base-game links in inspected primary files | Needs another source or explicitly labeled synthetic data |
+| DLC / HasDLC | No DLC IDs or base-game links in inspected primary files | Deferred from the current analytical model and import scope; [ADR 003](decisions/003-defer-dlc.md) · [Design](design/dlc-scope.md) |
 
 The catalog also supplies `english`, `categories`, and `achievements`.
 These are optional additions to discuss rather than existing ER requirements.
@@ -63,7 +63,7 @@ The main catalog CSV has no observation timestamp, price history, or review hist
 | Games similar to Stardew Valley | Yes; AppID 413150 is present and tags/genres are available | [Similarity rules #40](https://github.com/farisabujolban/lootern/issues/40) |
 | Best-rated free-to-play shooter | Partially; price, reviews, free-to-play genre and Shooter tag are available | [Free-to-play and ranking rules #40](https://github.com/farisabujolban/lootern/issues/40) |
 | Pricing and review trends for Hades and Hollow Knight | No; Hades is absent, Hollow Knight (367520) is present, and neither primary source supplies price/review history | [Catalog selection #35](https://github.com/farisabujolban/lootern/issues/35), [historical-data scope #39](https://github.com/farisabujolban/lootern/issues/39) |
-| Developers with most DLC relative to base games | No DLC relationship data | [DLC data and scope #38](https://github.com/farisabujolban/lootern/issues/38) |
+| Developers with most DLC relative to base games | No DLC relationship data; deferred from the active examples | [DLC deferral #38](https://github.com/farisabujolban/lootern/issues/38) · [ADR 003](decisions/003-defer-dlc.md) |
 
 ## Design follow-up
 

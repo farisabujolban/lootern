@@ -17,7 +17,7 @@ agreed outcomes here once resolved; an open issue is not an approved design.
 | Catalog source and compatible examples | [#35](https://github.com/farisabujolban/lootern/issues/35) |
 | Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
 | Snapshot metrics and monthly player statistics | [#37](https://github.com/farisabujolban/lootern/issues/37) |
-| DLC data and scope | [#38](https://github.com/farisabujolban/lootern/issues/38) |
+| DLC deferral — [ADR 003](decisions/003-defer-dlc.md) · [Design](design/dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
 | Price/review history and scope | [#39](https://github.com/farisabujolban/lootern/issues/39) |
 | Ranking, similarity, and free-to-play definitions | [#40](https://github.com/farisabujolban/lootern/issues/40) |
 | Python framework and agent orchestration | [#41](https://github.com/farisabujolban/lootern/issues/41) |
@@ -32,4 +32,6 @@ do not block independent database work.
 
 The schema, data, and query implementation tasks are tracked in the
 [Midterm-Report milestone](https://github.com/farisabujolban/lootern/milestone/1).
-Keep the proposal as the record of submitted scope.
+Keep the proposal as the record of submitted scope. DLC relationships and
+DLC-focused analytics are deferred from the current implementation and
+midterm demonstration; the linked ADR records the rationale and evidence.
