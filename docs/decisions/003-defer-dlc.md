@@ -43,7 +43,7 @@ The aggregate alternative remains viable if the narrower question is useful and 
 
 ## Consequences and boundaries
 
-Deferral avoids DLC-specific collection and an unused relationship, allowing implementation to focus on supported functions. The tradeoff is reduced submitted-scope coverage: one example and the recursive relationship demonstration are omitted. The project report must explain this change from the submitted scope.
+Deferral avoids DLC-specific collection and an unused relationship, allowing implementation to focus on supported functions. The tradeoff is reduced submitted-scope coverage: one example and the recursive relationship demonstration are omitted. The midterm report must explain this change from the submitted scope.
 
 Removing `HasDLC` does not certify application types or canonical IDs in the remaining catalog. Those quality concerns still affect ordinary imports and developer counts.
 

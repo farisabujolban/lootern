@@ -121,7 +121,7 @@ The evidence appendix records historical observations, including dataset freshne
 
 ### Stage 1: Align scope documentation
 
-Integrate the ADR, this design, and the revised proposed model. Record the deviation in the design index, dataset inspection, and project report.
+Integrate the ADR, this design, and the revised proposed model. Record the deviation in the design index, dataset inspection, and midterm report.
 
 | Repository artifact | Integration requirement |
 | --- | --- |
@@ -130,7 +130,7 @@ Integrate the ADR, this design, and the revised proposed model. Record the devia
 | `docs/design.md` | Identify DLC as deferred and link the ADR/design. |
 | Proposed ER source/comparison | Remove `HasDLC`; explain deferral independently of #37. |
 | `docs/dataset-inspection.md` | Remove DLC links as a prerequisite for the active model; record the scope boundary. |
-| `docs/project-report.md` | Explain the submitted-scope deviation and omit the active DLC promise. |
+| `docs/midterm-report.md` | Explain the submitted-scope deviation and omit the active DLC promise. |
 
 Where PR #47 claims preservation of every non-metrics relationship, later integration must explain the separate DLC deferral. Preserve its original baseline rather than silently changing the historical record.
 
