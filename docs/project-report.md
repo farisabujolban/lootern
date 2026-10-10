@@ -1,8 +1,8 @@
-# Midterm Report
+# Project Report
 
 **Application:** [Name]
-**Group members:** [Names]
-**Due:** October 23
+**Contributors:** [Names]
+**Demonstration target:** October 23
 
 ## Application scope
 
@@ -41,8 +41,8 @@ Refer to `sql/queries.sql` for the executable examples.
 
 Record the PostgreSQL version and verify that the schema, inserts, and
 queries run in order on a fresh database. Include console output or
-screenshots if required by the instructor.
+screenshots that substantiate the observed results.
 
-## Group contributions
+## Contributions
 
 List each member's responsibilities and completed contributions.

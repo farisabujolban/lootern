@@ -25,13 +25,13 @@ agreed outcomes here once resolved; an open issue is not an approved design.
 | Restricted application database role | [#43](https://github.com/farisabujolban/lootern/issues/43) |
 | Review enforcement and branch protection | [#44](https://github.com/farisabujolban/lootern/issues/44) |
 
-[Dataset research](dataset-mapping.md) contains the verified mappings,
+[Dataset inspection](dataset-inspection.md) contains the verified mappings,
 coverage limitations, and recommendations for those database decisions.
-Dataset and schema decisions come first for the midterm; later agent choices
+Dataset and schema decisions come first for the database implementation; later agent choices
 do not block independent database work.
 
 The schema, data, and query implementation tasks are tracked in the
-[Midterm-Report milestone](https://github.com/farisabujolban/lootern/milestone/1).
+[Database implementation milestone](https://github.com/farisabujolban/lootern/milestone/1).
 Keep the proposal as the record of submitted scope. DLC relationships and
 DLC-focused analytics are deferred from the current implementation and
-midterm demonstration; the linked ADR records the rationale and evidence.
+database demonstration; the linked ADR records the rationale and evidence.

@@ -4,7 +4,7 @@
 
 **Decision:** [ADR 003](../decisions/003-defer-dlc.md) · [Issue #38](https://github.com/farisabujolban/lootern/issues/38)
 
-The proposed change removes downloadable-content (DLC) relationships and analytics from the current implementation and midterm demonstration. Removing `HasDLC` from the proposed entity–relationship (ER) diagram is the main model change. The later SQL schema, imports, demonstrations, and application scope must follow it.
+The proposed change removes downloadable-content (DLC) relationships and analytics from the current implementation and database demonstration. Removing `HasDLC` from the proposed entity–relationship (ER) diagram is the main model change. The later SQL schema, imports, demonstrations, and application scope must follow it.
 
 Users retain the planned discovery, comparison, player-statistics, and genre/tag similarity functions, subject to their separately tracked data limits. DLC questions receive an explicit scope limitation rather than an unsupported ranking.
 
@@ -104,7 +104,7 @@ This deferral introduces no new input collection, storage, public endpoint, cred
 
 The meaningful choice is between preserving the submitted DLC feature and reducing current scope. A verified supplement preserves real links but adds collection and validation. A counts-only query uses existing exports but changes the question and still requires identity and attribution rules. Synthetic records demonstrate database behavior rather than factual Steam analysis. An empty association preserves schema shape without an answerable feature.
 
-Deferral fits the selected priority: implement supported core discovery and comparison functions first, accepting the loss of one submitted example and its recursive relationship demonstration. The choice could change if DLC becomes a core use case or a required course demonstration. Neither technical impossibility nor benchmarked effort is claimed. [ADR 003](../decisions/003-defer-dlc.md) retains the full comparison and evidence.
+Deferral fits the selected priority: implement supported core discovery and comparison functions first, accepting the loss of one submitted example and its recursive relationship demonstration. The choice could change if DLC becomes a core use case or a required database demonstration. Neither technical impossibility nor benchmarked effort is claimed. [ADR 003](../decisions/003-defer-dlc.md) retains the full comparison and evidence.
 
 ## Risks and boundaries
 
@@ -121,7 +121,7 @@ The evidence appendix records historical observations, including dataset freshne
 
 ### Stage 1: Align scope documentation
 
-Integrate the ADR, this design, and the revised proposed model. Record the deviation in the design index, dataset mapping, and midterm report.
+Integrate the ADR, this design, and the revised proposed model. Record the deviation in the design index, dataset inspection, and project report.
 
 | Repository artifact | Integration requirement |
 | --- | --- |
@@ -129,8 +129,8 @@ Integrate the ADR, this design, and the revised proposed model. Record the devia
 | `docs/design/dlc-scope.md` | Record model, behavior, and acceptance criteria. |
 | `docs/design.md` | Identify DLC as deferred and link the ADR/design. |
 | Proposed ER source/comparison | Remove `HasDLC`; explain deferral independently of #37. |
-| `docs/dataset-mapping.md` | Remove DLC links as a prerequisite for the active model; record the scope boundary. |
-| `docs/midterm-report.md` | Explain the submitted-scope deviation and omit the active DLC promise. |
+| `docs/dataset-inspection.md` | Remove DLC links as a prerequisite for the active model; record the scope boundary. |
+| `docs/project-report.md` | Explain the submitted-scope deviation and omit the active DLC promise. |
 
 Where PR #47 claims preservation of every non-metrics relationship, later integration must explain the separate DLC deferral. Preserve its original baseline rather than silently changing the historical record.
 
@@ -167,7 +167,7 @@ The principal regression signal is scope drift: reintroduced DLC objects, projec
 
 ### Recovery
 
-Before acceptance, rejected scope edits can be reverted while preserving the original submitted artifacts. If course feedback requires DLC, stop treating the reduced demonstration scope as final and choose a supported alternative.
+Before acceptance, rejected scope edits can be reverted while preserving the original submitted artifacts. If project requirements requires DLC, stop treating the reduced demonstration scope as final and choose a supported alternative.
 
 After acceptance, adding DLC requires a successor ADR and a data/schema design. Reinstating an empty relationship would not restore the feature. If a populated implementation appears before this design is applied, the separate migration review described above must address preservation and recovery of its records.
 

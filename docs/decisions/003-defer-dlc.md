@@ -18,7 +18,7 @@ The decisive driver is **scope priority**: focus on the core functions rather th
 
 ## Decision
 
-**Defer individual DLC relationships and DLC-focused analytics from the current implementation and midterm demonstration.**
+**Defer individual DLC relationships and DLC-focused analytics from the current implementation and database demonstration.**
 
 Remove `HasDLC` and its two role edges from the proposed entity–relationship (ER) model. The later relational implementation omits the corresponding association, DLC-specific seed data, and the developer DLC-ranking example. The application identifies DLC questions as outside supported scope.
 
@@ -43,7 +43,7 @@ The aggregate alternative remains viable if the narrower question is useful and 
 
 ## Consequences and boundaries
 
-Deferral avoids DLC-specific collection and an unused relationship, allowing implementation to focus on supported functions. The tradeoff is reduced submitted-scope coverage: one example and the recursive relationship demonstration are omitted. The midterm report must explain this change from the submitted scope.
+Deferral avoids DLC-specific collection and an unused relationship, allowing implementation to focus on supported functions. The tradeoff is reduced submitted-scope coverage: one example and the recursive relationship demonstration are omitted. The project report must explain this change from the submitted scope.
 
 Removing `HasDLC` does not certify application types or canonical IDs in the remaining catalog. Those quality concerns still affect ordinary imports and developer counts.
 
@@ -53,7 +53,7 @@ At the inspected [repository revision](https://github.com/farisabujolban/lootern
 
 Integrate the scope documentation and revised proposed diagram before closing #38. The later schema, import, query, and agent implementation remains in its associated tasks; closing a scope decision does not claim those implementations passed validation.
 
-Revisit if DLC becomes important to discovery or comparison, practical verified data becomes available, or course feedback requires coverage. Introducing DLC after this decision is accepted should use a successor ADR and explicit data/type/identity/coverage/attribution rules. Preserve this record's rationale when the choice changes.
+Revisit if DLC becomes important to discovery or comparison, practical verified data becomes available, or project requirements require coverage. Introducing DLC after this decision is accepted should use a successor ADR and explicit data/type/identity/coverage/attribution rules. Preserve this record's rationale when the choice changes.
 
 ## Supporting evidence and methods
 
