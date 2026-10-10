@@ -1,7 +1,5 @@
 # Metrics Design
 
-**Status:** Proposed — accepted by Faris on October 7, 2026; awaiting team review.
-
 Decision and rationale: [ADR 001](../decisions/001-metrics-model.md).
 Project overview: [Project Design](../design.md).
 
@@ -215,13 +213,33 @@ raw inputs and database volumes. There is no implemented PlayerStats table to
 migrate. If later schema work introduces one, document migration/recovery before
 replacing its data.
 
-Team approval in [ADR 001](../decisions/001-metrics-model.md) and merge of
-[PR #47](https://github.com/farisabujolban/lootern/pull/47) precede closing
+The model in [ADR 001](../decisions/001-metrics-model.md) is proposed for
+[PR #47](https://github.com/farisabujolban/lootern/pull/47); merge the agreed
+contract before closing
 [#37](https://github.com/farisabujolban/lootern/issues/37). Catalog adoption (#35),
 unmatched AppIDs (#36), and ranking period/weighting/coverage (#40) remain separate.
 
-Before finalizing the loader, specify conflict resolution, transactional failure
-recovery, monthly-field nullability, and the representation of verified quality
-status. These are implementation details still to resolve, not completed
-features. Competing monthly sources would require a revised key/query policy;
-a different catalog requires its own verified mapping.
+## Operational boundaries and unresolved implementation contracts
+
+The metrics are public game-level aggregates, not individual player records.
+Imports need database writes; user-facing analysis follows the proposal's
+read-only tool boundary. Keep database credentials out of source files and
+diagnostic output. Restricted analytical access remains the separate work in
+[#42](https://github.com/farisabujolban/lootern/issues/42) and
+[#43](https://github.com/farisabujolban/lootern/issues/43).
+
+The loader implementation must resolve the following before its first real
+import; this design does not claim that these contracts already exist:
+
+| Unresolved contract | Required verification before delivery |
+| --- | --- |
+| Conflict resolution and concurrent imports | Establish what happens when the same monthly key has different values or two imports overlap; verify the agreed behavior without silent replacement. |
+| Transaction boundaries, interrupted imports, and retries | Establish atomic rollback or resumable recovery, then interrupt an import and retry it; reconcile the result without duplicate or unexplained partial rows. |
+| Monthly-field nullability and verified quality status | Define the stored representation and check missing/verified cases against the schema and query behavior. |
+| Import diagnostics and operational responsibility | Identify the maintainer in the implementation task; reconcile loaded, unmatched, invalid, and conflicting counts and record failures without credentials. |
+
+Competing monthly sources would require a revised key/query policy; a different
+catalog requires its own verified mapping. If an isolated import fails its
+acceptance checks, stop before loading the demonstration database and preserve
+the raw artifact and diagnostics for correction. Recovery for later populated
+schemas must be designed against their actual data rather than assumed here.

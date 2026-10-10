@@ -1,4 +1,4 @@
-name: cse412-steam
+name: lootern
 
 services:
   db:
@@ -20,3 +20,4 @@ services:
 
 volumes:
   postgres_data:
+    name: ${POSTGRES_VOLUME_NAME:-lootern_postgres_data}

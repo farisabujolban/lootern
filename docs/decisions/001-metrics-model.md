@@ -2,7 +2,6 @@
 
 Architecture Decision Record (ADR) 001 documents the proposed metrics model.
 
-**Status:** Proposed — accepted by Faris on October 7, 2026; awaiting team approval.  
 **Issue / review:** [#37](https://github.com/farisabujolban/lootern/issues/37) · [PR #47](https://github.com/farisabujolban/lootern/pull/47)
 
 ## Context and decision drivers
@@ -24,7 +23,7 @@ Steam AppID (game identifier). SourceSnapshot identifies the source artifact.
 Store verified playtime in minutes, ownership as lower/upper bounds, and unknown
 values as NULL while preserving raw inputs. Derive trends from adjacent months.
 
-This structure follows the available evidence: [dataset inspection](../dataset-mapping.md#join-and-data-quality-findings)
+This structure follows the available evidence: [dataset inspection](../dataset-inspection.md#join-and-data-quality-findings)
 found 5,271 monthly rows for 98 AppIDs, with no duplicate game/month pairs;
 the [verified Fronkon mapping](../design/metrics.md#verified-fronkon-playtime-mapping)
 distinguishes accumulated playtime from two-week values and shows that failures
@@ -59,9 +58,10 @@ Catalog adoption (#35), unmatched AppIDs (#36), and publisher ranking
 period/weighting/coverage (#40) remain separate. This decision does not create
 historical price/review data or change non-metrics entities.
 
-## Approval and revisit conditions
+## Follow-up and revisit conditions
 
-Record team approval here and merge PR #47 before closing #37. Revisit the keys
+Merge the agreed model through PR #47 before closing #37. Tables and loaders
+remain unimplemented. Revisit the keys
 if competing monthly sources must coexist, or the mapping if a new catalog has
 different units/windows. Keep source verification current without silently
 changing the approved model; replace a later accepted decision with a linked

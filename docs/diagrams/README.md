@@ -1,7 +1,5 @@
 # ER diagram comparison
 
-**Status:** Proposed changes awaiting team review in [PR #47](https://github.com/farisabujolban/lootern/pull/47).
-
 Compare the [original](#original-diagram) with the [full proposed diagram](#full-proposed-diagram).
 Mermaid source files: [original](er-diagram-original.mmd) and [proposed](er-diagram-proposed.mmd).
 
@@ -112,7 +110,7 @@ This is the complete original conceptual model with the proposed metrics
 adjustment applied. Decision rationale: [ADR 001](../decisions/001-metrics-model.md).
 
 ```mermaid
-%% Proposed full conceptual ER diagram for PR #47, pending team approval.
+%% Proposed full conceptual ER diagram for PR #47.
 %% Preserves original non-metrics entities/relationships without inventing cardinalities.
 %% Metrics replace PlayerStats; exact keys, types, and NULL rules are in design/metrics.md.
 %% Underline = entity key; dashed underline = partial key relative to Game.

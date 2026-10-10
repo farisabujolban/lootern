@@ -3,10 +3,9 @@
 Originally submitted as **Steam Dataset Application**; the project is now named
 **Lootern**. The submitted scope below is unchanged.
 
-**Course:** CSE 412 - Database Systems
 **Project:** LLM-Agent-Powered Database Application
 **Proposal date:** September 18, 2026
-**Group members:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley
+**Contributors:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley
 **Proposal presentation:** [YouTube demo](https://youtu.be/E3JzYQkC6EQ)
 
 ## Application and users
@@ -70,7 +69,7 @@ appropriate tables, keys, and constraints. The executable DDL belongs in
 
 These descriptions reflect the submitted proposal. Subsequent inspection
 results, including verified coverage and remaining limitations, are recorded
-in [Dataset research](dataset-mapping.md).
+in [Dataset inspection](dataset-inspection.md).
 
 ## Agent and database operations
 

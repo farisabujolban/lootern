@@ -1,8 +1,8 @@
 # Dataset Inspection and ER Mapping
 
 Inspected October 6, 2026. This is research for the group's design discussion;
-the original inspection below remains source evidence. The metrics choices
-accepted by Faris on October 7, 2026 are specified in the
+the original inspection below remains source evidence. The proposed metrics
+model is specified in the
 [metrics schema contract](design/metrics.md);
 other mappings remain recommendations until their decisions are resolved.
 
