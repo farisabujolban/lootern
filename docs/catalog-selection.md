@@ -2,7 +2,7 @@
 
 [ADR 002](decisions/002-catalog-source.md) proposes FronkonGames JSON (Kaggle
 version 52) as primary and Artemiloff's March 2025 cleaned CSV (version 2) as
-fallback, pending team approval. Sources:
+fallback. Sources:
 [FronkonGames](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset) ·
 [Artemiloff](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset).
 This document provides comparison evidence, inspection scope, and reproduction instructions.
@@ -31,7 +31,7 @@ counts are not current observations or historical series.
 
 Require usable AppIDs, reproducible provenance, and enough metadata across
 sources for the core functions. Compare query coverage, missingness, field
-meaning, player joins, and midterm effort; prefer explicit currency,
+meaning, player joins, and database effort; prefer explicit currency,
 observation dates, and DLC relationships. Equivalent example titles and
 verified supplements are acceptable.
 
@@ -51,7 +51,7 @@ publisher names are requirements for their respective queries, not every import.
   windows, plus its zero/owner-placeholder behavior, are verified in the
   [metrics design](https://github.com/farisabujolban/lootern/blob/3569c69b6ca675b0cac8e343d34055d58cf560c5/docs/design/metrics.md)
   proposed in [PR #47](https://github.com/farisabujolban/lootern/pull/47).
-  Individual zeros remain ambiguous; analytical NULL handling awaits approval
+  Individual zeros remain ambiguous; analytical NULL handling is proposed
   under #37.
 - Neither source supplies verified historical price/review observations (#39)
   or base-game/DLC AppID edges (#38). Monthly-player metrics (#37), unmatched
@@ -61,7 +61,7 @@ publisher names are requirements for their respective queries, not every import.
 
 | Source | Why it is not the preferred primary catalog |
 | --- | --- |
-| Nik Davis 2019 catalog | Smaller; lacks Hades and post-2020 releases. Existing full inspection remains in [dataset mapping](dataset-mapping.md). |
+| Nik Davis 2019 catalog | Smaller; lacks Hades and post-2020 releases. Existing full inspection remains in [dataset inspection](dataset-inspection.md). |
 | [Leinstay October 6 release](https://github.com/leinstay/steamdb/releases/tag/2026-10-06) | Explicit USD prices, but separate positive/negative counts are absent, Steam tags cover only 68,023 of 187,815 Steam records, and cross-source company names need reconciliation. Full records inspected; 82/98 player AppIDs matched. |
 | [VintageDon 2025 CSV release](https://zenodo.org/records/17266923) | Explicit currency and DLC application rows, but this export lacks tags, catalog-wide count pairs, and base-game edges. All 239,664 application-export rows inspected; individual review samples do not reconstruct complete review histories. Full database not restored. |
 | [Crawlora published exports](https://github.com/Crawlora-org/steam-catalog-data) | Repository offers aggregates and a 200-record sample; its popularity-selected universe is less suitable for hidden-gem discovery. Documentation reviewed; bulk data not tested. |

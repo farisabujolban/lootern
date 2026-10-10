@@ -21,7 +21,7 @@ Steam Store Games archive. No database was created or populated.
 | [Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) | March 2025 cleaned CSV: 89,618 unique AppIDs, 47 columns | Full-file follow-up validated; see the source decision. Other variants remain metadata-only |
 
 The current recommendation is FronkonGames structured JSON, with the March
-cleaned CSV as fallback, pending group agreement. Its mappings and caveats
+cleaned CSV as fallback. Its mappings and caveats
 are in the follow-up; the older catalog's GBP provenance does not transfer.
 
 ## Proposed field mappings

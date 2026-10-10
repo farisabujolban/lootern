@@ -2,7 +2,6 @@
 
 Architecture Decision Record (ADR) 002 documents the proposed source choice.
 
-**Status:** Proposed — awaiting team approval. Created October 8, 2026.  
 **Issue / review:** [#35](https://github.com/farisabujolban/lootern/issues/35) · [PR #46](https://github.com/farisabujolban/lootern/pull/46)
 
 ## Context and decision drivers
@@ -11,7 +10,7 @@ The 2019 catalog lacks Hades and post-2020 releases required by the
 [proposal](../proposal.md#example-user-requests). A replacement needs stable
 Steam AppIDs (game identifiers), usable metadata for discovery, and joins to
 monthly-player data. Breadth, completeness, reproducibility, and loading effort
-before the October 23 midterm drive the choice.
+before the planned October 23 database demonstration drive the choice.
 
 ## Proposed decision and rationale
 
@@ -65,12 +64,13 @@ Playtime and ambiguous-zero rules follow the separately proposed
 under #37 / [PR #47](https://github.com/farisabujolban/lootern/pull/47).
 Unmatched AppIDs (#36) and ranking rules (#40) need their own decisions.
 
-## Approval and revisit conditions
+## Follow-up and revisit conditions
 
-Record team approval here before closing #35, then update the index and report.
+Once the source is adopted through PR review, update the index and report
+and close #35. This recommendation does not implement an import.
 No database has been loaded. Switching to March requires a verified mapping
 and import plan, not just a filename change.
 
-Revisit if Fronkon cannot be loaded in time for the midterm, required queries
+Revisit if Fronkon cannot be loaded in time for the demonstration, required queries
 have inadequate usable coverage, or source access/licensing changes. If a later
 approved choice replaces this one, preserve this record and link its successor.
