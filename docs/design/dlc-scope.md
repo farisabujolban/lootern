@@ -110,7 +110,6 @@ Deferral fits the selected priority: implement supported core discovery and comp
 
 | Risk | Effect | Design response |
 | --- | --- | --- |
-| Course expects the submitted recursive relationship | The demonstration may omit required coverage | Resolve the course-scope question before finalizing the demonstration model. Reconsider the alternative if required. |
 | Diagram, SQL, imports, and prompts disagree | Reviewers or users see capabilities the database cannot support | Trace each artifact to R1–R5 and verify them at their implementation stage. |
 | Missing objects or empty results become “zero DLC” | The application makes unsupported factual claims | R5 requires an explicit scope limitation and separation of query failures from valid empty results. |
 | Count and alias findings are treated as solved | Ordinary developer/game queries can still be biased | Keep catalog identity/type validation under #35/#23; deferral is not data certification. |
@@ -122,7 +121,7 @@ The evidence appendix records historical observations, including dataset freshne
 
 ### Stage 1: Align scope documentation
 
-Resolve the course-scope question and integrate the ADR, this design, and the revised proposed model. Record the deviation in the design index, dataset mapping, and midterm report.
+Integrate the ADR, this design, and the revised proposed model. Record the deviation in the design index, dataset mapping, and midterm report.
 
 | Repository artifact | Integration requirement |
 | --- | --- |
@@ -174,7 +173,6 @@ After acceptance, adding DLC requires a successor ADR and a data/schema design. 
 
 ## Open questions and next decisions
 
-- Do course expectations allow this documented revision? Resolve this before finalizing the demonstration model; the report template's instruction to explain changes is not specific instructor approval.
 - Which metrics baseline is adopted under #37? Compose the final model only from the applicable decisions.
 - Who owns the integration and later checks? Assign through the existing tasks; no owner is invented here.
 
