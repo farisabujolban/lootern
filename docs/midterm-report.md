@@ -1,4 +1,4 @@
-# Project Report
+# Midterm Report
 
 **Application:** [Name]
 **Contributors:** [Names]

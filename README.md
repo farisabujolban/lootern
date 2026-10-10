@@ -16,7 +16,7 @@ comparisons, recommendations, and player statistics.
 - [Proposal](docs/proposal.md): submitted application scope, entities, data sources, and agent tools.
 - [Design](docs/design.md): current decisions, implementation status, and links to decision issues.
 - [Dataset inspection](docs/dataset-inspection.md): inspected fields, mappings, coverage, and gaps; exact measurements are in [dataset-profile.json](docs/dataset-profile.json).
-- [Project report](docs/project-report.md): implementation and verification template.
+- [Midterm report](docs/midterm-report.md): implementation and verification template.
 - [AI instructions](AGENTS.md): project context and working conventions.
 
 ## Project structure
@@ -59,7 +59,7 @@ lootern/
     ├── design.md
     ├── dataset-inspection.md
     ├── dataset-profile.json
-    ├── project-report.md
+    ├── midterm-report.md
     └── diagrams/
         └── er-diagram.png         Planned: exported ER diagram
 ```
@@ -88,7 +88,7 @@ of the Python web framework until the group selects one.
 - `sql/schema.sql`: ER-to-relational DDL, including keys and constraints.
 - `sql/seed.sql`: SQL INSERT statements to populate the database.
 - `sql/queries.sql`: multiple SELECT queries and INSERT/UPDATE/DELETE examples supporting the proposal.
-- `docs/project-report.md`: report explaining the design, data, and demonstrated results.
+- `docs/midterm-report.md`: report explaining the design, data, and demonstrated results.
 
 Demonstrate the SQL in a PostgreSQL console. This phase does not require a GUI.
 
