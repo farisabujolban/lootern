@@ -8,6 +8,23 @@
 
 Summarize the submitted proposal and the user tasks supported by the database.
 
+### Price and review comparison
+
+Replace proposal example 5 with a comparison of dataset snapshot prices and
+positive-review percentages for Hades and Hollow Knight. Historical price
+and review trends are deferred; monthly player-count analysis remains in
+scope. The [design](design.md#price-and-review-snapshot-comparison) records
+the rationale, evidence, and intended behavior.
+
+[PR #46](https://github.com/farisabujolban/lootern/pull/46) verifies that both
+titles occur in its proposed catalogs, but neither supplies verified
+price/review history. This report does not yet contain executed comparison
+results. When the demonstration is implemented, identify the adopted dataset
+version and the titles' AppIDs, report the source review counts and derived
+percentages, and verify currency and price meaning before making monetary
+comparisons. State any unknown observation dates. Aggregate counts do not
+establish recent-review sentiment or improvement after updates.
+
 ## ER diagram and relational model
 
 Include the ER diagram and describe the resulting tables, primary keys,
