@@ -1,9 +1,28 @@
 # Project Design
 
+Lootern is a planned Steam game explorer using a Python web interface and an
+LLM agent that retrieves PostgreSQL results. This page gives engineers reviewing
+the proposal and implementation an overview of the architecture, current
+behavior, and remaining decisions.
+
+## Intended request flow
+
+A user asks a question. The agent selects a database tool, the backend retrieves
+PostgreSQL results, and the agent explains the answer and coverage limitations.
+Schema lookup, structured search, and analytical SQL are the proposed tools in
+the [submitted proposal](proposal.md#proposed-tools). The backend must parameterize
+search inputs and validate analytical SQL as read-only using a restricted role.
+Tool contracts and access controls remain separate work under #42/#43.
+
 ## Current decisions and status
 
 - The proposal specifies PostgreSQL and a Python web interface.
-- Docker configuration is implemented, verified, and merged into `main`. See [the README](../README.md#run-the-database) for setup.
+- The prior Docker database setup is implemented, runtime-tested, and merged
+  into `main`. The proposed Lootern project/volume naming update has passed
+  Compose configuration checks with default and explicit volume names.
+  Container startup and volume reattachment have not been exercised for that
+  update. See [the README](../README.md#run-the-database) for setup and the
+  verification history.
 - The Python application and agent tools have not been implemented.
 - The ER entities and relationships are described in [the proposal](proposal.md#data-model-and-er-design). The relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
 
