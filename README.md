@@ -235,9 +235,22 @@ configuration validation, healthy
 PostgreSQL 17.11 startup, console and password-authenticated connections,
 host access on port 5433, and data persistence across container recreation.
 The disposable test database was removed; no application tables were loaded.
-The Lootern project/volume naming update was checked with Compose configuration
-validation for default and explicit volume names. Container startup and volume
-reattachment have not been exercised for that update.
+The Lootern project/volume naming update was verified locally on October 11,
+2026 with Docker Engine 29.8.2, Compose 5.5.1, and PostgreSQL 17.11:
+
+- The default `lootern` project and `lootern_postgres_data` volume started healthy.
+- Console SQL, password-authenticated TCP, and access through a temporary
+  published loopback port passed. No application tables loaded automatically.
+- A marker table survived container removal and recreation on the default volume.
+- A disposable database created with the prior Compose configuration was stopped,
+  then reattached through `POSTGRES_VOLUME_NAME` under a different project name.
+  The exact volume, marker data, database name, user, and credentials were retained.
+
+The tested Compose file is identical across PRs #46, #47, and #49. Tests used
+temporary ports and disposable volumes; they did not migrate the existing
+project database. All test containers and volumes were removed, and existing
+container identities, states, mounts, and volume names were unchanged.
+Schema, data imports, queries, and application behavior remain unimplemented.
 
 ### References
 
