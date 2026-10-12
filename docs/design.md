@@ -18,11 +18,11 @@ Tool contracts and access controls remain separate work under #42/#43.
 
 - The proposal specifies PostgreSQL and a Python web interface.
 - The prior Docker database setup is implemented, runtime-tested, and merged
-  into `main`. The proposed Lootern project/volume naming update has passed
-  Compose configuration checks with default and explicit volume names.
-  Container startup and volume reattachment have not been exercised for that
-  update. See [the README](../README.md#run-the-database) for setup and the
-  verification history.
+  into `main`. The proposed Lootern project/volume naming update passed local
+  runtime checks on October 11, 2026: default startup, authenticated connections,
+  persistence across container recreation, and legacy-volume reattachment using
+  a disposable database. Existing databases were preserved. See
+  [the README](../README.md#verification) for the test scope and results.
 - The Python application and agent tools have not been implemented.
 - The ER entities and relationships are described in [the proposal](proposal.md#data-model-and-er-design). The relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
 
