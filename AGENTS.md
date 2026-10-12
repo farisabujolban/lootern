@@ -39,6 +39,14 @@ before finalizing loaders and queries against real data. Agent integration
 also needs an orchestration choice and defined tool contracts. Those later
 agent choices do not block the midterm database work or independent research.
 
+## Documentation structure
+
+- Keep `docs/design.md` as the concise project overview and index of designs, decisions, and related issues.
+- Put detailed behavior, data contracts, implementation plans, and acceptance checks in focused documents under `docs/design/`; link them from `docs/design.md` instead of embedding the full designs in the index.
+- Use `docs/decisions/` for significant architecture decisions that need durable rationale, alternatives, and consequences. A design document does not automatically require an ADR.
+- Keep diagram sources and previews in `docs/diagrams/`. Update relevant report summaries when scope changes, while preserving `docs/proposal.md` as the submitted-scope record.
+- Inspect related open PRs when their documents establish structure or affect the same design. Preserve the distinction between proposed changes and merged or implemented behavior.
+
 ## Working conventions
 
 - Keep proposed schema, dataset, and framework choices distinguishable from group decisions. Progress on independent work without treating pending decisions as blanket approval requirements.

@@ -13,7 +13,7 @@ Summarize the submitted proposal and the user tasks supported by the database.
 Replace proposal example 5 with a comparison of dataset snapshot prices and
 positive-review percentages for Hades and Hollow Knight. Historical price
 and review trends are deferred; monthly player-count analysis remains in
-scope. The [design](design.md#price-and-review-snapshot-comparison) records
+scope. The [design](design/price-review-comparison.md) records
 the rationale, evidence, and intended behavior.
 
 [PR #46](https://github.com/farisabujolban/lootern/pull/46) verifies that both
