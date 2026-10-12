@@ -16,7 +16,12 @@ tool contracts and access controls remain #42/#43.
 ## Current decisions and implementation state
 
 - The proposal specifies PostgreSQL and a Python web interface.
-- Docker configuration is implemented, verified, and merged into `main`. See [the README](../README.md#run-the-database) for setup.
+- The prior Docker database setup is implemented, runtime-tested, and merged
+  into `main`. The proposed Lootern project/volume naming update has passed
+  Compose configuration checks with default and explicit volume names.
+  Container startup and volume reattachment have not been exercised for that
+  update. See [the README](../README.md#run-the-database) for setup and the
+  verification history.
 - The Python application and agent tools have not been implemented.
 - The entity–relationship (ER) model and its relationships are described in [the proposal](proposal.md#data-model-and-er-design). The relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
 
