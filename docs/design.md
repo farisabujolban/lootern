@@ -16,6 +16,11 @@ tool contracts and access controls remain #42/#43.
 ## Current decisions and implementation state
 
 - The proposal specifies PostgreSQL and a Python web interface.
+- The game catalog uses the March 2025 cleaned CSV, Kaggle version 2, as
+  selected in [ADR 002](decisions/002-catalog-source.md). Fronkon JSON is
+  excluded from the import and is not a fallback. The
+  [catalog import design](design/catalog-import.md) defines planned parsing,
+  failure handling, and first-import checks. No catalog loader is implemented.
 - The prior Docker database setup is implemented, runtime-tested, and merged
   into `main`. The proposed Lootern project/volume naming update passed local
   runtime checks on October 11, 2026: default startup, authenticated connections,
@@ -28,12 +33,13 @@ tool contracts and access controls remain #42/#43.
 ## Decision tracking
 
 Issues track unresolved work. Architecture Decision Records (ADRs) explain
-the choices and their lasting rationale. These documents describe proposals;
-implementation state is recorded in the current-state section above.
+the choices and their lasting rationale. ADR 002 records the catalog choice;
+other unresolved behavior remains in the linked issues. A recorded decision
+does not establish implementation; current behavior is described above.
 
 | Decision | Issue |
 | --- | --- |
-| Catalog source and compatible examples — [ADR 002](decisions/002-catalog-source.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
+| March 2025 catalog — [ADR 002](decisions/002-catalog-source.md), [import design](design/catalog-import.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
 | Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
 | Snapshot metrics and monthly player statistics | [#37](https://github.com/farisabujolban/lootern/issues/37) |
 | Downloadable content (DLC) data and scope | [#38](https://github.com/farisabujolban/lootern/issues/38) |
@@ -44,10 +50,12 @@ implementation state is recorded in the current-state section above.
 | Restricted application database role | [#43](https://github.com/farisabujolban/lootern/issues/43) |
 | Review enforcement and branch protection | [#44](https://github.com/farisabujolban/lootern/issues/44) |
 
-[Dataset inspection](dataset-inspection.md) contains the verified mappings,
-coverage limitations, and recommendations for those database decisions.
+[March catalog evidence](catalog-selection.md) and the
+[import design](design/catalog-import.md) guide the selected source's mappings
+and coverage. [Dataset inspection](dataset-inspection.md) preserves the earlier
+2019 catalog and monthly-source findings; its catalog mappings are historical.
 The database demonstration needs schema definitions, inserted data, SQL demonstrations, and a
-report. Resolve catalog, mappings, and keys before finalizing loaders and queries;
+report. Finalize March field mappings and keys before implementing loaders and queries;
 implement and verify them in PostgreSQL. Later web/agent choices do not block
 that database work. No complete schema or loaded application is implied here.
 

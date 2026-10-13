@@ -8,6 +8,10 @@ about Steam games using PostgreSQL.
 - Read `docs/proposal.md` for the submitted scope and tools.
 - Read `docs/design.md` for agreed decisions and links to pending decision issues.
 - Dataset inspection, when present, is in `docs/dataset-inspection.md` and `docs/dataset-profile.json`.
+- Use the March 2025 cleaned catalog, Kaggle version 2, as the sole game source
+  under [ADR 002](docs/decisions/002-catalog-source.md). Fronkon JSON is excluded
+  from the import and is not a fallback. Read the [catalog import design](docs/design/catalog-import.md)
+  before implementing March mappings; the older 2019 mappings are historical.
 - Python and PostgreSQL are specified. Track the web framework and orchestration decision in [#41](https://github.com/farisabujolban/lootern/issues/41); do not assume an open decision is approved.
 - The database demonstration planned for October 23 includes DDL, SQL INSERT data, SELECT and INSERT/UPDATE/DELETE examples, a report, and a PostgreSQL console demonstration.
 
@@ -34,8 +38,8 @@ Actual settings come from the local environment and Compose configuration.
 
 ### Implementation dependencies
 
-Dataset selection, field mappings, and the relational schema must be resolved
-before finalizing loaders and queries against real data. Agent integration
+The catalog choice is recorded; March field mappings and the relational schema
+must be finalized before loaders and queries against real data. Agent integration
 also needs an orchestration choice and defined tool contracts. Those later
 agent choices do not block the database work or independent research.
 

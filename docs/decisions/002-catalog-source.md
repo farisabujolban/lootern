@@ -1,76 +1,73 @@
-# ADR 002: Select the primary Steam catalog and fallback
+# ADR 002: Use the March 2025 Steam catalog
 
-Architecture Decision Record (ADR) 002 documents the proposed source choice.
-
-**Issue / review:** [#35](https://github.com/farisabujolban/lootern/issues/35) · [PR #46](https://github.com/farisabujolban/lootern/pull/46)
+Use Artemiloff's `games_march2025_cleaned.csv`, Kaggle version 2, as the
+sole game catalog. FronkonGames JSON is excluded from the import and is not
+a fallback. [Issue #35](https://github.com/farisabujolban/lootern/issues/35)
+tracks the investigation; [the catalog import design](../design/catalog-import.md)
+describes the work still needed to load the selected source.
 
 ## Context and decision drivers
 
-The 2019 catalog lacks Hades and post-2020 releases required by the
-[proposal](../proposal.md#example-user-requests). A replacement needs stable
-Steam AppIDs (game identifiers), usable metadata for discovery, and joins to
-monthly-player data. Breadth, completeness, reproducibility, and loading effort
-before the planned October 23 database demonstration drive the choice.
+The previously inspected 2019 catalog lacks Hades and the post-2020 releases
+used by the [proposal's examples](../proposal.md#example-user-requests).
+A replacement needs unique Steam AppIDs, discovery metadata, aggregate review
+counts, and joins to monthly-player data.
 
-## Proposed decision and rationale
+The team prioritizes a manageable catalog and one source to support before
+the planned October 23 database demonstration. March contains the example
+titles and enough usable records for the core queries. Its higher metadata
+completeness favors this priority; smaller coverage is an accepted tradeoff.
+Using one source also avoids cross-catalog reconciliation and maintaining a
+second importer.
 
-Use FronkonGames' structured `games.json` (Kaggle version 52) as primary.
-Keep Artemiloff's March 2025 cleaned CSV (version 2) as an explicitly selected
-fallback; do not silently combine conflicting records from both.
+## Alternatives and evidence
 
-The [full-file comparison](../catalog-selection.md#why-this-choice) favors
-Fronkon for broader discovery coverage despite lower completeness:
+The October 7, 2026 full-file validation found:
 
-| Decisive evidence | Fronkon JSON | March CSV |
+| Measurement | March CSV, selected | Fronkon JSON, excluded |
 | --- | ---: | ---: |
-| Unique AppIDs | 143,395 | 89,618 |
-| Games with tags | 83,380 (58.15%) | 72,746 (81.17%) |
-| Games with nonzero positive+negative counts | 82,983 (57.87%) | 72,563 (80.97%) |
-| Monthly-player AppIDs matched | 91/98 | 87/98 |
+| Unique AppIDs | 89,618 | 143,395 |
+| Games with tags | 72,746 (81.17%) | 83,380 (58.15%) |
+| Games with nonzero positive+negative counts | 72,563 (80.97%) | 82,983 (57.87%) |
+| Empty developer / publisher lists | 221 / 547 | 8,453 / 8,852 |
+| Monthly-player AppIDs matched | 87/98 | 91/98 |
 
-Both contain the example titles. Fronkon's structured collections also avoid
-its CSV's malformed header and flattened company lists. March is simpler to
-load and has higher completeness; it wins if the team prioritizes those
-properties over breadth. Loading effort is a qualitative assessment, not a
-measured benchmark. A nonzero count pair establishes query eligibility, not
-a minimum-review ranking policy.
+March has fewer records and a higher proportion of complete metadata.
+Fronkon has more usable games in absolute terms, better player joins, and
+native structured collections. March's CSV collections still need parsing;
+this choice does not establish that its importer is easier or faster.
+Neither PostgreSQL import has been benchmarked.
 
-## Alternatives considered
+Keeping the familiar 2019 catalog would require changing the Hades and
+post-2020 examples. Other inspected alternatives have gaps in tags, count
+pairs, company mappings, or discovery coverage; their scope is recorded in
+[the source research](../catalog-selection.md#other-sources-considered).
 
-| Alternative | Strength | Limitation against the same discovery/query needs |
-| --- | --- | --- |
-| March 2025 cleaned CSV | Better completeness and simpler loading | Smaller usable catalog and fewer monthly joins; retain as fallback. |
-| Nik Davis 2019 catalog | Already inspected and familiar | Requires changing the Hades and post-2020 examples. |
-| Leinstay release | Explicit USD prices | No separate positive/negative counts; company reconciliation required. |
-| VintageDon export | Explicit currency and DLC application rows | No tags, catalog-wide count pairs, or verified base-game/DLC edges. |
-| Crawlora exports | Published aggregates and sample | Popularity-selected coverage limits hidden-gem discovery; bulk data untested. |
+The earlier Fronkon-first recommendation was a proposal rather than an
+implemented import. Its [comparison evidence](https://github.com/farisabujolban/lootern/tree/207c7c8e67b67e40a7abab5fc31fbf07e500f21f/docs/catalog-validation)
+remains in Git history. The current [validation appendix](../catalog-validation/README.md)
+covers the selected March source.
 
-Comparisons apply to inspected exports. [Research](../catalog-selection.md#other-sources-considered)
-and the [validation appendix](../catalog-validation/README.md) record scope,
-limitations, and reproducible evidence.
+## Consequences and boundaries
 
-## Consequences and unresolved dependencies
+Only March catalog records supply game metadata. Retain incomplete games for
+queries they support and report usable coverage. March leaves 11 monthly-player
+AppIDs and 533 observations unmatched; their database treatment remains #36.
 
-The proposed tradeoff is more usable games and joins in exchange for more
-missing metadata and JSON normalization. Retain incomplete games for queries
-they support; report usable counts and coverage. Unavailable review
-measurements do not establish that a game has no reviews.
+March has 16,872 empty tag collections and 17,055 zero review-count pairs.
+Zero pairs do not establish that Steam has no reviews. Separate exported
+review totals often disagree with positive+negative; do not impose equality
+between those measurement families or divide by a zero denominator.
 
-Currency, price semantics, observation freshness, and application classification
-remain unresolved. Release dates are not observation dates. Neither candidate
-resolves historical price/review data (#39) or base-game/DLC links (#38).
-Playtime and ambiguous-zero rules follow the separately proposed
-[metrics contract](https://github.com/farisabujolban/lootern/blob/0933041e496da94e86693b14ff34e98503ec9be1/docs/design/metrics.md)
-under #37 / [PR #47](https://github.com/farisabujolban/lootern/pull/47).
-Unmatched AppIDs (#36) and ranking rules (#40) need their own decisions.
+Currency, price semantics, per-record observation dates, application type,
+and ambiguous metric zeros remain unresolved. The older catalog's GBP
+provenance and Fronkon-specific verification do not establish March's semantics.
+Metrics (#37), historical price/review data (#39), DLC relationships (#38),
+and ranking rules (#40) remain separate decisions.
 
-## Follow-up and revisit conditions
-
-Once the source is adopted through PR review, update the index and report
-and close #35. This recommendation does not implement an import.
-No database has been loaded. Switching to March requires a verified mapping
-and import plan, not just a filename change.
-
-Revisit if Fronkon cannot be loaded in time for the demonstration, required queries
-have inadequate usable coverage, or source access/licensing changes. If a later
-approved choice replaces this one, preserve this record and link its successor.
+This decision does not implement a loader or finalize the relational schema.
+Preserve raw data, verify mappings, and validate the first import under
+[the import design](../design/catalog-import.md). Revisit if required queries
+lack adequate coverage, March cannot be imported within delivery constraints,
+or source access/licensing changes. A later replacement should preserve this
+record and link its successor.

@@ -1,4 +1,4 @@
-"""Validate the two leading catalogs, preserving every input record."""
+"""Validate the selected March 2025 catalog, preserving every input record."""
 
 import argparse
 import ast
@@ -25,45 +25,6 @@ NUMERIC = (
 COLLECTIONS = ("developers", "publishers", "genres", "tags")
 
 
-def keyed_json(path):
-    """Stream a JSON object of AppID -> record with bounded buffering."""
-    decoder = json.JSONDecoder()
-    with path.open(encoding="utf-8") as source:
-        buffer = source.read(1024 * 1024)
-        position = buffer.index("{") + 1
-        exhausted = False
-        while True:
-            try:
-                while buffer[position].isspace() or buffer[position] == ",":
-                    position += 1
-                if buffer[position] == "}":
-                    if buffer[position + 1 :].strip() or source.read().strip():
-                        raise ValueError("Trailing JSON content")
-                    return
-                key, after_key = decoder.raw_decode(buffer, position)
-                while buffer[after_key].isspace():
-                    after_key += 1
-                if buffer[after_key] != ":":
-                    raise ValueError("Missing JSON separator")
-                start_value = after_key + 1
-                while buffer[start_value].isspace():
-                    start_value += 1
-                value, after_value = decoder.raw_decode(buffer, start_value)
-            except (IndexError, json.JSONDecodeError):
-                if exhausted:
-                    raise ValueError("Incomplete JSON") from None
-                extra = source.read(1024 * 1024)
-                exhausted = not extra
-                buffer = buffer[position:] + extra
-                position = 0
-                continue
-            yield key, value
-            position = after_value
-            if position > 1024 * 1024:
-                buffer = buffer[position:] + source.read(1024 * 1024)
-                position = 0
-
-
 def fingerprint(path):
     sha = hashlib.sha256()
     with path.open("rb") as source:
@@ -72,15 +33,11 @@ def fingerprint(path):
     return {"file": path.name, "bytes": path.stat().st_size, "sha256": sha.hexdigest()}
 
 
-def rows(path, is_json):
-    if is_json:
-        for appid, row in keyed_json(path):
-            yield {"appid": appid, **row}, list(row)
-    else:
-        with path.open(encoding="utf-8-sig", newline="") as source:
-            reader = csv.DictReader(source)
-            for row in reader:
-                yield row, reader.fieldnames
+def rows(path):
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        reader = csv.DictReader(source)
+        for row in reader:
+            yield row, reader.fieldnames
 
 
 def statistics(values):
@@ -111,7 +68,7 @@ def statistics(values):
     }
 
 
-def validate(path, is_json, monthly_ids, as_of):
+def validate(path, monthly_ids, as_of):
     n = 0
     columns = set()
     keys = Counter()
@@ -134,14 +91,13 @@ def validate(path, is_json, monthly_ids, as_of):
     header_duplicates = []
     strategy_matches = 0
     example_ids = {}
-    for raw, header in rows(path, is_json):
+    for raw, header in rows(path):
         n += 1
         columns.update(raw)
         titles[str(raw.get("name", ""))] += 1
-        if not is_json:
-            header_duplicates = sorted(k for k, c in Counter(header).items() if c > 1)
-            if None in raw or any(value is None for value in raw.values()):
-                violations["inconsistent_csv_width"] += 1
+        header_duplicates = sorted(k for k, c in Counter(header).items() if c > 1)
+        if None in raw or any(value is None for value in raw.values()):
+            violations["inconsistent_csv_width"] += 1
         schemas[tuple(sorted(str(k) for k in raw))] += 1
         digest = hashlib.sha256(
             json.dumps(raw, sort_keys=True, ensure_ascii=False).encode()
@@ -173,7 +129,7 @@ def validate(path, is_json, monthly_ids, as_of):
         absent = []
         for field in COLLECTIONS:
             value = raw.get(field)
-            if not is_json and value:
+            if value:
                 try:
                     value = ast.literal_eval(value)
                 except (ValueError, SyntaxError):
@@ -290,7 +246,7 @@ def validate(path, is_json, monthly_ids, as_of):
             groups[grouping]["zero_review_total"] += total == 0
         if total == 0:
             violations["zero_review_total_meaning_unresolved"] += 1
-        if not is_json and total is not None and int(raw["num_reviews_total"]) != total:
+        if total is not None and int(raw["num_reviews_total"]) != total:
             violations["distinct_review_total_disagreement"] += 1
         if raw.get("name") in (
             "Hades",
@@ -462,13 +418,9 @@ if __name__ == "__main__":
             monthly_ids.append(int(match.group(1)))
     report, distributions = {}, {}
     report["monthly_input"] = fingerprint(player_path)
-    for label, filename, is_json in (
-        ("March 2025", "games_march2025_cleaned.csv", False),
-        ("Fronkon JSON", "fronkon_games_2026.json", True),
-    ):
-        report[label], distributions[label] = validate(
-            args.data_directory / filename, is_json, monthly_ids, args.as_of
-        )
+    report["March 2025"], distributions["March 2025"] = validate(
+        args.data_directory / "games_march2025_cleaned.csv", monthly_ids, args.as_of
+    )
     (args.output_directory / "validation-profile.json").write_text(
         json.dumps(report, separators=(",", ":")) + "\n"
     )

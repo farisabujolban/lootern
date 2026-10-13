@@ -15,6 +15,10 @@ comparisons, recommendations, and player statistics.
 
 - [Proposal](docs/proposal.md): submitted application scope, entities, data sources, and agent tools.
 - [Design](docs/design.md): current decisions, implementation status, and links to decision issues.
+- [Catalog decision](docs/decisions/002-catalog-source.md): March 2025 cleaned CSV
+  as the sole catalog, with [source evidence](docs/catalog-selection.md) and a
+  [planned import design](docs/design/catalog-import.md). Fronkon JSON is excluded
+  from the import and is not a fallback; no catalog loader is implemented.
 - [Dataset inspection](docs/dataset-inspection.md): inspected fields, mappings, coverage, and gaps; exact measurements are in [dataset-profile.json](docs/dataset-profile.json).
 - [Midterm report](docs/midterm-report.md): implementation and verification template.
 - [AI instructions](AGENTS.md): project context and working conventions.
@@ -39,7 +43,8 @@ lootern/
 │   ├── raw/                       Original downloaded CSVs
 │   └── cleaned/                   Generated cleaning outputs
 ├── scripts/
-│   ├── inspect_datasets.py        Existing dataset inspection
+│   ├── inspect_datasets.py        Historical 2019/monthly dataset inspection
+│   ├── validate_catalogs.py       Selected March catalog validation
 │   ├── clean_data.py              Planned: normalize and validate data
 │   └── generate_inserts.py        Planned: convert cleaned records into SQL
 ├── sql/
