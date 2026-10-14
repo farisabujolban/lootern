@@ -18,5 +18,30 @@ services:
       retries: 30
 
 
+  app:
+    profiles: [app]
+    image: lootern-poc:local
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    environment:
+      POC_DB_HOST: db
+      POC_DB_PORT: "5432"
+      POC_READER_PASSWORD: ${POC_READER_PASSWORD:?Run pnpm db:setup first}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-${GEMINI_API_KEY:-}}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+    ports:
+      - "127.0.0.1:${POC_APP_PORT:-8080}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    stop_grace_period: 15s
+
 volumes:
   poc_postgres_data:
