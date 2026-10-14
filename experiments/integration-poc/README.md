@@ -1,0 +1,101 @@
+# Minimal integration proof of concept
+
+This experiment connects React, typed FastAPI requests, a LangChain agent using Gemini, one schema lookup tool, Psycopg 3, and PostgreSQL. It contains one synthetic Game row. It imports no March catalog data and does not define the team's production schema.
+
+The [integration design](../../docs/design/database-access.md) explains this
+experiment; the [full chat design](../../docs/design/chat-application.md)
+describes the later application. The [container browser screenshot](../../docs/assets/poc-container-proof.jpg)
+shows the successful October 14 live request after app replacement.
+
+## First-time setup
+
+Use Node 22.22.0, pnpm 10.29.2, uv, and running Docker. Python 3.12 is selected by the existing root project. Run commands from the repository root.
+
+```sh
+uv sync --locked
+pnpm install --frozen-lockfile
+pnpm db:setup
+pnpm db:migrate 0001_initial
+pnpm db:seed
+pnpm db:check
+pnpm db:migrate
+pnpm db:check
+```
+
+Setup creates only the separate `lootern-integration-poc` Compose project, its persistent fixture volume, and a restricted reader. Local credentials are generated in the ignored `experiments/integration-poc/.env`. The default fixture host port is 5443. Existing root `.env` settings and the normal database are preserved. If this port is occupied, change `POC_DB_PORT` in the fixture environment file before starting it.
+
+The first check reports `game, has_dlc`. The successor migration removes the empty HasDLC table. The second check reports `game` and verifies the synthetic row survived. These migrations use handwritten SQL and a separate revision history. Downgrades reject unsupported data recovery. Repeating an upgrade at head or the identical seed is a no-op.
+
+For an already initialized fixture, omit the initial-revision upgrade and run `pnpm db:migrate`, `pnpm db:seed`, and `pnpm db:check`.
+
+## Start and try the pipeline
+
+Keep `GOOGLE_API_KEY` in the ignored root `.env`. The default model is `gemini-3.5-flash-lite`, verified through a live schema-tool request on October 14, 2026; `GEMINI_MODEL` can override it. No key is sent to the frontend.
+
+```sh
+pnpm dev
+```
+
+Open [React](http://127.0.0.1:5173/) and ask "What tables and columns are available?" The real agent must call `get_database_schema()` once before answering. It reads database metadata, not game rows. The one made-up row is checked independently through Psycopg.
+
+Open [Swagger UI](http://127.0.0.1:8000/docs) to try `POST /api/chat`, or inspect [OpenAPI](http://127.0.0.1:8000/openapi.json). The request is:
+
+```json
+{"message": "What tables and columns are available?", "history": []}
+```
+
+History must be empty. Messages must be nonblank strings of at most 4000 characters; extra fields are rejected. Success returns `request_id`, `answer`, and `limitations`. Errors use `request_id` and a typed `error` object. Responses render as plain text.
+
+Each request permits one tool call and at most two model calls, with a 30-second deadline, a 1024-token model output setting, low reasoning effort, and no automatic retries. Connection and SQL statement timeouts are 5 seconds. These controls bound individual requests, not the project's total bill. Use Google AI Studio's project spend controls separately.
+
+Gemini can temporarily reject requests under high demand. The page retains the question for manual retry and returns an error instead of a fabricated answer. Only schema inspection is supported in this experiment.
+
+## Run the built application in Docker
+
+The root Dockerfile implements [ADR 010](../../docs/decisions/010-containerize-built-application.md) for this experiment. One image contains FastAPI and the built React assets; PostgreSQL retains its separate container and fixture volume. Node and pnpm run only in the build stage. The application runs as a non-root user.
+
+Complete the explicit fixture setup and migrations above first, and keep the provider key in the ignored root `.env`. From the repository root:
+
+```sh
+docker compose --env-file .env --env-file experiments/integration-poc/.env -f experiments/integration-poc/compose.yaml --profile app config --quiet
+docker compose --env-file .env --env-file experiments/integration-poc/.env -f experiments/integration-poc/compose.yaml --profile app up -d --build --wait --wait-timeout 60 app
+```
+
+Open [the containerized app](http://127.0.0.1:8080/) and ask the same schema question. Its [Swagger UI](http://127.0.0.1:8080/docs) is served by the same container. `POC_APP_PORT` can change the published port if 8080 is occupied. The default model is Gemini 3.5 Flash-Lite; `GEMINI_MODEL` can override it.
+
+The `app` profile keeps ordinary fixture setup limited to PostgreSQL. The app connects to `db:5432` inside Compose using only the restricted reader password. The database owner password and host environment files are not passed or mounted into the app. Configuration is supplied at runtime; credentials, datasets, local dependencies, and existing build output are excluded from the image build context.
+
+`/health` checks that the application is configured and its built page exists. It makes no model or database request and does not establish schema readiness; explicit fixture checks and a real schema question verify that separately. Container startup fails if required settings or built assets are missing. Startup performs no migration, seed, or reset.
+
+To replace only the app after rebuilding:
+
+```sh
+docker compose --env-file .env --env-file experiments/integration-poc/.env -f experiments/integration-poc/compose.yaml --profile app up -d --build --force-recreate --no-deps --wait app
+```
+
+To stop only the app:
+
+```sh
+docker compose --env-file .env --env-file experiments/integration-poc/.env -f experiments/integration-poc/compose.yaml stop app
+```
+
+The fixture database and data remain available. `pnpm dev` remains the local editing workflow, and migrations/seeding remain explicit host maintenance commands. The root Compose setup for the normal project database is unchanged. Restoring an older app image is appropriate only when it is compatible with the fixture schema; it does not undo migrations or recover deleted data.
+
+## Checks and built serving
+
+```sh
+pnpm check
+pnpm test
+pnpm build
+pnpm start
+```
+
+`check` runs root Ruff checks and frontend TypeScript checks. `test` creates and removes uniquely named disposable databases on the fixture server, tests the two migrations and failed-migration rollback, verifies reader write denial, and exercises LangChain and API contracts with a deterministic test model. It makes no paid provider calls. The live browser/Swagger check is separate.
+
+`build` builds only the web assets. `start` serves them with FastAPI at [the built app](http://127.0.0.1:8000/). Stop an existing development API before using `start` on the same port. Turborepo coordinates development and checks; uv owns the root `.venv`. All tasks are uncached in this MVP. Migrations and seed loading never run at application startup.
+
+The reader sees only the permitted fixture relations. Schema lookup excludes other namespaces, row values, and Alembic's version table. Logs include request identifiers, timing, safe error codes/types, and tool counts rather than keys, prompts, or raw provider exceptions.
+
+macOS is the verified target. Windows and WSL 2 verification are deferred. The original diagram, production SQL, March inputs, and existing project volumes remain separate. Adopt the team's actual schema and its own migration history later; do not stamp production with fixture revisions.
+
+[Local verification results](verification.md) record the actual checks and platform limitations.
