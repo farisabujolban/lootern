@@ -1,0 +1,22 @@
+name: lootern-integration-poc
+
+services:
+  db:
+    image: postgres:17.11-bookworm
+    environment:
+      POSTGRES_DB: lootern_poc
+      POSTGRES_USER: lootern_poc_owner
+      POSTGRES_PASSWORD: ${POC_DB_PASSWORD:?Run pnpm db:setup first}
+    ports:
+      - "127.0.0.1:${POC_DB_PORT:-5443}:5432"
+    volumes:
+      - poc_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lootern_poc_owner -d lootern_poc"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+
+volumes:
+  poc_postgres_data:
