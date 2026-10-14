@@ -23,6 +23,8 @@ from sqlalchemy.exc import ProgrammingError
 from scripts.poc import migrate, seed
 
 
+# Missing or empty model overrides must use the default; a custom override
+# must survive settings loading instead of being replaced by the default.
 @pytest.mark.parametrize(
     ("override", "expected"),
     [
@@ -106,6 +108,8 @@ def database():
             owner.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
 
 
+# Removing the empty DLC table must update schema metadata without losing the
+# game row. Repeated migration/seed calls and SQL-like parameters must be safe.
 @pytest.mark.asyncio
 async def test_migration_changes_metadata_and_preserves_the_only_row(database):
     before = await get_database_schema(database)
@@ -129,6 +133,8 @@ async def test_migration_changes_metadata_and_preserves_the_only_row(database):
     assert after.limitations == [LIMITATION]
 
 
+# A migration that fails after creating a table must roll back that table and
+# leave the recorded revision at the last successful migration.
 def test_failed_migration_rolls_back_ddl_and_revision(database, tmp_path):
     migrate(database)
     shutil.copytree(FIXTURE / "migrations", tmp_path / "migrations")
@@ -158,6 +164,8 @@ def test_failed_migration_rolls_back_ddl_and_revision(database, tmp_path):
         )
 
 
+# The reader must lack DELETE privileges, and a failed query must not prevent
+# a later schema lookup from succeeding in a fresh read session.
 @pytest.mark.asyncio
 async def test_reader_cannot_write_and_recovers_after_an_error(database):
     with psycopg.connect(**database.connection_options()) as connection:
@@ -169,6 +177,8 @@ async def test_reader_cannot_write_and_recovers_after_an_error(database):
     assert (await get_database_schema(database)).tables[0].name == "game"
 
 
+# The agent must fetch the schema before answering and stop after one tool
+# call and two model calls, rather than skipping lookup or repeating it.
 @pytest.mark.asyncio
 async def test_agent_calls_only_schema_once_then_answers(database):
     model = SchemaModel()
@@ -178,6 +188,8 @@ async def test_agent_calls_only_schema_once_then_answers(database):
     assert model.calls == 2
 
 
+# Missing, blank, non-string, extra-field, and nonempty-history inputs must
+# fail before calling the agent, with typed errors matching the OpenAPI schema.
 def test_api_openapi_and_custom_validation_errors():
     class NoCalls:
         async def answer(self, message):
@@ -204,6 +216,8 @@ def test_api_openapi_and_custom_validation_errors():
         assert client.get("/docs").status_code == 200
 
 
+# A valid HTTP request must reach PostgreSQL through LangChain and return its
+# schema, the synthetic-data limitation, and matching response/header IDs.
 def test_api_reaches_real_database_through_langchain(database):
     model = SchemaModel()
     with TestClient(create_app(service=ChatService(database, model=model))) as client:
@@ -216,6 +230,8 @@ def test_api_reaches_real_database_through_langchain(database):
         assert response.headers["x-request-id"] == response.json()["request_id"]
 
 
+# A database failure must produce a typed 503 response without an answer field
+# that could present unavailable data as a successful result.
 def test_api_reports_database_failure_without_an_invented_answer():
     class Unavailable:
         async def answer(self, message):
@@ -228,6 +244,8 @@ def test_api_reports_database_failure_without_an_invented_answer():
         assert response.json()["error"]["code"] == "database_unavailable"
 
 
+# LangChain must propagate the schema tool's database error with its original
+# code instead of swallowing it or replacing it with a generic agent error.
 @pytest.mark.asyncio
 async def test_database_tool_failure_remains_a_typed_failure(monkeypatch):
     import app.agent as module
@@ -243,6 +261,8 @@ async def test_database_tool_failure_remains_a_typed_failure(monkeypatch):
     assert caught.value.code == "database_unavailable"
 
 
+# A model that requests the tool again despite the final-answer instruction
+# must hit the execution limit and fail instead of entering a tool-call loop.
 @pytest.mark.asyncio
 async def test_repeated_tool_calls_stop_at_the_execution_limit(database):
     class RepeatingModel(SchemaModel):
@@ -266,6 +286,8 @@ async def test_repeated_tool_calls_stop_at_the_execution_limit(database):
     assert model.calls == 2
 
 
+# Reader-only container settings must connect to db:5432 without an owner
+# password, while maintenance access must fail when that password is absent.
 def test_container_settings_use_service_network_and_no_maintenance_password(
     monkeypatch,
 ):
@@ -287,6 +309,8 @@ def test_container_settings_use_service_network_and_no_maintenance_password(
         settings.connection_options(maintenance=True)
 
 
+# Container startup must fail when the built frontend is missing, even if a
+# service is configured, rather than starting an app that cannot serve its UI.
 def test_container_startup_requires_built_assets(tmp_path):
     with pytest.raises(RuntimeError, match="Built frontend assets"):
         with TestClient(
@@ -295,6 +319,8 @@ def test_container_startup_requires_built_assets(tmp_path):
             pass
 
 
+# Health must report unavailable when assets or configuration are missing,
+# become ready when both exist, and never invoke the model during these checks.
 def test_health_checks_configuration_and_assets_without_calling_provider(tmp_path):
     class NoCalls:
         async def answer(self, _message):
