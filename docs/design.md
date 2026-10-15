@@ -63,10 +63,14 @@ The fixture has its own migrations, restricted reader, and Compose volume.
 Migrations and seed loading are explicit maintenance actions. The built app
 runs through the isolated Compose `app` profile and receives only reader
 credentials. Local developer commands, lockfiles, Tailwind styling, and frontend
-class/format checks are implemented. The chat uses shadcn/ui Button, Textarea,
+lint/format checks are implemented. TypeScript strict checking is explicit in
+the application and Vite configurations. Type-aware ESLint, React Hooks, and
+JSX accessibility rules cover application and test files; tooling files have
+separate Node.js handling. The chat uses shadcn/ui Button, Textarea,
 ScrollArea, and Alert components with the existing green palette. The frontend
-CI job checks types, classes, and formatting, then builds the static assets.
-Backend test CI, React Doctor, Python static type checking, and frontend tests
+CI job checks types, lint, and formatting, verifies representative lint failures,
+then builds the static assets. Tailwind checks and Prettier class sorting remain
+enabled. Backend test CI, React Doctor, Python static type checking, and frontend behavior tests
 remain follow-up work. Production tool policy and grants remain #42/#43;
 the original submitted data-scope questions remain independent.
 

@@ -296,7 +296,7 @@ changes; use `uv sync` when intentionally updating dependency metadata.
 
 ## Git hooks and commit messages
 
-Developer tools use Python and uv; Node.js and npm are not required.
+Python developer tools use uv. Frontend tools use Node.js and pnpm.
 After cloning or pulling dependency changes, run the following. Frontend
 checks require Node 22.22.0 and pnpm 10.29.2, as described in the
 [integration setup](experiments/integration-poc/README.md#first-time-setup).
@@ -310,7 +310,8 @@ uv run --locked --no-sync pre-commit install
 The configuration installs pre-commit, pre-push, and commit-msg hooks.
 Ruff checks the repository before commits and pushes without rewriting files.
 For frontend or workspace dependency changes, the pre-push hook also runs
-TypeScript, Tailwind class, and frontend formatting checks. See the
+TypeScript, type-aware ESLint, React Hooks, JSX accessibility, Tailwind class,
+and frontend formatting checks. See the
 [frontend check and fix commands](experiments/integration-poc/README.md#checks-and-built-serving).
 Commitizen checks commit messages, for example `feat(search): add genre filters`.
 Use standard types such as `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, and
@@ -329,6 +330,13 @@ uv run --locked --no-sync pre-commit run --all-files --hook-stage pre-push
 GitHub validates the hook configuration and runs the pre-commit-stage hooks.
 Commit messages are checked locally. Local hooks are developer feedback; they
 do not enforce remote branch protection or run application tests.
+
+The `Frontend quality` workflow runs the same frontend checks, verifies that
+representative lint violations fail, and builds the frontend with locked
+dependencies. Run `pnpm --filter @lootern/web lint:verify` to verify rule
+enforcement locally. These checks implement the frontend tooling under
+[ADR 007](docs/decisions/007-use-react-typescript-vite.md) and the shared
+workflow under [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
 ## Dependency updates and pull requests
 

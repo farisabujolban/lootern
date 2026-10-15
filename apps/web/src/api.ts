@@ -9,6 +9,10 @@ export type ApiError = {
     error: { code: string; message: string; retryable: boolean }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null
+}
+
 export async function sendMessage(message: string): Promise<ChatResponse> {
     const request: ChatRequest = { message, history: [] }
     const response = await fetch('/api/chat', {
@@ -16,15 +20,17 @@ export async function sendMessage(message: string): Promise<ChatResponse> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
     })
-    const body = await response.json()
+    const body: unknown = await response.json()
     if (!response.ok) {
+        const error = isRecord(body) ? body.error : undefined
         throw new Error(
-            typeof body?.error?.message === 'string'
-                ? body.error.message
+            isRecord(error) && typeof error.message === 'string'
+                ? error.message
                 : 'The server could not complete the request.',
         )
     }
     if (
+        !isRecord(body) ||
         typeof body.request_id !== 'string' ||
         typeof body.answer !== 'string' ||
         !Array.isArray(body.limitations) ||
