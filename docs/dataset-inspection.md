@@ -1,7 +1,10 @@
 # Dataset Inspection and ER Mapping
 
 Inspected October 6, 2026. This is research for the group's design discussion;
-the mappings below are recommendations, not an approved schema.
+the original inspection below remains source evidence. The initial metrics
+model is specified in the [metrics contract](design/metrics.md). Catalog
+selection and DLC scope follow ADRs 002 and 003; remaining mappings are
+recommendations until their decisions are resolved.
 
 An October 7 follow-up compared newer sources and fully validated the two
 leading candidates. See the [source decision](catalog-selection.md) and
@@ -37,8 +40,9 @@ remain historical evidence. The older catalog's GBP provenance does not transfer
 | Genre / Game-Genre | `genres` | Split semicolons and create junction records; Shooter is not an actual genre value in this CSV |
 | Tag / Game-Tag | `steamspy_tags` | Split semicolons; Shooter is represented as a tag; the supplemental steamspy_tag_data.csv offers a wider tag matrix keyed by AppID |
 | Review | `positive_ratings`, `negative_ratings` | Store aggregate counts, not individual reviews; derive total and positive percentage; protect percentage calculation against zero totals |
-| Playtime and owner estimates | `average_playtime`, `median_playtime`, `owners` | Catalog snapshot measurements; owner values are ranges, not exact counts; verify playtime units before labeling |
-| Monthly PlayerStats | `URL`, `Date`, `Avg_players`, `Peak_Players` in Valve_Player_Data.csv | Extract AppID from URL; use Date as month; store average concurrent players separately from playtime, plus peak concurrent players |
+| GameSnapshotMetrics | `average_playtime`, `median_playtime`, `owners` | Separate snapshot table keyed by AppID/source snapshot; verified playtime in minutes, ambiguous zeros as NULL with quality reasons, owner lower/upper bounds. March needs its own verified mapping; historical Fronkon evidence does not establish March semantics. |
+| MonthlyPlayerStats | `URL`, `Date`, `Avg_players`, `Peak_Players` in Valve_Player_Data.csv | Extract AppID; key AppID/month; decimal average and integer peak concurrent players, with source-snapshot provenance. Derive changes only across adjacent calendar months. |
+| SourceSnapshot | Dataset source/version, file SHA-256, known acquisition and observation metadata | Reusable source-artifact record; unknown observation dates stay NULL and acquisition times remain separate. See the metrics contract for keys and temporal rules. |
 | DLC / HasDLC | No DLC IDs or base-game links in inspected primary files | Deferred from the current analytical model and import scope; [ADR 003](decisions/003-defer-dlc.md) · [Design](design/dlc-scope.md) |
 
 The catalog also supplies `english`, `categories`, and `achievements`.

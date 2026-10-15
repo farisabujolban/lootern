@@ -33,7 +33,7 @@ tool contracts and access controls remain #42/#43.
   [verification](../experiments/integration-poc/verification.md) cover host
   development and one built FastAPI/React image. Production game SQL, imports,
   search, analytical SQL, and conversation history remain unimplemented.
-- The entity–relationship (ER) model and its relationships are described in [the proposal](proposal.md#data-model-and-er-design). The relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
+- The submitted entity–relationship (ER) model is described in [the proposal](proposal.md#data-model-and-er-design). [ADR 001](decisions/001-metrics-model.md) and the [metrics design](design/metrics.md) separate catalog snapshots from monthly concurrent-player statistics. The full relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
 - DLC relationships and DLC-focused analytics are deferred from the current
   implementation and database demonstration under accepted
   [ADR 003](decisions/003-defer-dlc.md). The [DLC scope design](design/dlc-scope.md)
@@ -70,7 +70,8 @@ remain #42/#43; the original submitted data-scope questions remain independent.
 ## Decision tracking
 
 Issues track unresolved work. Architecture Decision Records (ADRs) explain
-the choices and their lasting rationale. ADR 002 records the catalog choice,
+the choices and their lasting rationale. ADR 001 records the initial metrics
+contract, ADR 002 records the catalog choice,
 and ADR 003 records the accepted DLC deferral;
 other unresolved behavior remains in the linked issues. A recorded decision
 does not establish implementation; current behavior is described above.
@@ -79,7 +80,7 @@ does not establish implementation; current behavior is described above.
 | --- | --- |
 | March 2025 catalog — [ADR 002](decisions/002-catalog-source.md), [import design](design/catalog-import.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
 | Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
-| Snapshot metrics and monthly player statistics | [#37](https://github.com/farisabujolban/lootern/issues/37) |
+| Snapshot metrics and monthly player statistics, [design](design/metrics.md) and [ADR 001](decisions/001-metrics-model.md) | [#37](https://github.com/farisabujolban/lootern/issues/37) |
 | Accepted DLC deferral, [ADR 003](decisions/003-defer-dlc.md) and [design](design/dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
 | Price/review history and scope | [#39](https://github.com/farisabujolban/lootern/issues/39) |
 | Ranking, similarity, and free-to-play definitions | [#40](https://github.com/farisabujolban/lootern/issues/40) |
@@ -100,3 +101,14 @@ that database work. No complete schema or loaded application is implied here.
 The schema, data, and query implementation tasks are tracked in the
 [Database implementation milestone](https://github.com/farisabujolban/lootern/milestone/1).
 Keep the proposal as the record of submitted scope.
+
+## Documentation structure
+
+- `docs/design.md`: architecture, implementation status, and decision index.
+- `docs/design/`: implementation contracts and source verification.
+- `docs/decisions/`: rationale, alternatives, consequences, and revisit conditions.
+- `docs/diagrams/`: original and revised diagram sources and comparisons.
+
+Link specifications and ADRs without duplicating them. Preserve the submitted
+proposal as the scope record; distinguish decisions from implemented behavior
+and link successor ADRs when decisions are replaced.
