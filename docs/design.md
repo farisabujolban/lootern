@@ -34,6 +34,11 @@ tool contracts and access controls remain #42/#43.
   development and one built FastAPI/React image. Production game SQL, imports,
   search, analytical SQL, and conversation history remain unimplemented.
 - The entity–relationship (ER) model and its relationships are described in [the proposal](proposal.md#data-model-and-er-design). The relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
+- DLC relationships and DLC-focused analytics are deferred from the current
+  implementation and database demonstration under accepted
+  [ADR 003](decisions/003-defer-dlc.md). The [DLC scope design](design/dlc-scope.md)
+  defines the model change and implementation boundaries. The original proposal
+  and ER diagram remain historical records of the submitted scope.
 
 ## Application architecture and proof of concept
 
@@ -65,7 +70,8 @@ remain #42/#43; the original submitted data-scope questions remain independent.
 ## Decision tracking
 
 Issues track unresolved work. Architecture Decision Records (ADRs) explain
-the choices and their lasting rationale. ADR 002 records the catalog choice;
+the choices and their lasting rationale. ADR 002 records the catalog choice,
+and ADR 003 records the accepted DLC deferral;
 other unresolved behavior remains in the linked issues. A recorded decision
 does not establish implementation; current behavior is described above.
 
@@ -74,7 +80,7 @@ does not establish implementation; current behavior is described above.
 | March 2025 catalog — [ADR 002](decisions/002-catalog-source.md), [import design](design/catalog-import.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
 | Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
 | Snapshot metrics and monthly player statistics | [#37](https://github.com/farisabujolban/lootern/issues/37) |
-| Downloadable content (DLC) data and scope | [#38](https://github.com/farisabujolban/lootern/issues/38) |
+| Accepted DLC deferral, [ADR 003](decisions/003-defer-dlc.md) and [design](design/dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
 | Price/review history and scope | [#39](https://github.com/farisabujolban/lootern/issues/39) |
 | Ranking, similarity, and free-to-play definitions | [#40](https://github.com/farisabujolban/lootern/issues/40) |
 | Python framework and agent orchestration | [#41](https://github.com/farisabujolban/lootern/issues/41) |

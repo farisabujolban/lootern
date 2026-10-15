@@ -8,6 +8,12 @@
 
 Summarize the submitted proposal and the user tasks supported by the database.
 
+DLC relationships and developer DLC rankings are deferred from the current
+implementation and demonstration. [ADR 003](decisions/003-defer-dlc.md) records
+the rationale and supporting evidence; the [design](design/dlc-scope.md)
+defines the revised model and implementation boundaries. Explain this change
+from the submitted proposal when completing the report.
+
 ## ER diagram and relational model
 
 Include the ER diagram and describe the resulting tables, primary keys,
