@@ -1,0 +1,85 @@
+# Price and review snapshot comparison
+
+Project overview: [Design index](../design.md).
+Scope issue: [#39](https://github.com/farisabujolban/lootern/issues/39).
+
+Status: Proposed initial scope for #39, pending review. This document does not
+record team approval or implemented comparison behavior.
+
+The proposed initial implementation compares catalog snapshot prices and
+aggregate review counts for Hades and Hollow Knight. Historical price and review trends
+are deferred. The replacement for proposal example 5 is:
+
+> Compare the dataset prices and positive-review percentages for Hades and Hollow Knight.
+
+If accepted, this resolves the scope question in
+[#39](https://github.com/farisabujolban/lootern/issues/39) without requiring
+another historical-data search for the initial version.
+The [submitted proposal](../proposal.md#example-user-requests) remains the record
+of the original example.
+
+## Evidence and rationale
+
+The [selected March 2025 catalog](../decisions/002-catalog-source.md) contains
+Hades and Hollow Knight, as recorded in the
+[catalog evidence](../catalog-selection.md). Its snapshot prices and aggregate
+review counts do not supply verified historical observations. This evidence
+supports a snapshot comparison; it does not establish that no suitable
+historical source exists. Fronkon JSON is excluded from the import and is not
+a fallback.
+
+Snapshot comparisons fit the initial game-discovery task and avoid adding a
+historical-data collection dependency. Keeping the original trend example
+would require a verified supplementary source or a different catalog, dated
+observations, and historical tables. Revisit that alternative if users need
+discount history or evidence of review changes after updates.
+
+## Comparison behavior and limitations
+
+Use Steam AppIDs to retrieve each game's snapshot price and positive/negative
+review counts. Derive the positive-review percentage as
+`100 * positive / (positive + negative)` where the counts are available and
+their total is nonzero. Report an unavailable percentage for missing counts
+or a zero total. A zero count pair does not establish that the game has no
+reviews. Show the counts alongside the percentage. Use the positive/negative
+count pair as the denominator, not the separately exported `num_reviews_total`,
+which can disagree with that pair under the
+[catalog import contract](catalog-import.md#input-and-normalization).
+
+Label results as dataset snapshots. Dataset release dates, download dates,
+and game release dates do not establish per-game observation dates. Where
+freshness is unknown, say so. Aggregate review counts do not establish a
+recent-review score or how a game changed after an update.
+
+Verify price currency and meaning before displaying currency symbols,
+calculating monetary differences, or calling one game cheaper. If that
+information remains unverified, explain that price comparison is unavailable
+and return the usable review information.
+
+A request for historical price or review trends must explain that those
+observations are unavailable and offer the supported snapshot comparison.
+Do not construct a history by attaching monthly player dates to catalog
+values. Monthly player-count analysis remains a separate supported data
+scope.
+
+## Implementation and acceptance
+
+The production schema and queries are placeholders; this document defines
+intended behavior. Under this proposal, initial schema work does not require
+price/review history tables. Catalog selection follows
+[ADR 002](../decisions/002-catalog-source.md), and the initial metrics contract
+is recorded in [ADR 001](../decisions/001-metrics-model.md). March field mappings
+and source verification follow the [catalog import design](catalog-import.md).
+This change does not alter those decisions or the isolated proof-of-concept
+fixture. It creates no production tables, queries, or migrations.
+
+For the SQL demonstration, verify both titles' AppIDs and usable fields in
+the adopted catalog, check percentages against the source counts, and report
+missing values and unverified price metadata explicitly. Later application
+checks must verify the snapshot labels and the response to a trend request.
+If either title lacks usable fields, document the limitation or use an
+available equivalent rather than inventing values.
+
+The [midterm report](../midterm-report.md#price-and-review-comparison) records the
+same scope. Agreement on this documented alternative resolves #39's decision;
+schema, import, query, and application implementation remain separate work.

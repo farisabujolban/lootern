@@ -52,6 +52,7 @@ agent details do not block the database work or independent research.
 
 ## Working conventions
 
+- Put detailed design content under `docs/design/` and link it from `docs/design.md`. Keep the overview, implementation status, and decision index in `docs/design.md`.
 - Keep proposed schema, dataset, and framework choices distinguishable from group decisions. Progress on independent work without treating pending decisions as blanket approval requirements.
 - Preserve existing `.env` settings and database volumes. Startup should not reset the database or load schema/seed scripts automatically.
 - Keep credentials and dataset files in `data/raw/` and `data/cleaned/` out of Git. Preserve raw inputs when writing cleaned outputs. Do not print passwords or connection strings containing them.

@@ -14,6 +14,24 @@ the rationale and supporting evidence; the [design](design/dlc-scope.md)
 defines the revised model and implementation boundaries. Explain this change
 from the submitted proposal when completing the report.
 
+### Price and review comparison
+
+The proposed replacement for proposal example 5 compares dataset snapshot
+prices and positive-review percentages for Hades and Hollow Knight. It defers
+historical price and review trends while retaining monthly player-count
+analysis. This scope change remains pending review. The
+[design](design/price-review-comparison.md) records the rationale, evidence,
+and intended behavior.
+
+The [selected March 2025 catalog](decisions/002-catalog-source.md) contains
+both titles but supplies no verified price/review history. The
+[catalog evidence](catalog-selection.md) records its coverage and limitations.
+This report does not yet contain executed comparison results. When the demonstration is implemented, identify the adopted dataset
+version and the titles' AppIDs, report the source review counts and derived
+percentages, and verify currency and price meaning before making monetary
+comparisons. State any unknown observation dates. Aggregate counts do not
+establish recent-review sentiment or improvement after updates.
+
 ## ER diagram and relational model
 
 Include the ER diagram and describe the resulting tables, primary keys,
