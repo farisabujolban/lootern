@@ -94,12 +94,32 @@ pnpm start
 formatting checks. The frontend uses Tailwind CSS through its Vite plugin,
 following [ADR 007](../../docs/decisions/007-use-react-typescript-vite.md).
 Colors are defined in `apps/web/src/index.css`; layout and interaction styles
-use utility classes in the React components. shadcn/ui controls remain future work.
+use utility classes in the React components. The chat uses shadcn/ui Button,
+Textarea, ScrollArea, and Alert components. Short answers take their natural
+height; long answers scroll within half the viewport, capped at 24 rem. Error
+alerts preserve the question for resubmission, and limitations use a note role.
+
+`apps/web/components.json` configures shadcn/ui, and the `@/` alias resolves to
+`apps/web/src/` in TypeScript and Vite. Shared component source lives in
+`src/components/ui/`; the question form and answer presentation live in
+`src/components/chat/`. The source starts from the official shadcn/ui
+[New York Tailwind 4 registry](https://ui.shadcn.com/r/styles/new-york-v4/button.json),
+with local `cn()` imports, focused Radix packages, and canonical Tailwind classes.
+`src/lib/utils.ts` combines conditional classes with `clsx` and resolves utility
+overrides with `tailwind-merge`. The semantic colors in `src/index.css` preserve
+Lootern's dark green palette.
+
+To add another selected component, follow the
+[existing Vite project instructions](https://ui.shadcn.com/docs/installation/vite)
+and run `pnpm dlx shadcn@latest add <component> --cwd apps/web` from the root.
+Review generated source, theme changes, and dependency/lockfile updates together;
+keep only components the interface needs. No additional shared UI package is needed.
 
 `pnpm --filter @lootern/web lint` rejects unknown, conflicting, duplicate,
 deprecated, and noncanonical classes. `pnpm --filter @lootern/web lint:fix`
 applies available fixes. `pnpm --filter @lootern/web format` formats frontend
-source and sorts classes using the official Tailwind Prettier plugin.
+source and sorts classes using the official Tailwind Prettier plugin, including
+shared `cn()` and `cva()` class definitions.
 Run `pnpm --filter @lootern/web check` after fixing. Class names must be complete
 strings rather than concatenated fragments so Tailwind can detect them.
 

@@ -57,3 +57,33 @@ kept submission disabled. The existing Dockerfile built the Tailwind frontend
 successfully for Linux/ARM64 in a separately tagged image. Running application
 and database containers were preserved. Backend tests and live Gemini requests
 were not rerun for this styling and tooling change.
+
+## shadcn/ui controls, October 15, 2026
+
+The chat now uses the selected Button, Textarea, ScrollArea, and Alert component
+source from shadcn/ui's New York Tailwind 4 registry. Imports use the local
+`cn()` helper and focused Radix dependencies. TypeScript and Vite resolve the
+same `@/` alias. The semantic theme retains the existing green palette.
+
+Frozen pnpm installation, root `pnpm check`, root `pnpm build`, and hook
+configuration validation passed. Temporary invalid utilities in both `cn()`
+and nested `cva()` variants were rejected by the existing Tailwind lint rules;
+the temporary probe was removed. Prettier checks include these shared helpers.
+
+Headless Chrome exercised the built page at widths of 1440, 390, and 320 pixels.
+Checks covered whitespace-only input, visible keyboard focus, native Enter
+newlines, trimmed request payloads with empty history, disabled controls while
+pending, duplicate-submit prevention, success and limitation notes, typed
+failure alerts, preserved questions, and successful resubmission. HTML-like
+answer text remained literal. There were no page JavaScript errors or horizontal
+overflow. Short answers occupied their natural height; long multiline answers
+and long unbroken strings stayed within the bounded scroll area, and keyboard
+scrolling reached later content. Desktop and narrow-screen screenshots were
+visually inspected.
+
+These browser checks intercepted the chat request with deterministic success
+and failure responses. They did not exercise the database or make provider
+calls. The existing Dockerfile also built the updated frontend for Linux/ARM64
+as the separate image `lootern-poc:pr55-shadcn`. Running containers and database
+volumes were preserved. Backend tests, live Gemini requests, other browsers,
+and a fresh container runtime check were not rerun for this frontend change.
