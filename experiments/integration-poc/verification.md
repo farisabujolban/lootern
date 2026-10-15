@@ -88,3 +88,25 @@ calls. The existing Dockerfile also built the updated frontend for Linux/ARM64
 as the separate image `lootern-poc:pr55-shadcn`. Running containers and database
 volumes were preserved. Backend tests, live Gemini requests, other browsers,
 and a fresh container runtime check were not rerun for this frontend change.
+
+## Frontend lint and strict settings, October 15, 2026
+
+Step 1 of the development quality plan extends the checks under ADRs 007 and
+008. A frozen pnpm install with strict peer dependency checking passed on
+Node 22.22.0 and pnpm 10.29.2. Frontend `check`, `lint:verify`, and `build`
+passed. Both TypeScript projects explicitly enable strict mode. Existing
+Tailwind checks and Prettier class sorting remain enabled.
+
+The enforcement check invokes the actual ESLint command on temporary files in
+both `src/` and `tests/`. Unsafe JSON assignments, conditional Hooks, missing
+effect dependencies, missing image descriptions, and duplicate Tailwind classes
+produced their expected rule diagnostics and a failing exit status. Valid
+components passed; JavaScript configuration correctness and generated-output
+exclusions also passed. The frontend workflow runs this same check in CI.
+
+Parsed API JSON now starts as `unknown` and is narrowed before access. A local
+deterministic smoke check passed for valid success, malformed success bodies,
+typed server errors, and fallback errors. No database or provider was needed.
+Browser accessibility, backend tests, container startup, and live provider
+requests were not rerun for this lint increment. Frontend behavior tests remain
+in step 2.

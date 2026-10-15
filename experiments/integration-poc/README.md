@@ -90,8 +90,10 @@ pnpm build
 pnpm start
 ```
 
-`check` runs root Ruff checks and frontend TypeScript, Tailwind class, and
-formatting checks. The frontend uses Tailwind CSS through its Vite plugin,
+`check` runs root Ruff checks and frontend TypeScript, type-aware ESLint,
+React Hooks, JSX accessibility, Tailwind class, and formatting checks. Both
+application and Vite TypeScript configurations explicitly enable `strict`.
+The frontend uses Tailwind CSS through its Vite plugin,
 following [ADR 007](../../docs/decisions/007-use-react-typescript-vite.md).
 Colors are defined in `apps/web/src/index.css`; layout and interaction styles
 use utility classes in the React components. The chat uses shadcn/ui Button,
@@ -115,8 +117,24 @@ and run `pnpm dlx shadcn@latest add <component> --cwd apps/web` from the root.
 Review generated source, theme changes, and dependency/lockfile updates together;
 keep only components the interface needs. No additional shared UI package is needed.
 
-`pnpm --filter @lootern/web lint` rejects unknown, conflicting, duplicate,
-deprecated, and noncanonical classes. `pnpm --filter @lootern/web lint:fix`
+`pnpm --filter @lootern/web lint` checks application and test TypeScript with
+typescript-eslint's recommended type-aware rules, React's recommended Hooks
+rules, and recommended JSX accessibility rules. It also rejects unknown,
+conflicting, duplicate, deprecated, and noncanonical classes. JavaScript tooling
+uses general correctness rules with Node.js globals; TypeScript tooling gets
+type-aware checks through the Vite configuration project. `dist/`, `coverage/`,
+and `src/generated/` are excluded from linting. Keep TypeScript tests in `src/`
+or `tests/`, which are included in the application project.
+
+ESLint and `@eslint/js` are pinned to 9.39.5 because JSX accessibility plugin
+6.10.2 declares support through ESLint 9. The registry marks ESLint 9 deprecated;
+revisit ESLint 10 when that plugin declares compatibility. typescript-eslint
+8.71.2 supports TypeScript 6.0 and ESLint 9; Hooks 7.1.1 and Tailwind 4.9.1 also
+declare ESLint 9 support. These checks extend the tooling selected in
+[ADR 007](../../docs/decisions/007-use-react-typescript-vite.md) and
+[ADR 008](../../docs/decisions/008-use-pnpm-uv-turborepo.md).
+
+`pnpm --filter @lootern/web lint:fix`
 applies available fixes. `pnpm --filter @lootern/web format` formats frontend
 source and sorts classes using the official Tailwind Prettier plugin, including
 shared `cn()` and `cva()` class definitions.
@@ -125,8 +143,15 @@ strings rather than concatenated fragments so Tailwind can detect them.
 
 The installed pre-push hook runs these checks when frontend source or workspace
 dependencies change. The `Frontend quality` CI workflow also checks and builds
-the frontend from the frozen pnpm lockfile. These checks need no provider key
-or database.
+the frontend from the frozen pnpm lockfile. It runs
+`pnpm --filter @lootern/web lint:verify`, which creates disposable source and
+test fixtures, confirms the ESLint command fails for unsafe type assignments,
+conditional Hooks, missing effect dependencies, missing image descriptions, and
+duplicate classes, and removes the fixtures. It also verifies a valid component,
+JavaScript configuration checks, and generated-output exclusions. Run the same
+command locally after changing lint configuration. These checks need no provider
+key or database. Static accessibility rules supplement keyboard and browser
+checks; they do not establish that customized components are accessible.
 
 `test` creates and removes uniquely named disposable databases on the fixture
 server, tests the two migrations and failed-migration rollback, verifies reader

@@ -27,7 +27,9 @@ jobs:
         run: npm install --global pnpm@10.29.2
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
-      - name: Check frontend types, Tailwind classes, and formatting
+      - name: Check frontend types, lint, and formatting
         run: pnpm --filter @lootern/web check
+      - name: Verify frontend lint enforcement
+        run: pnpm --filter @lootern/web lint:verify
       - name: Build frontend
         run: pnpm --filter @lootern/web build

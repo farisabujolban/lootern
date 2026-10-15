@@ -20,7 +20,7 @@ repos:
         always_run: true
         stages: [pre-commit, pre-push]
       - id: web-check
-        name: Frontend types, Tailwind classes, and formatting
+        name: Frontend types, lint, and formatting
         entry: pnpm --filter @lootern/web check
         language: system
         files: ^(apps/web/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$)

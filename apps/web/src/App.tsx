@@ -64,7 +64,7 @@ export default function App() {
                 message={message}
                 pending={pending}
                 onMessageChange={setMessage}
-                onSubmit={submit}
+                onSubmit={(event) => void submit(event)}
             />
             <section className="my-6.75" aria-live="polite" aria-busy={pending}>
                 {pending && (
