@@ -5,7 +5,7 @@
     --color-background: #101814;
     --color-foreground: #e8eee6;
     --color-brand: #eef1e9;
-    --color-accent: #cae69f;
+    --color-brand-accent: #cae69f;
     --color-badge: #b9ceac;
     --color-badge-border: #38513e;
     --color-eyebrow: #acc694;
@@ -13,20 +13,44 @@
     --color-panel: #17211a;
     --color-panel-border: #354539;
     --color-label: #c4d0bf;
-    --color-input: #f0f3ed;
-    --color-ring: #b6d28e;
+    --color-question: #f0f3ed;
     --color-provider: #829584;
-    --color-button: #c6df9f;
-    --color-button-foreground: #172311;
     --color-heading: #bfd0b9;
-    --color-muted: #98ab98;
     --color-divider: #2d3a30;
     --color-error: #ffc5b8;
     --color-footer: #849385;
 }
 
+@theme inline {
+    --color-card: var(--card);
+    --color-card-foreground: var(--foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--secondary);
+    --color-accent-foreground: var(--foreground);
+    --color-destructive: var(--destructive);
+    --color-border: var(--border);
+    --color-input: var(--border);
+    --color-ring: var(--ring);
+}
+
 @layer base {
     :root {
+        color-scheme: dark;
+        --card: #17211a;
+        --foreground: #e8eee6;
+        --primary: #c6df9f;
+        --primary-foreground: #172311;
+        --secondary: #26372b;
+        --muted: #1e2b22;
+        --muted-foreground: #98ab98;
+        --destructive: #ffc5b8;
+        --border: #354539;
+        --ring: #b6d28e;
         font-synthesis: none;
         text-rendering: optimizeLegibility;
     }

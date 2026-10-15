@@ -37,7 +37,7 @@ export default function App() {
                     className="text-[29px] font-[750] tracking-[-1.3px] text-brand no-underline"
                     href="/"
                 >
-                    lootern<span className="text-accent">.</span>
+                    lootern<span className="text-brand-accent">.</span>
                 </a>
                 <span className="rounded-full border border-badge-border px-3 py-1.75 text-xs text-badge">
                     Synthetic data
@@ -68,7 +68,7 @@ export default function App() {
                     Your question
                 </label>
                 <textarea
-                    className="block min-h-21 w-full resize-y border-0 bg-transparent p-0.5 leading-[1.7] text-input focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-ring"
+                    className="block min-h-21 w-full resize-y border-0 bg-transparent p-0.5 leading-[1.7] text-question focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-[5px] focus-visible:outline-ring"
                     id="message"
                     value={message}
                     maxLength={4000}
@@ -82,7 +82,7 @@ export default function App() {
                         LangChain + Gemini
                     </span>
                     <button
-                        className="cursor-pointer rounded-[9px] border-0 bg-button px-4.5 py-3 text-[13px] font-[650] text-button-foreground focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-white disabled:cursor-default disabled:opacity-55"
+                        className="cursor-pointer rounded-[9px] border-0 bg-primary px-4.5 py-3 text-[13px] font-[650] text-primary-foreground focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-white disabled:cursor-default disabled:opacity-55"
                         disabled={pending || !message.trim()}
                         type="submit"
                     >
@@ -92,7 +92,7 @@ export default function App() {
             </form>
             <section className="my-6.75" aria-live="polite" aria-busy={pending}>
                 {pending && (
-                    <p className="my-[1em] text-[13px] leading-[1.6] text-muted">
+                    <p className="my-[1em] text-[13px] leading-[1.6] text-muted-foreground">
                         The agent is checking the database structure.
                     </p>
                 )}
@@ -114,7 +114,7 @@ export default function App() {
                         </div>
                         {result.limitations.map((item) => (
                             <p
-                                className="mt-5 mb-[1em] border-t border-divider pt-4 text-[13px] leading-[1.6] text-muted"
+                                className="mt-5 mb-[1em] border-t border-divider pt-4 text-[13px] leading-[1.6] text-muted-foreground"
                                 key={item}
                             >
                                 {item}
