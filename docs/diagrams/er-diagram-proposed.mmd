@@ -1,5 +1,5 @@
-%% Proposed full conceptual ER diagram for PR #47.
-%% Preserves original non-metrics entities/relationships without inventing cardinalities.
+%% Revised conceptual ER diagram for PR #47.
+%% Preserves non-metrics relationships except DLC, deferred under ADR 003.
 %% Metrics replace PlayerStats; exact keys, types, and NULL rules are in design/metrics.md.
 %% Underline = entity key; dashed underline = partial key relative to Game.
 %% SnapshotRef is also a foreign key to SourceSnapshot; source lineage does not identify monthly rows.
@@ -93,7 +93,6 @@ flowchart TB
     HasMonthlyPlayerStats{HasMonthlyPlayerStats}
     SuppliesSnapshotMetrics{SuppliesSnapshotMetrics}
     SuppliesMonthlyPlayerStats{SuppliesMonthlyPlayerStats}
-    HasDLC{HasDLC}
 
     Game --- HasGenre --- Genre
     Game --- HasTag --- Tag
@@ -104,8 +103,6 @@ flowchart TB
     MonthlyPlayerStats === HasMonthlyPlayerStats --> Game
     GameSnapshotMetrics --- SuppliesSnapshotMetrics --- SourceSnapshot
     MonthlyPlayerStats --- SuppliesMonthlyPlayerStats --- SourceSnapshot
-    HasDLC ==>|DLC| Game
-    Game ---|BaseGame| HasDLC
 
     classDef weak fill:#111,color:#fff,stroke:#ddd,stroke-width:3px,outline:1px solid #ddd,outline-offset:4px;
     classDef derived stroke-dasharray:5 5;

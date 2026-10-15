@@ -1,6 +1,7 @@
 # ADR 001: Separate snapshot metrics from monthly player statistics
 
-Architecture Decision Record (ADR) 001 documents the proposed metrics model.
+Status: Accepted as the initial metrics contract. Tables and loaders remain
+unimplemented; later changes must update this record or link a successor.
 
 **Issue / review:** [#37](https://github.com/farisabujolban/lootern/issues/37) · [PR #47](https://github.com/farisabujolban/lootern/pull/47)
 
@@ -16,7 +17,7 @@ average concurrent players, distinct from average playtime. The drivers are
 correct measurement periods and units, traceable sources, and honest handling
 of unknown measurements.
 
-## Proposed decision and rationale
+## Decision and rationale
 
 Separate GameSnapshotMetrics from MonthlyPlayerStats, each linked to Game by
 Steam AppID (game identifier). SourceSnapshot identifies the source artifact.
@@ -25,10 +26,12 @@ values as NULL while preserving raw inputs. Derive trends from adjacent months.
 
 This structure follows the available evidence: [dataset inspection](../dataset-inspection.md#join-and-data-quality-findings)
 found 5,271 monthly rows for 98 AppIDs, with no duplicate game/month pairs;
-the [verified Fronkon mapping](../design/metrics.md#verified-fronkon-playtime-mapping)
+the historical [verified Fronkon mapping](../design/metrics.md#verified-fronkon-playtime-mapping)
 distinguishes accumulated playtime from two-week values and shows that failures
 can produce zero placeholders. Source-specific verification therefore precedes
-loading, and a raw zero alone cannot establish a measured zero.
+loading, and a raw zero alone cannot establish a measured zero. March 2025 is
+the sole selected catalog under [ADR 002](002-catalog-source.md); Fronkon is
+excluded, and its verified mapping does not establish March semantics.
 
 The [metrics design](../design/metrics.md) defines fields, keys, constraints,
 import behavior, and proposed validation. The
@@ -54,14 +57,14 @@ Conservative NULL handling reduces usable coverage; answers must report usable
 counts and limitations. Derived trends depend on adjacent observations and
 cannot fill missing months.
 
-Catalog adoption (#35), unmatched AppIDs (#36), and publisher ranking
-period/weighting/coverage (#40) remain separate. This decision does not create
+Catalog selection is recorded in [ADR 002](002-catalog-source.md). Unmatched
+AppIDs (#36) and publisher ranking period/weighting/coverage (#40) remain separate. This decision does not create
 historical price/review data or change non-metrics entities.
 
 ## Follow-up and revisit conditions
 
-Merge the agreed model through PR #47 before closing #37. Tables and loaders
-remain unimplemented. Revisit the keys
+PR #47 records the initial contract for #37. Implementation and source-mapping
+verification remain separate work. Revisit the keys
 if competing monthly sources must coexist, or the mapping if a new catalog has
 different units/windows. Keep source verification current without silently
 changing the approved model; replace a later accepted decision with a linked

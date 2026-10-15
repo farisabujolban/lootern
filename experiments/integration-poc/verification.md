@@ -1,0 +1,44 @@
+# Proof-of-concept verification
+
+Verified locally on October 13, 2026, America/Phoenix, on macOS with Python 3.12.3, uv 0.12.23, Node 22.22.0, pnpm 10.29.2, Turborepo 2.11.8, and PostgreSQL 17.11.
+
+| Check | Result |
+| --- | --- |
+| Locked Python and pnpm installation | Passed; Python runs in the root uv environment. |
+| Root workspace checks | Ruff lint/format and TypeScript checks passed. |
+| Focused automated tests | All 9 tests passed. |
+| Initial fixture | Game and HasDLC were created; one synthetic row was read through parameterized Psycopg SQL. |
+| DLC-drop migration | HasDLC disappeared; Game and its row survived. Repeat upgrade and seed checks passed. |
+| Failed migration | Test DDL and revision changes rolled back together. |
+| Reader role | Writes were denied; reads recovered after an error. |
+| LangChain execution bounds | One schema tool succeeded; repeated tool requests stopped after two model calls. |
+| Typed API and OpenAPI | Validated success/error envelopes, custom 422 response, docs routes, and request example passed. |
+| Live React request | Real Gemini 3.1 Flash-Lite called the schema tool once and returned the Game structure through FastAPI to the page. |
+| Live Swagger request | HTTP 200 with a real agent answer and synthetic-data limitation. |
+| Built frontend serving | FastAPI served the built page and JavaScript; unknown API paths remained JSON 404 responses. |
+| Credential exclusion | The configured key was absent from frontend JavaScript and tracked/unignored repository files. |
+| Task shutdown | Stopping Turborepo closed both Vite and FastAPI. |
+
+Google rejected Gemini 2.5 Flash for this new key. Gemini 3.8 Flash returned temporary high-demand errors. Gemini 3.1 Flash-Lite completed these October 13 live checks and was the default at that time. There is no automatic fallback or retry. Provider availability can still vary.
+
+The test databases were independently named and removed. The dedicated proof-of-concept container and one-row fixture remain available for local use. The normal Compose setup, existing database volumes, production SQL placeholders, March inputs, and original diagram were preserved. Windows/WSL 2 and hosted CI execution were not verified.
+
+The October 13 verification preceded publication of the proof of concept; no public deployment was performed.
+
+## October 14 model update
+
+Gemini 3.1 Flash-Lite returned repeated HTTP 503 high-demand errors, including on a tiny direct provider request independent of the application. An initial application attempt also hit a provider timeout. These observations establish current availability failures, not model retirement.
+
+Gemini 3.5 Flash-Lite completed a direct request and the real LangChain schema-tool pipeline. A browser request through React and FastAPI returned HTTP 200 in approximately 1.6 seconds, with one actual schema-tool call and the Game columns and constraints. It is now the source default. `GEMINI_MODEL` still permits an explicit override; no automatic fallback or retry was added.
+
+After changing the source default, normal `pnpm dev` startup without a model override selected Gemini 3.5 Flash-Lite. A fresh browser question completed with HTTP 200 in approximately 1.7 seconds and one schema-tool call. Ruff lint/format and frontend TypeScript checks passed; all 12 automated cases passed, including three settings cases for an unset model, an empty override, and an explicit model override. Existing credentials and database volumes were preserved.
+
+## October 14 container delivery
+
+The root multi-stage Dockerfile built `lootern-poc:local` from pinned official Node/Python/uv image digests and both lockfiles on Docker Engine 29.8.2, Compose 5.6.0, and Linux/ARM64. The build context contained only allowed dependency metadata and application source; host dependencies, existing build output, credentials, and datasets were excluded. The final image was approximately 279 MB and ran as UID/GID 10001 with one Uvicorn worker, built React assets, and no Node or uv executable.
+
+The isolated Compose `app` profile ran on loopback port 8080 beside the existing fixture database. The app used `db:5432` and `lootern_poc_reader`; it received no owner password and contained no host environment files. The configuration/asset health probe made no model call. The built page, JavaScript, CSS, Swagger UI, ReDoc, and OpenAPI returned HTTP 200. Unknown API routes returned JSON 404 and blank requests returned typed 422 errors.
+
+A real browser question completed the LangChain/Gemini 3.5 Flash-Lite pipeline with HTTP 200 and one schema-tool call. Host Vite/FastAPI processes were then stopped. Only the app container was recreated and became healthy; the database container ID and mounted volume were unchanged, and the one synthetic row passed the Psycopg check. Another real browser request succeeded after replacement, confirming the pipeline did not depend on the host development servers.
+
+Ruff lint/format and frontend TypeScript checks passed, and all 15 automated cases passed. Added cases cover reader-only container settings and service-network connectivity, missing-asset startup rejection, and health behavior without provider calls. The normal project Compose file, existing credentials, production SQL, raw inputs, and other projects' database containers were preserved. Application startup performed no migrations, seeding, or resets. Windows/WSL 2, Linux/AMD64, hosted CI, and public deployment were not exercised.

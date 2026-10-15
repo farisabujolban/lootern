@@ -16,27 +16,72 @@ tool contracts and access controls remain #42/#43.
 ## Current decisions and implementation state
 
 - The proposal specifies PostgreSQL and a Python web interface.
+- The game catalog uses the March 2025 cleaned CSV, Kaggle version 2, as
+  selected in [ADR 002](decisions/002-catalog-source.md). Fronkon JSON is
+  excluded from the import and is not a fallback. The
+  [catalog import design](design/catalog-import.md) defines planned parsing,
+  failure handling, and first-import checks. No catalog loader is implemented.
 - The prior Docker database setup is implemented, runtime-tested, and merged
   into `main`. The proposed Lootern project/volume naming update passed local
   runtime checks on October 11, 2026: default startup, authenticated connections,
   persistence across container recreation, and legacy-volume reattachment using
   a disposable database. Existing databases were preserved. See
   [the README](../README.md#verification) for the test scope and results.
-- The Python application and agent tools have not been implemented.
-- The submitted entity–relationship (ER) model is described in [the proposal](proposal.md#data-model-and-er-design). The proposed metrics adjustment is defined in the [metrics design](design/metrics.md). The full relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
+- A [minimal integration proof of concept](design/database-access.md) connects
+  React, FastAPI, LangChain/Gemini, one schema tool, Psycopg, and an isolated
+  PostgreSQL fixture. [Setup](../experiments/integration-poc/README.md) and
+  [verification](../experiments/integration-poc/verification.md) cover host
+  development and one built FastAPI/React image. Production game SQL, imports,
+  search, analytical SQL, and conversation history remain unimplemented.
+- The submitted entity–relationship (ER) model is described in [the proposal](proposal.md#data-model-and-er-design). [ADR 001](decisions/001-metrics-model.md) and the [metrics design](design/metrics.md) separate catalog snapshots from monthly concurrent-player statistics. The full relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
+- DLC relationships and DLC-focused analytics are deferred from the current
+  implementation and database demonstration under accepted
+  [ADR 003](decisions/003-defer-dlc.md). The [DLC scope design](design/dlc-scope.md)
+  defines the model change and implementation boundaries. The original proposal
+  and ER diagram remain historical records of the submitted scope.
+
+## Application architecture and proof of concept
+
+The records below document the framework and delivery choices for #41. The
+[expanded chat design](design/chat-application.md) describes future behavior;
+the [minimal integration design](design/database-access.md) defines the
+implemented experiment. The proof of concept uses one synthetic Game row,
+read-only schema inspection, and Gemini 3.5 Flash-Lite as the default. It does
+not establish that the full application or production data model is complete.
+
+| Record | Architectural choice |
+| --- | --- |
+| [ADR 004](decisions/004-use-psycopg3.md) | Psycopg 3 and explicit SQL. |
+| [ADR 005](decisions/005-use-langchain.md) | LangChain for model/tool orchestration. |
+| [ADR 006](decisions/006-use-fastapi.md) | FastAPI, typed chat/OpenAPI, and built assets. |
+| [ADR 007](decisions/007-use-react-typescript-vite.md) | React, TypeScript, Vite, and proposed shadcn/ui controls. |
+| [ADR 008](decisions/008-use-pnpm-uv-turborepo.md) | One repository with pnpm, uv, and Turborepo. |
+| [ADR 009](decisions/009-use-alembic-sql-migrations.md) | Alembic with handwritten SQL revisions. |
+| [ADR 010](decisions/010-containerize-built-application.md) | One FastAPI/React image beside PostgreSQL. |
+
+The fixture has its own migrations, restricted reader, and Compose volume.
+Migrations and seed loading are explicit maintenance actions. The built app
+runs through the isolated Compose `app` profile and receives only reader
+credentials. Local developer commands and lockfiles are implemented. Expanded
+CI, React Doctor, Python static type checking, frontend tests, and shadcn/ui
+implementation remain follow-up work. Production tool policy and grants
+remain #42/#43; the original submitted data-scope questions remain independent.
 
 ## Decision tracking
 
 Issues track unresolved work. Architecture Decision Records (ADRs) explain
-the choices and their lasting rationale. These documents describe proposals;
-implementation state is recorded in the current-state section above.
+the choices and their lasting rationale. ADR 001 records the initial metrics
+contract, ADR 002 records the catalog choice,
+and ADR 003 records the accepted DLC deferral;
+other unresolved behavior remains in the linked issues. A recorded decision
+does not establish implementation; current behavior is described above.
 
 | Decision | Issue |
 | --- | --- |
-| Catalog source and compatible examples | [#35](https://github.com/farisabujolban/lootern/issues/35) |
+| March 2025 catalog — [ADR 002](decisions/002-catalog-source.md), [import design](design/catalog-import.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
 | Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
-| Snapshot metrics and monthly player statistics — [Design](design/metrics.md) · [ADR 001](decisions/001-metrics-model.md) | [#37](https://github.com/farisabujolban/lootern/issues/37) |
-| Downloadable content (DLC) data and scope | [#38](https://github.com/farisabujolban/lootern/issues/38) |
+| Snapshot metrics and monthly player statistics, [design](design/metrics.md) and [ADR 001](decisions/001-metrics-model.md) | [#37](https://github.com/farisabujolban/lootern/issues/37) |
+| Accepted DLC deferral, [ADR 003](decisions/003-defer-dlc.md) and [design](design/dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
 | Price/review history and scope | [#39](https://github.com/farisabujolban/lootern/issues/39) |
 | Ranking, similarity, and free-to-play definitions | [#40](https://github.com/farisabujolban/lootern/issues/40) |
 | Python framework and agent orchestration | [#41](https://github.com/farisabujolban/lootern/issues/41) |
@@ -44,10 +89,12 @@ implementation state is recorded in the current-state section above.
 | Restricted application database role | [#43](https://github.com/farisabujolban/lootern/issues/43) |
 | Review enforcement and branch protection | [#44](https://github.com/farisabujolban/lootern/issues/44) |
 
-[Dataset inspection](dataset-inspection.md) contains the verified mappings,
-coverage limitations, and recommendations for those database decisions.
+[March catalog evidence](catalog-selection.md) and the
+[import design](design/catalog-import.md) guide the selected source's mappings
+and coverage. [Dataset inspection](dataset-inspection.md) preserves the earlier
+2019 catalog and monthly-source findings; its catalog mappings are historical.
 The database demonstration needs schema definitions, inserted data, SQL demonstrations, and a
-report. Resolve catalog, mappings, and keys before finalizing loaders and queries;
+report. Finalize March field mappings and keys before implementing loaders and queries;
 implement and verify them in PostgreSQL. Later web/agent choices do not block
 that database work. No complete schema or loaded application is implied here.
 
@@ -60,8 +107,8 @@ Keep the proposal as the record of submitted scope.
 - `docs/design.md`: architecture, implementation status, and decision index.
 - `docs/design/`: implementation contracts and source verification.
 - `docs/decisions/`: rationale, alternatives, consequences, and revisit conditions.
-- `docs/diagrams/`: original and proposed diagram sources and previews.
+- `docs/diagrams/`: original and revised diagram sources and comparisons.
 
 Link specifications and ADRs without duplicating them. Preserve the submitted
-proposal as the scope record; keep recommendations distinguishable from
-implemented behavior and link successor ADRs when decisions are replaced.
+proposal as the scope record; distinguish decisions from implemented behavior
+and link successor ADRs when decisions are replaced.

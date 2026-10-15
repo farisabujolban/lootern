@@ -11,10 +11,26 @@ comparisons, recommendations, and player statistics.
 
 **Contributors:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
 
+## Integration proof of concept
+
+This branch includes a minimal React/FastAPI/LangChain integration using one
+schema tool and an isolated PostgreSQL fixture with one synthetic row.
+Follow the [proof-of-concept setup and commands](experiments/integration-poc/README.md).
+The production game schema and March importer remain unimplemented.
+
 ## Project documents
 
 - [Proposal](docs/proposal.md): submitted application scope, entities, data sources, and agent tools.
-- [Design](docs/design.md): current decisions, implementation status, and links to decision issues.
+- [Design](docs/design.md): repository-contained navigation for all architecture
+  records, data designs, implementation status, and decision issues.
+- [Full chat design](docs/design/chat-application.md): conversation, tools,
+  limits, interface, and container delivery. The
+  [minimal integration design](docs/design/database-access.md) explains the
+  narrower implemented proof of concept.
+- [Catalog decision](docs/decisions/002-catalog-source.md): March 2025 cleaned CSV
+  as the sole catalog, with [source evidence](docs/catalog-selection.md) and a
+  [planned import design](docs/design/catalog-import.md). Fronkon JSON is excluded
+  from the import and is not a fallback; no catalog loader is implemented.
 - [Dataset inspection](docs/dataset-inspection.md): inspected fields, mappings, coverage, and gaps; exact measurements are in [dataset-profile.json](docs/dataset-profile.json).
 - [Midterm report](docs/midterm-report.md): implementation and verification template.
 - [AI instructions](AGENTS.md): project context and working conventions.
@@ -23,63 +39,39 @@ comparisons, recommendations, and player statistics.
 
 ```text
 lootern/
-├── README.md
-├── AGENTS.md
-├── pyproject.toml
+├── apps/
+│   ├── api/                      FastAPI, agent, schema tool, and database access
+│   └── web/                      React/TypeScript/Vite frontend
+├── experiments/integration-poc/   Isolated Compose fixture and Alembic history
+├── package.json                  Root development/build/check/test commands
+├── pnpm-workspace.yaml
+├── pnpm-lock.yaml
+├── turbo.json
+├── pyproject.toml                Root uv-managed Python dependencies
 ├── uv.lock
-├── .python-version
-├── .env.example
-├── .gitignore
-├── compose.yaml
-├── .github/
-│   ├── dependabot.yml
-│   └── workflows/python-quality.yaml
-├── .agents/skills/run-project/SKILL.md
-├── data/
-│   ├── raw/                       Original downloaded CSVs
-│   └── cleaned/                   Generated cleaning outputs
-├── scripts/
-│   ├── inspect_datasets.py        Existing dataset inspection
-│   ├── clean_data.py              Planned: normalize and validate data
-│   └── generate_inserts.py        Planned: convert cleaned records into SQL
-├── sql/
-│   ├── schema.sql
-│   ├── seed.sql
-│   └── queries.sql
-├── app/
-│   ├── main.py                    Planned: Python web interface
-│   ├── agent.py                   Planned: LLM orchestration
-│   ├── tools.py                   Planned: proposed agent tools
-│   └── database.py                Planned: connections and queries
-├── tests/
-│   ├── test_clean_data.py         Planned: cleaning checks
-│   └── test_tools.py              Planned: agent tool checks
+├── compose.yaml                  Normal project PostgreSQL service
+├── data/{raw,cleaned}/            Ignored inputs and generated outputs
+├── scripts/                      Data validation and fixture tools
+├── sql/                          Production schema/seed/queries, still placeholders
+├── tests/test_poc.py              Focused backend proof-of-concept tests
 └── docs/
-    ├── proposal.md
-    ├── design.md
-    ├── dataset-inspection.md
-    ├── dataset-profile.json
-    ├── midterm-report.md
-    └── diagrams/
-        └── er-diagram.png         Planned: exported ER diagram
+    ├── design.md                 Design and implementation navigation
+    ├── decisions/                Catalog and application ADRs
+    ├── design/                   Application and data designs
+    ├── diagrams/                 Original conceptual model
+    └── midterm-report.md          Demonstration report template
 ```
 
-Files marked planned will be added when their implementation begins.
-Empty folders contain `.gitkeep` markers so they appear in fresh clones.
-Dataset files in `data/raw/` and `data/cleaned/` are excluded from Git;
-keep the original inputs unchanged and write cleaning outputs separately.
-Release documentation will be added under `docs/` when needed.
+Dataset files in `data/raw/` and `data/cleaned/` are excluded from Git.
+Keep original inputs unchanged and write cleaning outputs separately. The
+selected `games_march2025_cleaned.csv` belongs in `data/raw/`, with the pinned
+fingerprint in [catalog evidence](docs/catalog-selection.md). Its availability
+on disk does not establish a database import.
 
-The planned data flow is:
-
-```text
-raw CSVs -> clean_data.py -> cleaned records -> generate_inserts.py
-         -> sql/seed.sql -> PostgreSQL
-```
-
-Basic cleaning can proceed independently. Table mapping and insert generation
-must follow the agreed relational schema. Application files remain independent
-of the Python web framework until the group selects one.
+Cleaning, table mapping, insert generation, and application tools must follow
+the final relational schema and the [March import design](docs/design/catalog-import.md).
+The proof-of-concept Dockerfile and isolated Compose app service are implemented;
+production game analysis remains separate work.
 
 ## Milestones
 
@@ -106,8 +98,12 @@ The Compose project identifier is `lootern`. New installations use
 `lootern_postgres_data`; existing installations can select their current volume
 with `POSTGRES_VOLUME_NAME` in `.env`. Follow the transition steps below before
 starting an existing installation with this configuration.
-Only PostgreSQL is runnable so far; the Python app is not implemented.
-No custom Docker image is needed, and no schema or data loads automatically.
+This Compose file runs PostgreSQL for the normal project. The separate
+[integration proof of concept](experiments/integration-poc/README.md) has its own
+database and application startup.
+This normal database setup needs no custom image and loads no schema or data
+automatically. The separate proof of concept has a
+[built app image](experiments/integration-poc/README.md#run-the-built-application-in-docker).
 
 For AI-assisted startup, open this repository in Codex and ask to use
 `$run-project`. The manual instructions follow.

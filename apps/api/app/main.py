@@ -1,0 +1,136 @@
+import logging
+import os
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .agent import ChatService
+from .contracts import LIMITATION, ApiError, AppError, ChatRequest, ChatResponse
+from .settings import ROOT, Settings
+
+logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
+logging.getLogger("app").setLevel(logging.INFO)
+logger = logging.getLogger(__name__)
+
+
+def create_app(*, service=None, web_dist: Path | None = None, require_web_assets=False):
+    dist = web_dist or ROOT / "apps" / "web" / "dist"
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if require_web_assets and not (dist / "index.html").is_file():
+            raise RuntimeError("Built frontend assets are missing.")
+        if app.state.service is None:
+            try:
+                settings = Settings.load()
+                app.state.service = ChatService(settings)
+                logger.info("agent_configured model=%s", settings.model)
+            except (ValueError, AppError):
+                if require_web_assets:
+                    raise
+                logger.warning(
+                    "configuration_unavailable: run setup and configure .env"
+                )
+        yield
+
+    app = FastAPI(title="Lootern schema proof of concept", lifespan=lifespan)
+    app.state.service = service
+
+    @app.middleware("http")
+    async def request_context(request, call_next):
+        request.state.request_id = str(uuid4())
+        started = time.monotonic()
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.request_id
+        logger.info(
+            "request id=%s status=%d duration_ms=%d",
+            request.state.request_id,
+            response.status_code,
+            (time.monotonic() - started) * 1000,
+        )
+        return response
+
+    def error_response(request, error):
+        body = ApiError(
+            request_id=request.state.request_id,
+            error={
+                "code": error.code,
+                "message": error.message,
+                "retryable": error.retryable,
+            },
+        )
+        return JSONResponse(body.model_dump(), status_code=error.status)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, _exc):
+        return error_response(
+            request,
+            AppError(
+                "invalid_request",
+                "Send a nonblank message and empty history.",
+                422,
+                False,
+            ),
+        )
+
+    @app.exception_handler(AppError)
+    async def app_error(request, exc):
+        return error_response(request, exc)
+
+    @app.exception_handler(Exception)
+    async def unexpected_error(request, _exc):
+        return error_response(
+            request,
+            AppError("internal_error", "The request could not be completed.", 500),
+        )
+
+    @app.post(
+        "/api/chat",
+        response_model=ChatResponse,
+        operation_id="chat",
+        responses={status: {"model": ApiError} for status in (422, 500, 502, 503, 504)},
+    )
+    async def chat(body: ChatRequest, request: Request):
+        if request.app.state.service is None:
+            raise AppError(
+                "configuration_unavailable",
+                "Run db:setup and configure GOOGLE_API_KEY.",
+                503,
+                False,
+            )
+        answer = await request.app.state.service.answer(body.message)
+        return ChatResponse(
+            request_id=request.state.request_id, answer=answer, limitations=[LIMITATION]
+        )
+
+    @app.get("/health", include_in_schema=False)
+    async def health():
+        ready = app.state.service is not None and (dist / "index.html").is_file()
+        return JSONResponse(
+            {"status": "ready" if ready else "unavailable"},
+            status_code=200 if ready else 503,
+        )
+
+    @app.get("/", include_in_schema=False)
+    async def index():
+        if not (dist / "index.html").is_file():
+            return JSONResponse(
+                {
+                    "message": "Run pnpm dev for development, or pnpm build for built assets."
+                },
+                status_code=503,
+            )
+        return FileResponse(dist / "index.html")
+
+    if (dist / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+    return app
+
+
+app = create_app(require_web_assets=os.environ.get("LOOTERN_REQUIRE_WEB_BUILD") == "1")

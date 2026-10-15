@@ -11,13 +11,13 @@ row describes a reporting period. Conflating them could make answers claim
 history the sources do not supply or rank publishers by playtime instead of
 concurrent players.
 
-The proposal separates those periods, preserves source identity, and keeps
+The initial contract separates those periods, preserves source identity, and keeps
 unknown values distinguishable from measured zeros. It covers metrics imports
 and query semantics, not catalog adoption, publisher ranking policy, historical
 price/review collection, or the complete schema. Tables and loaders are not yet
 implemented.
 
-## Proposed approach and data lifecycle
+## Approach and data lifecycle
 
 GameSnapshotMetrics holds playtime/owner measurements for one game and source
 artifact. MonthlyPlayerStats holds average/peak concurrent players for one
@@ -140,7 +140,12 @@ measurement period needs separate verification and representation if retained.
 
 ## Verified Fronkon playtime mapping
 
-Verified October 7, 2026 for FronkonGames JSON v52 (adoption pending under #35).
+Historical evidence only. March 2025 is the sole catalog under
+[ADR 002](../decisions/002-catalog-source.md); Fronkon is excluded from the
+import and is not a fallback. Verify March units and measurement windows
+independently under the [catalog import design](catalog-import.md).
+
+Verified October 7, 2026 for FronkonGames JSON v52.
 The [author](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset)
 identifies the upstream scraper as its generator; the local export contains
 all four fields below.
@@ -213,11 +218,14 @@ raw inputs and database volumes. There is no implemented PlayerStats table to
 migrate. If later schema work introduces one, document migration/recovery before
 replacing its data.
 
-The model in [ADR 001](../decisions/001-metrics-model.md) is proposed for
-[PR #47](https://github.com/farisabujolban/lootern/pull/47); merge the agreed
-contract before closing
-[#37](https://github.com/farisabujolban/lootern/issues/37). Catalog adoption (#35),
-unmatched AppIDs (#36), and ranking period/weighting/coverage (#40) remain separate.
+The model in [ADR 001](../decisions/001-metrics-model.md) is the initial
+contract recorded by [PR #47](https://github.com/farisabujolban/lootern/pull/47)
+for [#37](https://github.com/farisabujolban/lootern/issues/37). Catalog selection
+follows ADR 002; unmatched AppIDs (#36) and ranking period/weighting/coverage
+(#40) remain separate. Later changes to implemented tables require an explicit
+Alembic revision under [ADR 009](../decisions/009-use-alembic-sql-migrations.md),
+with any required backfill, query changes, and recovery checks. Do not edit an
+applied migration to change an existing database.
 
 ## Operational boundaries and unresolved implementation contracts
 

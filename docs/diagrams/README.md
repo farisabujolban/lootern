@@ -17,7 +17,8 @@ Keys: snapshot `(GameID, source_snapshot_id)`; monthly `(GameID, month)`.
 The monthly source reference is provenance only. Blue marks the metrics changes;
 [the contract](../design/metrics.md) defines NULL, date, and quality rules.
 
-All non-metrics entities and relationships are preserved; DLC data remains #38.
+Non-metrics entities and relationships are preserved except DLC, deferred under
+[ADR 003](../decisions/003-defer-dlc.md). The original diagram stays unchanged.
 These conceptual flowcharts preserve the original's unspecified cardinalities;
 full relational schema work remains #23/#27.
 
@@ -106,12 +107,12 @@ flowchart TB
 
 ## Full proposed diagram
 
-This is the complete original conceptual model with the proposed metrics
-adjustment applied. Decision rationale: [ADR 001](../decisions/001-metrics-model.md).
+This is the revised conceptual model with the metrics adjustment and the
+accepted DLC deferral applied. Decision rationale: [ADR 001](../decisions/001-metrics-model.md).
 
 ```mermaid
-%% Proposed full conceptual ER diagram for PR #47.
-%% Preserves original non-metrics entities/relationships without inventing cardinalities.
+%% Revised conceptual ER diagram for PR #47.
+%% Preserves non-metrics relationships except DLC, deferred under ADR 003.
 %% Metrics replace PlayerStats; exact keys, types, and NULL rules are in design/metrics.md.
 %% Underline = entity key; dashed underline = partial key relative to Game.
 %% SnapshotRef is also a foreign key to SourceSnapshot; source lineage does not identify monthly rows.
@@ -205,7 +206,6 @@ flowchart TB
     HasMonthlyPlayerStats{HasMonthlyPlayerStats}
     SuppliesSnapshotMetrics{SuppliesSnapshotMetrics}
     SuppliesMonthlyPlayerStats{SuppliesMonthlyPlayerStats}
-    HasDLC{HasDLC}
 
     Game --- HasGenre --- Genre
     Game --- HasTag --- Tag
@@ -216,8 +216,6 @@ flowchart TB
     MonthlyPlayerStats === HasMonthlyPlayerStats --> Game
     GameSnapshotMetrics --- SuppliesSnapshotMetrics --- SourceSnapshot
     MonthlyPlayerStats --- SuppliesMonthlyPlayerStats --- SourceSnapshot
-    HasDLC ==>|DLC| Game
-    Game ---|BaseGame| HasDLC
 
     classDef weak fill:#111,color:#fff,stroke:#ddd,stroke-width:3px,outline:1px solid #ddd,outline-offset:4px;
     classDef derived stroke-dasharray:5 5;

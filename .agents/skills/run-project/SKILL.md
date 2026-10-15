@@ -8,8 +8,16 @@ description: Start or verify Lootern's local development environment when asked 
 Run from this repository's root, identified by `compose.yaml` and
 `docs/proposal.md`. Read `compose.yaml`, `.env.example`, and
 [the README setup instructions](../../../README.md#run-the-database) to use the current
-configuration. Only PostgreSQL is runnable today; the Python application
-has not been implemented.
+configuration. The normal Compose setup runs PostgreSQL. This branch also includes a minimal
+integration application with its own isolated fixture database. See
+[proof-of-concept setup](../../../experiments/integration-poc/README.md).
+For that application, use the documented fixture setup when explicitly requested,
+then `pnpm dev` from the root for local development. For the built container,
+follow the experiment README: load the root and fixture environment files,
+select the `app` profile, and start `app` on loopback port 8080. Do not print
+expanded Compose configuration because it contains runtime secrets. Do not
+apply fixture migrations or seeds as part
+of ordinary startup, and do not substitute the normal project database.
 
 ## Start and verify
 
@@ -63,7 +71,8 @@ has not been implemented.
    ```
 
 6. Report the database health, actual host port, database/user, and how to open
-   the console. State that the Python application is not yet implemented.
+   the console. Distinguish the normal database from the separate synthetic proof of concept;
+   production game analysis is not yet implemented.
    Use this console command, which respects the container's configured names:
 
    ```sh

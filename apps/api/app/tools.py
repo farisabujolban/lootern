@@ -1,0 +1,59 @@
+from .contracts import AppError, Column, Constraint, SchemaResult, Table
+from .database import read_session
+
+COLUMNS_SQL = """
+SELECT c.relname AS table_name, a.attname AS column_name,
+       pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+       NOT a.attnotnull AS nullable
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
+WHERE n.nspname = %s AND c.relname = ANY(%s)
+  AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+  AND pg_catalog.has_table_privilege(c.oid, 'SELECT')
+ORDER BY c.relname, a.attnum
+"""
+CONSTRAINTS_SQL = """
+SELECT c.relname AS table_name, k.conname AS name, k.contype AS kind,
+       pg_catalog.pg_get_constraintdef(k.oid) AS definition
+FROM pg_catalog.pg_constraint k
+JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = %s AND c.relname = ANY(%s)
+  AND k.contype IN ('p', 'f', 'c')
+  AND pg_catalog.has_table_privilege(c.oid, 'SELECT')
+ORDER BY c.relname, k.conname
+"""
+
+
+async def get_database_schema(settings) -> SchemaResult:
+    parameters = ("poc", ["game", "has_dlc"])
+    async with read_session(settings) as connection:
+        async with connection.cursor() as cursor:
+            await cursor.execute(COLUMNS_SQL, parameters)
+            columns = await cursor.fetchall()
+            await cursor.execute(CONSTRAINTS_SQL, parameters)
+            constraints = await cursor.fetchall()
+    tables = {}
+    for row in columns:
+        name = row["table_name"]
+        table = tables.setdefault(name, Table(name=name, columns=[], constraints=[]))
+        table.columns.append(
+            Column(
+                name=row["column_name"],
+                data_type=row["data_type"],
+                nullable=row["nullable"],
+            )
+        )
+    if "game" not in tables:
+        raise AppError("schema_unavailable", "Run the fixture migrations first.")
+    kinds = {"p": "primary_key", "f": "foreign_key", "c": "check"}
+    for row in constraints:
+        tables[row["table_name"]].constraints.append(
+            Constraint(
+                name=row["name"],
+                kind=kinds[row["kind"]],
+                definition=row["definition"],
+            )
+        )
+    return SchemaResult(tables=list(tables.values()))
