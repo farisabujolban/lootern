@@ -106,8 +106,8 @@ alerts preserve the question for resubmission, and limitations use a note role.
 [New York Tailwind 4 registry](https://ui.shadcn.com/r/styles/new-york-v4/button.json),
 with local `cn()` imports, focused Radix packages, and canonical Tailwind classes.
 `src/lib/utils.ts` combines conditional classes with `clsx` and resolves utility
-overrides with `tailwind-merge`. The semantic colors in `src/index.css` preserve
-Lootern's dark green palette.
+overrides with `tailwind-merge`. The semantic colors in `src/index.css` use
+charcoal backgrounds, grey panels, off-white text, and Lootern's gold accents.
 
 To add another selected component, follow the
 [existing Vite project instructions](https://ui.shadcn.com/docs/installation/vite)
