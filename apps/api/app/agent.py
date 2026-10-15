@@ -1,0 +1,116 @@
+import asyncio
+import logging
+
+from langchain.agents import create_agent
+from langchain.agents.middleware import (
+    ModelCallLimitMiddleware,
+    ToolCallLimitMiddleware,
+    wrap_model_call,
+)
+from langchain.tools import tool
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+from .contracts import LIMITATION, AppError
+from .tools import get_database_schema
+
+logger = logging.getLogger(__name__)
+
+
+@wrap_model_call
+async def schema_then_answer(request, handler):
+    """Require schema lookup first and disable tool calls for the final answer."""
+    finished = any(isinstance(message, ToolMessage) for message in request.messages)
+    return await handler(
+        request.override(tool_choice="none" if finished else "get_database_schema")
+    )
+
+
+class ChatService:
+    def __init__(self, settings, *, model=None):
+        self.settings = settings
+        if model is None:
+            if not settings.api_key.get_secret_value():
+                raise AppError(
+                    "missing_api_key",
+                    "Add GOOGLE_API_KEY to the root .env.",
+                    503,
+                    False,
+                )
+            model = ChatGoogleGenerativeAI(
+                model=settings.model,
+                google_api_key=settings.api_key,
+                max_output_tokens=1024,
+                reasoning_effort="low",
+                max_retries=0,
+                timeout=25,
+            )
+        self.model = model
+
+    async def answer(self, message):
+        calls = []
+
+        @tool
+        async def get_database_schema_tool() -> dict:
+            """Read the available fixture table columns and keys from PostgreSQL."""
+            result = await get_database_schema(self.settings)
+            calls.append(result)
+            return result.model_dump()
+
+        get_database_schema_tool.name = "get_database_schema"
+        agent = create_agent(
+            model=self.model,
+            tools=[get_database_schema_tool],
+            system_prompt=(
+                "You are Lootern's schema proof of concept. Call get_database_schema "
+                "once, then answer the user's question using only its result. "
+                "Describe table names, columns, and keys concisely using plain text, not Markdown. Do not invent "
+                "game rows, measurements, or additional capabilities. Explain that "
+                "you can inspect the schema only. " + LIMITATION
+            ),
+            middleware=[
+                schema_then_answer,
+                ModelCallLimitMiddleware(run_limit=2, exit_behavior="error"),
+                ToolCallLimitMiddleware(run_limit=1, exit_behavior="error"),
+            ],
+        )
+        try:
+            result = await asyncio.wait_for(
+                agent.ainvoke(
+                    {"messages": [{"role": "user", "content": message}]},
+                    config={"recursion_limit": 24},
+                ),
+                timeout=30,
+            )
+        except AppError:
+            raise
+        except TimeoutError as exc:
+            raise AppError("request_timeout", "The request timed out.", 504) from exc
+        except Exception as exc:
+            # Provider exceptions may contain request details. Do not log their text.
+            logger.warning(
+                "agent_failure exception_type=%s status=%s",
+                type(exc).__name__,
+                getattr(exc, "code", "unknown"),
+            )
+            if getattr(exc, "code", None) == 503:
+                raise AppError(
+                    "provider_busy",
+                    "Gemini is temporarily busy. Please try again.",
+                    503,
+                ) from exc
+            raise AppError(
+                "agent_unavailable", "The model could not complete the request.", 502
+            ) from exc
+        final = result["messages"][-1]
+        if len(calls) != 1 or not isinstance(final, AIMessage) or final.tool_calls:
+            raise AppError(
+                "invalid_agent_result", "The agent did not complete schema lookup.", 502
+            )
+        answer = final.text
+        if not answer.strip() or len(answer) > 12000:
+            raise AppError(
+                "invalid_agent_result", "The model returned no usable answer.", 502
+            )
+        logger.info("schema_lookup tool_calls=1 tables=%d", len(calls[0].tables))
+        return answer

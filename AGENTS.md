@@ -12,14 +12,21 @@ about Steam games using PostgreSQL.
   under [ADR 002](docs/decisions/002-catalog-source.md). Fronkon JSON is excluded
   from the import and is not a fallback. Read the [catalog import design](docs/design/catalog-import.md)
   before implementing March mappings; the older 2019 mappings are historical.
-- Python and PostgreSQL are specified. Track the web framework and orchestration decision in [#41](https://github.com/farisabujolban/lootern/issues/41); do not assume an open decision is approved.
+- Python and PostgreSQL are specified. Application ADRs 004–010 and the
+  [full chat design](docs/design/chat-application.md) are available in this
+  repository. The synthetic proof of concept implements the core stack;
+  the full behavior remains unfinished. Track unresolved decisions in #41–#43
+  and do not infer approval from an imported design or an open issue.
 - The database demonstration planned for October 23 includes DDL, SQL INSERT data, SELECT and INSERT/UPDATE/DELETE examples, a report, and a PostgreSQL console demonstration.
 
 ## Run locally
 
 Use `.agents/skills/run-project/SKILL.md` when asked to start or verify this
-project. The current runnable component is PostgreSQL; the Python app has
-not been implemented. [The README](README.md#run-the-database) contains teammate setup and
+project. The normal Compose setup runs PostgreSQL. This branch also has a separate
+minimal integration proof of concept; follow
+`experiments/integration-poc/README.md` for its application and fixture setup.
+Its built app uses the `app` Compose profile and one FastAPI/React image; keep
+fixture maintenance explicit and never pass owner credentials to the app. [The README](README.md#run-the-database) contains teammate setup and
 console instructions.
 
 `compose.yaml` defines the local database setup, which is merged into `main`.
@@ -29,7 +36,7 @@ Actual settings come from the local environment and Compose configuration.
 ## LLM Agent Requirements
 
 - Support game search/filtering, title comparisons, catalog/player trends, and recommendations based on shared genres or tags. Example requests are in [the proposal](docs/proposal.md).
-- Access PostgreSQL through the proposed tools: `get_database_schema()` for available tables/columns, `search_games(keywords, filters)` for structured searches, and `execute_sql(query)` for analytical queries. These tools are not implemented yet.
+- Access PostgreSQL through the proposed tools: `get_database_schema()` for available tables/columns, `search_games(keywords, filters)` for structured searches, and `execute_sql(query)` for analytical queries. Only schema lookup is implemented in the synthetic proof of concept; search and analytical SQL remain unimplemented.
 - Use parameterized queries for structured search inputs. Validate generated analytical SQL as read-only before execution; a statement beginning with SELECT alone is not sufficient validation. Use a restricted database role for the analytical tool.
 - Read-only analysis can include filters, joins, grouping, aggregations, and rankings against available data. The analytical tool must not perform writes, schema changes, or operations with side effects. Database INSERT/UPDATE/DELETE demonstrations are separate from this tool.
 - Base answers on retrieved results. Explain empty results, missing data, and coverage limitations rather than inventing values or claiming a complete catalog.
@@ -39,9 +46,9 @@ Actual settings come from the local environment and Compose configuration.
 ### Implementation dependencies
 
 The catalog choice is recorded; March field mappings and the relational schema
-must be finalized before loaders and queries against real data. Agent integration
-also needs an orchestration choice and defined tool contracts. Those later
-agent choices do not block the database work or independent research.
+must be finalized before loaders and queries against real data. The proof of concept uses LangChain, but production agent integration
+still needs finalized tool contracts and database permissions. Those later
+agent details do not block the database work or independent research.
 
 ## Working conventions
 

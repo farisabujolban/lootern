@@ -24,3 +24,10 @@ __pycache__/
 *.tmp
 *.swp
 Thumbs.db
+
+# Integration proof-of-concept build and test outputs.
+node_modules/
+dist/
+.turbo/
+.pytest_cache/
+*.tsbuildinfo

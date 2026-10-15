@@ -27,8 +27,40 @@ tool contracts and access controls remain #42/#43.
   persistence across container recreation, and legacy-volume reattachment using
   a disposable database. Existing databases were preserved. See
   [the README](../README.md#verification) for the test scope and results.
-- The Python application and agent tools have not been implemented.
+- A [minimal integration proof of concept](design/database-access.md) connects
+  React, FastAPI, LangChain/Gemini, one schema tool, Psycopg, and an isolated
+  PostgreSQL fixture. [Setup](../experiments/integration-poc/README.md) and
+  [verification](../experiments/integration-poc/verification.md) cover host
+  development and one built FastAPI/React image. Production game SQL, imports,
+  search, analytical SQL, and conversation history remain unimplemented.
 - The entity–relationship (ER) model and its relationships are described in [the proposal](proposal.md#data-model-and-er-design). The relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
+
+## Application architecture and proof of concept
+
+The records below document the framework and delivery choices for #41. The
+[expanded chat design](design/chat-application.md) describes future behavior;
+the [minimal integration design](design/database-access.md) defines the
+implemented experiment. The proof of concept uses one synthetic Game row,
+read-only schema inspection, and Gemini 3.5 Flash-Lite as the default. It does
+not establish that the full application or production data model is complete.
+
+| Record | Architectural choice |
+| --- | --- |
+| [ADR 004](decisions/004-use-psycopg3.md) | Psycopg 3 and explicit SQL. |
+| [ADR 005](decisions/005-use-langchain.md) | LangChain for model/tool orchestration. |
+| [ADR 006](decisions/006-use-fastapi.md) | FastAPI, typed chat/OpenAPI, and built assets. |
+| [ADR 007](decisions/007-use-react-typescript-vite.md) | React, TypeScript, Vite, and proposed shadcn/ui controls. |
+| [ADR 008](decisions/008-use-pnpm-uv-turborepo.md) | One repository with pnpm, uv, and Turborepo. |
+| [ADR 009](decisions/009-use-alembic-sql-migrations.md) | Alembic with handwritten SQL revisions. |
+| [ADR 010](decisions/010-containerize-built-application.md) | One FastAPI/React image beside PostgreSQL. |
+
+The fixture has its own migrations, restricted reader, and Compose volume.
+Migrations and seed loading are explicit maintenance actions. The built app
+runs through the isolated Compose `app` profile and receives only reader
+credentials. Local developer commands and lockfiles are implemented. Expanded
+CI, React Doctor, Python static type checking, frontend tests, and shadcn/ui
+implementation remain follow-up work. Production tool policy and grants
+remain #42/#43; the original submitted data-scope questions remain independent.
 
 ## Decision tracking
 
