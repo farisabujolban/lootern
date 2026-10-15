@@ -19,6 +19,13 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-commit, pre-push]
+      - id: web-check
+        name: Frontend types, Tailwind classes, and formatting
+        entry: pnpm --filter @lootern/web check
+        language: system
+        files: ^(apps/web/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$)
+        pass_filenames: false
+        stages: [pre-push]
       - id: commitizen
         name: Conventional commit message
         entry: uv run --locked --no-sync cz check --commit-msg-file

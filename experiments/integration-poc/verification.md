@@ -42,3 +42,18 @@ The isolated Compose `app` profile ran on loopback port 8080 beside the existing
 A real browser question completed the LangChain/Gemini 3.5 Flash-Lite pipeline with HTTP 200 and one schema-tool call. Host Vite/FastAPI processes were then stopped. Only the app container was recreated and became healthy; the database container ID and mounted volume were unchanged, and the one synthetic row passed the Psycopg check. Another real browser request succeeded after replacement, confirming the pipeline did not depend on the host development servers.
 
 Ruff lint/format and frontend TypeScript checks passed, and all 15 automated cases passed. Added cases cover reader-only container settings and service-network connectivity, missing-asset startup rejection, and health behavior without provider calls. The normal project Compose file, existing credentials, production SQL, raw inputs, and other projects' database containers were preserved. Application startup performed no migrations, seeding, or resets. Windows/WSL 2, Linux/AMD64, hosted CI, and public deployment were not exercised.
+
+## Tailwind styling and checks, October 15, 2026
+
+The page now uses Tailwind CSS 4 through Vite, following ADR 007. A frozen pnpm
+install, root `pnpm check`, root `pnpm build`, hook configuration validation,
+and the frontend pre-push hook passed. Deliberate class errors confirmed that
+unknown, conflicting, duplicate, deprecated, and noncanonical classes fail lint.
+The Prettier plugin sorted class lists and produced repeatable output.
+
+Browser inspection covered the built page at desktop size and a 390-pixel
+viewport, with no horizontal overflow at that width. A whitespace-only question
+kept submission disabled. The existing Dockerfile built the Tailwind frontend
+successfully for Linux/ARM64 in a separately tagged image. Running application
+and database containers were preserved. Backend tests and live Gemini requests
+were not rerun for this styling and tooling change.

@@ -43,7 +43,7 @@ uv owns Python dependencies in the existing root `pyproject.toml` and `uv.lock`,
 
 pnpm owns frontend dependencies and Turborepo. The API's `package.json` supplies task scripts that invoke uv with the root project and explicit API import paths; it lists no Python libraries as JavaScript dependencies. Pin supported Node, pnpm, and Turborepo versions during implementation.
 
-Provide root `pnpm dev`, `pnpm build`, `pnpm check`, and `pnpm test` commands. Turborepo dispatches the app scripts: development starts Vite and FastAPI; build produces the web assets; check runs the existing Python checks and frontend type checks; test runs the focused proof-of-concept checks. There is no artificial Python build task. This follows [Turborepo task configuration](https://turborepo.dev/docs/crafting-your-repository/configuring-tasks).
+Provide root `pnpm dev`, `pnpm build`, `pnpm check`, and `pnpm test` commands. Turborepo dispatches the app scripts: development starts Vite and FastAPI; build produces the web assets; check runs the existing Python checks and frontend type, Tailwind class, and formatting checks; test runs the focused proof-of-concept checks. There is no artificial Python build task. This follows [Turborepo task configuration](https://turborepo.dev/docs/crafting-your-repository/configuring-tasks).
 
 Development tasks are persistent and uncached. Initially leave build, checks, and tests uncached too, avoiding cache configuration work in this MVP. Live database/provider checks must execute each time. Backend settings are passed only to backend tasks and never exposed as frontend build variables. Migration and seed commands remain explicit maintenance actions outside `dev` and application startup.
 

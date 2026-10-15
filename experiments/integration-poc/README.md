@@ -90,7 +90,28 @@ pnpm build
 pnpm start
 ```
 
-`check` runs root Ruff checks and frontend TypeScript checks. `test` creates and removes uniquely named disposable databases on the fixture server, tests the two migrations and failed-migration rollback, verifies reader write denial, and exercises LangChain and API contracts with a deterministic test model. It makes no paid provider calls. The live browser/Swagger check is separate.
+`check` runs root Ruff checks and frontend TypeScript, Tailwind class, and
+formatting checks. The frontend uses Tailwind CSS through its Vite plugin,
+following [ADR 007](../../docs/decisions/007-use-react-typescript-vite.md).
+Colors are defined in `apps/web/src/index.css`; layout and interaction styles
+use utility classes in the React components. shadcn/ui controls remain future work.
+
+`pnpm --filter @lootern/web lint` rejects unknown, conflicting, duplicate,
+deprecated, and noncanonical classes. `pnpm --filter @lootern/web lint:fix`
+applies available fixes. `pnpm --filter @lootern/web format` formats frontend
+source and sorts classes using the official Tailwind Prettier plugin.
+Run `pnpm --filter @lootern/web check` after fixing. Class names must be complete
+strings rather than concatenated fragments so Tailwind can detect them.
+
+The installed pre-push hook runs these checks when frontend source or workspace
+dependencies change. The `Frontend quality` CI workflow also checks and builds
+the frontend from the frozen pnpm lockfile. These checks need no provider key
+or database.
+
+`test` creates and removes uniquely named disposable databases on the fixture
+server, tests the two migrations and failed-migration rollback, verifies reader
+write denial, and exercises LangChain and API contracts with a deterministic
+test model. It makes no paid provider calls. The live browser/Swagger check is separate.
 
 `build` builds only the web assets. `start` serves them with FastAPI at [the built app](http://127.0.0.1:8000/). Stop an existing development API before using `start` on the same port. Turborepo coordinates development and checks; uv owns the root `.venv`. All tasks are uncached in this MVP. Migrations and seed loading never run at application startup.
 

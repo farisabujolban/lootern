@@ -62,7 +62,9 @@ not establish that the full application or production data model is complete.
 The fixture has its own migrations, restricted reader, and Compose volume.
 Migrations and seed loading are explicit maintenance actions. The built app
 runs through the isolated Compose `app` profile and receives only reader
-credentials. Local developer commands and lockfiles are implemented. Expanded
+credentials. Local developer commands, lockfiles, Tailwind styling, and frontend
+class/format checks are implemented. The frontend CI job checks types, classes,
+and formatting, then builds the static assets. Backend test
 CI, React Doctor, Python static type checking, frontend tests, and shadcn/ui
 implementation remain follow-up work. Production tool policy and grants
 remain #42/#43; the original submitted data-scope questions remain independent.

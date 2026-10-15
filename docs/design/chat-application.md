@@ -26,6 +26,8 @@ React, FastAPI, LangChain/Gemini, Psycopg, and an isolated PostgreSQL fixture.
 It implements schema inspection, typed requests, fixture migrations, and the
 pnpm/uv/Turborepo workflow. Its [verification report](../../experiments/integration-poc/verification.md)
 records local checks. It accepts empty history and returns plain-text answers.
+The chat page uses Tailwind CSS through Vite. Its checks validate utility
+classes and formatting; shadcn/ui controls still need implementation.
 
 This document describes the expanded application. Search, analytical SQL,
 conversation history, Markdown answers, and shadcn/ui controls remain
