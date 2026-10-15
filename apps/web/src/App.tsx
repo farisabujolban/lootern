@@ -42,22 +42,22 @@ export default function App() {
                 >
                     lootern<span className="text-brand-accent">.</span>
                 </a>
-                <span className="rounded-full border border-badge-border px-3 py-1.75 text-xs text-badge">
-                    Synthetic data
-                </span>
             </header>
             <section className="mt-18.5 mb-8.25 max-[500px]:mt-12.5">
-                <p className="my-[1em] text-[11px] font-[650] tracking-[2px] text-eyebrow">
-                    INTEGRATION PROOF OF CONCEPT
+                <p className="my-[1em] text-xs leading-[1.6] text-footer">
+                    No March catalog is loaded. This page inspects a disposable
+                    fixture schema.
                 </p>
                 <h1 className="my-4.75 text-[clamp(35px,6vw,57px)] leading-[1.1] font-semibold tracking-[-2px]">
                     A first look inside
                     <br />
                     your database.
                 </h1>
-                <p className="my-[1em] max-w-133.75 text-base leading-[1.65] text-description">
+                <p className="my-[1em] max-w-133.75 text-base leading-[1.65] font-normal text-description">
                     Ask about the available tables and columns. One agent, one
-                    schema tool, and a real PostgreSQL connection.
+                    schema tool, and a real PostgreSQL connection. This demo
+                    uses synthetic data because it is an integration proof of
+                    concept.
                 </p>
             </section>
             <QuestionForm
@@ -82,10 +82,6 @@ export default function App() {
                 )}
                 {result && <SchemaAnswer result={result} />}
             </section>
-            <footer className="pt-5.5 text-xs leading-[1.6] text-footer">
-                No March catalog is loaded. This page inspects a disposable
-                fixture schema.
-            </footer>
         </main>
     )
 }
