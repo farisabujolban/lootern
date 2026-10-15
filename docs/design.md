@@ -67,6 +67,23 @@ CI, React Doctor, Python static type checking, frontend tests, and shadcn/ui
 implementation remain follow-up work. Production tool policy and grants
 remain #42/#43; the original submitted data-scope questions remain independent.
 
+## Development checks and implementation order
+
+The [development quality design](design/development-quality.md) inventories
+existing checks and defines the remaining work in implementation order, with
+the ADR and application-design references for each step. Its October 15, 2026
+baseline distinguishes `main` from unmerged
+[PR #55](https://github.com/farisabujolban/lootern/pull/55), which supplies
+Tailwind/Prettier checks, frontend CI, and shadcn/ui controls.
+
+Start by extending that frontend lint setup, then automate backend/frontend
+tests and built startup. Add Python types and dependency checks, security
+scans, and unused-code review next. Migrate settings behind the startup tests;
+coverage, Vulture, and generated TypeScript follow their stated prerequisites.
+These are implementation details under ADRs 006–008 and 010, with database and
+agent test boundaries under ADRs 004, 005, and 009. The plan adds no new ADR,
+implemented tool, coverage threshold, or branch-protection policy.
+
 ## Decision tracking
 
 Issues track unresolved work. Architecture Decision Records (ADRs) explain

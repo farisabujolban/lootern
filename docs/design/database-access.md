@@ -126,6 +126,28 @@ Run a focused set of checks:
 
 A deterministic model substitute can test error and contract handling without provider cost. The successful full-pipeline check must also run against the real configured provider. Record actual checks in the implementation PR; drafting this design establishes no passed runtime checks.
 
+### Automated follow-up checks
+
+The [development quality plan](development-quality.md#implementation-order)
+extends this implemented fixture without broadening its data or tool scope.
+Use its [test and startup criteria](development-quality.md#tests-and-built-startup)
+to run the existing pytest suite in CI, add focused frontend tests, and verify
+the built image. Routine CI uses deterministic provider substitutes; live
+Gemini verification remains a separate explicit check.
+
+Provision a disposable PostgreSQL instance with job-local owner and reader
+credentials. The test owner must be able to create/drop the suite's temporary
+databases; the application reader must remain unable to write. Setup,
+migrations, grants, and seed loading are explicit test maintenance actions,
+never application startup behavior. Fail on missing integration prerequisites
+rather than reporting a pass from skipped database checks.
+
+The [settings migration](development-quality.md#settings-migration) must preserve
+root `.env`, fixture `.env`, then process-environment precedence, provider-key
+fallback, database safety checks, and maintenance-only owner requirements.
+Test those behaviors before changing the loader. Do not use developer secrets
+or volumes for hosted tests or infer real-catalog readiness from `/health`.
+
 Preserve production SQL, March inputs, and existing database volumes. When teammates supply the real schema, adapt the schema tool's permitted namespace and rerun the same integration request. Do not stamp a production database with the fixture history or promote the synthetic row into real data.
 
 ## Container delivery for the same experiment

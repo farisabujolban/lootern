@@ -176,6 +176,12 @@ module, with contract checks. Revisit generation once the implemented schema
 is stable; choosing a generator, pinning it, and wiring regeneration into
 Turborepo would add a separate build obligation.
 
+The [later-checks plan](development-quality.md#later-checks) defines the
+conditions for revisiting generation, including schema export without live
+services, reproducible output, and a CI drift check. OpenAPI already exists;
+generated TypeScript remains separate work. Retain runtime response validation
+even if the frontend types later come from a generator.
+
 ## Tool contracts and database boundary
 
 Use validated Python input models and one tool-result envelope. Success
@@ -342,6 +348,41 @@ settings from an explicit location; do not depend on the launch directory.
 Pass required shell variables only to API tasks. Never put secrets in `VITE_*`
 variables or expose backend environment files to the web build.
 
+### Backend configuration and validation
+
+The proof of concept currently uses a dataclass and manual environment loading
+in [settings.py](../../apps/api/app/settings.py). API request/response and
+schema-result models already use Pydantic. The
+[settings migration plan](development-quality.md#settings-migration) introduces
+Pydantic Settings after automated startup tests exist; the migration is not
+implemented by this design update.
+
+Preserve root-file, fixture-file, then process-environment precedence for the
+fixture, both provider-key names and their precedence, model fallback, and
+port/database safety checks. Normal application startup requires application
+credentials; owner credentials belong only to explicit maintenance. Preserve
+secret-safe errors and the current distinction between development startup and
+required built-application startup. Confirm loading from explicit paths without
+requiring secrets merely to import the module. Production configuration must
+follow the finalized production database design rather than inheriting fixture
+credentials or names.
+
+### Automated development checks
+
+The [development quality design](development-quality.md) owns the detailed
+tool selection, ordering, and acceptance criteria under ADRs 006–008 and 010.
+Extend the existing task wrappers and pre-commit coordination. The plan reuses
+#55's Tailwind-aware ESLint and Prettier setup, adds general/type-aware rules,
+Hooks and JSX accessibility checks, and keeps TypeScript strict checking
+explicit. Vitest covers frontend interactions; pytest covers HTTP, agent, and
+database behavior with deterministic provider substitutes in routine CI.
+
+Python mypy/deptry checks, selected Ruff rules, and pip-audit/Gitleaks extend
+the workflow in separate increments. Knip and an advisory React Doctor scan
+follow the established test entry points. Coverage and Vulture follow useful
+tests and cleanup. These checks do not implement the expanded chat features
+or establish merge enforcement. Keep Python and external-state tasks uncached.
+
 ## Container delivery
 
 [ADR 010](../decisions/010-containerize-built-application.md) selects one
@@ -448,6 +489,15 @@ application lifespan. The API test wrapper runs these checks through uv and
 Turborepo. Postman is optional if saved request collections, environment
 switching, or scripted request sequences become useful; it is not a prerequisite
 for this one chat API.
+
+Automate the [test and startup increment](development-quality.md#tests-and-built-startup)
+against an isolated PostgreSQL fixture and the built application. Run API tests
+that need no database separately from database integration tests, and require
+both groups in CI. Build and start the image without requiring live Gemini
+calls; verify page/assets/OpenAPI, invalid-input handling, and startup failures
+for missing assets or configuration. Record actual provider checks separately.
+The existing `/health` checks configured service state and built assets; it
+does not establish live database or provider connectivity.
 
 Logs record request identifier, duration, tool count, and safe error code. Do not
 log prompts, full results, generated SQL, credentials, or provider payloads

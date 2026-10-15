@@ -27,6 +27,9 @@ The production game schema and March importer remain unimplemented.
   limits, interface, and container delivery. The
   [minimal integration design](docs/design/database-access.md) explains the
   narrower implemented proof of concept.
+- [Development quality plan](docs/design/development-quality.md): existing
+  checks, ordered implementation increments, acceptance criteria, and the ADR
+  and design references for frontend/backend tooling and CI.
 - [Catalog decision](docs/decisions/002-catalog-source.md): March 2025 cleaned CSV
   as the sole catalog, with [source evidence](docs/catalog-selection.md) and a
   [planned import design](docs/design/catalog-import.md). Fronkon JSON is excluded
@@ -288,6 +291,13 @@ GitHub validates the pre-commit configuration and runs the same shared
 quality hooks on pushes and pull requests targeting `main`. The Ruff
 configuration targets Python 3.10-compatible syntax and
 excludes downloaded data and Markdown; SQL is outside these checks.
+
+The [development quality plan](docs/design/development-quality.md#implementation-order)
+describes the remaining frontend lint, test, Python type/dependency, security,
+and startup checks. Its inventory distinguishes merged behavior from the
+separate work in PR #55. The tools in that plan are not all installed or wired
+into CI. Keep the commands here aligned with verified implementation as each
+increment lands; retain pre-commit as the shared local hook coordinator.
 
 To add an agreed dependency, use `uv add package-name`; use
 `uv add --dev package-name` for development tools. Commit the updated
