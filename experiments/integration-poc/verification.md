@@ -63,7 +63,8 @@ were not rerun for this styling and tooling change.
 The chat now uses the selected Button, Textarea, ScrollArea, and Alert component
 source from shadcn/ui's New York Tailwind 4 registry. Imports use the local
 `cn()` helper and focused Radix dependencies. TypeScript and Vite resolve the
-same `@/` alias. The semantic theme retains the existing green palette.
+same `@/` alias. The semantic theme uses charcoal backgrounds, grey panels,
+off-white text, and Lootern's gold accents.
 
 Frozen pnpm installation, root `pnpm check`, root `pnpm build`, and hook
 configuration validation passed. Temporary invalid utilities in both `cn()`
