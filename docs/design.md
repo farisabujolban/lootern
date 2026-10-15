@@ -82,7 +82,7 @@ does not establish implementation; current behavior is described above.
 | Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
 | Snapshot metrics and monthly player statistics, [design](design/metrics.md) and [ADR 001](decisions/001-metrics-model.md) | [#37](https://github.com/farisabujolban/lootern/issues/37) |
 | Accepted DLC deferral, [ADR 003](decisions/003-defer-dlc.md) and [design](design/dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
-| Price/review history and scope | [#39](https://github.com/farisabujolban/lootern/issues/39) |
+| Initial price/review snapshot comparison, [design](design/price-review-comparison.md) | [#39](https://github.com/farisabujolban/lootern/issues/39) |
 | Ranking, similarity, and free-to-play definitions | [#40](https://github.com/farisabujolban/lootern/issues/40) |
 | Python framework and agent orchestration | [#41](https://github.com/farisabujolban/lootern/issues/41) |
 | Agent tool contracts and execution limits | [#42](https://github.com/farisabujolban/lootern/issues/42) |
