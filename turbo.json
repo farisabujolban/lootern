@@ -1,0 +1,41 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "tasks": {
+    "dev": {
+      "persistent": true,
+      "cache": false
+    },
+    "build": {
+      "cache": false,
+      "outputs": [
+        "dist/**"
+      ]
+    },
+    "check": {
+      "cache": false
+    },
+    "test": {
+      "cache": false
+    },
+    "@lootern/api#dev": {
+      "persistent": true,
+      "cache": false,
+      "passThroughEnv": [
+        "GOOGLE_API_KEY",
+        "GEMINI_API_KEY",
+        "GEMINI_MODEL",
+        "POC_DB_PORT",
+        "POC_DB_PASSWORD",
+        "POC_READER_PASSWORD"
+      ]
+    },
+    "@lootern/api#test": {
+      "cache": false,
+      "passThroughEnv": [
+        "POC_DB_PORT",
+        "POC_DB_PASSWORD",
+        "POC_READER_PASSWORD"
+      ]
+    }
+  }
+}

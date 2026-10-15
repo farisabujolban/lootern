@@ -1,42 +1,86 @@
 # Project Design
 
-Lootern is a planned Steam game explorer using a Python web interface and an
-LLM agent that retrieves PostgreSQL results. This page gives engineers reviewing
-the proposal and implementation an overview of the architecture, current
-behavior, and remaining decisions.
+Lootern helps users explore Steam games through a Python web interface and an
+LLM agent that retrieves PostgreSQL results. This page gives engineers reviewing the proposal and implementation
+an overview of the architecture, current behavior, and remaining decisions.
 
 ## Intended request flow
 
-A user asks a question. The agent selects a database tool, the backend retrieves
-PostgreSQL results, and the agent explains the answer and coverage limitations.
-Schema lookup, structured search, and analytical SQL are the proposed tools in
-the [submitted proposal](proposal.md#proposed-tools). The backend must parameterize
-search inputs and validate analytical SQL as read-only using a restricted role.
-Tool contracts and access controls remain separate work under #42/#43.
+User question → agent selects a database tool → backend retrieves PostgreSQL
+results → agent explains the answer and coverage limitations. Schema lookup,
+structured search, and analytical SQL are the proposed tools in the
+[submitted proposal](proposal.md#proposed-tools). The backend must parameterize
+search inputs and validate analytical SQL as read-only using a restricted role;
+tool contracts and access controls remain #42/#43.
 
-## Current decisions and status
+## Current decisions and implementation state
 
 - The proposal specifies PostgreSQL and a Python web interface.
+- The game catalog uses the March 2025 cleaned CSV, Kaggle version 2, as
+  selected in [ADR 002](decisions/002-catalog-source.md). Fronkon JSON is
+  excluded from the import and is not a fallback. The
+  [catalog import design](design/catalog-import.md) defines planned parsing,
+  failure handling, and first-import checks. No catalog loader is implemented.
 - The prior Docker database setup is implemented, runtime-tested, and merged
   into `main`. The proposed Lootern project/volume naming update passed local
   runtime checks on October 11, 2026: default startup, authenticated connections,
   persistence across container recreation, and legacy-volume reattachment using
   a disposable database. Existing databases were preserved. See
   [the README](../README.md#verification) for the test scope and results.
-- The Python application and agent tools have not been implemented.
-- The ER entities and relationships are described in [the proposal](proposal.md#data-model-and-er-design). The relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
+- A [minimal integration proof of concept](design/database-access.md) connects
+  React, FastAPI, LangChain/Gemini, one schema tool, Psycopg, and an isolated
+  PostgreSQL fixture. [Setup](../experiments/integration-poc/README.md) and
+  [verification](../experiments/integration-poc/verification.md) cover host
+  development and one built FastAPI/React image. Production game SQL, imports,
+  search, analytical SQL, and conversation history remain unimplemented.
+- The entity–relationship (ER) model and its relationships are described in [the proposal](proposal.md#data-model-and-er-design). The relational schema is not finalized; [schema.sql](../sql/schema.sql) is a placeholder.
+- DLC relationships and DLC-focused analytics are deferred from the current
+  implementation and database demonstration under accepted
+  [ADR 003](decisions/003-defer-dlc.md). The [DLC scope design](design/dlc-scope.md)
+  defines the model change and implementation boundaries. The original proposal
+  and ER diagram remain historical records of the submitted scope.
+
+## Application architecture and proof of concept
+
+The records below document the framework and delivery choices for #41. The
+[expanded chat design](design/chat-application.md) describes future behavior;
+the [minimal integration design](design/database-access.md) defines the
+implemented experiment. The proof of concept uses one synthetic Game row,
+read-only schema inspection, and Gemini 3.5 Flash-Lite as the default. It does
+not establish that the full application or production data model is complete.
+
+| Record | Architectural choice |
+| --- | --- |
+| [ADR 004](decisions/004-use-psycopg3.md) | Psycopg 3 and explicit SQL. |
+| [ADR 005](decisions/005-use-langchain.md) | LangChain for model/tool orchestration. |
+| [ADR 006](decisions/006-use-fastapi.md) | FastAPI, typed chat/OpenAPI, and built assets. |
+| [ADR 007](decisions/007-use-react-typescript-vite.md) | React, TypeScript, Vite, and proposed shadcn/ui controls. |
+| [ADR 008](decisions/008-use-pnpm-uv-turborepo.md) | One repository with pnpm, uv, and Turborepo. |
+| [ADR 009](decisions/009-use-alembic-sql-migrations.md) | Alembic with handwritten SQL revisions. |
+| [ADR 010](decisions/010-containerize-built-application.md) | One FastAPI/React image beside PostgreSQL. |
+
+The fixture has its own migrations, restricted reader, and Compose volume.
+Migrations and seed loading are explicit maintenance actions. The built app
+runs through the isolated Compose `app` profile and receives only reader
+credentials. Local developer commands and lockfiles are implemented. Expanded
+CI, React Doctor, Python static type checking, frontend tests, and shadcn/ui
+implementation remain follow-up work. Production tool policy and grants
+remain #42/#43; the original submitted data-scope questions remain independent.
 
 ## Decision tracking
 
-GitHub issues track unresolved decisions, owners, and completion. Record the
-agreed outcomes here once resolved; an open issue is not an approved design.
+Issues track unresolved work. Architecture Decision Records (ADRs) explain
+the choices and their lasting rationale. ADR 002 records the catalog choice,
+and ADR 003 records the accepted DLC deferral;
+other unresolved behavior remains in the linked issues. A recorded decision
+does not establish implementation; current behavior is described above.
 
 | Decision | Issue |
 | --- | --- |
-| Catalog source and compatible examples | [#35](https://github.com/farisabujolban/lootern/issues/35) |
+| March 2025 catalog — [ADR 002](decisions/002-catalog-source.md), [import design](design/catalog-import.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
 | Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
 | Snapshot metrics and monthly player statistics | [#37](https://github.com/farisabujolban/lootern/issues/37) |
-| DLC deferral — [ADR 003](decisions/003-defer-dlc.md) · [Design](design/dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
+| Accepted DLC deferral, [ADR 003](decisions/003-defer-dlc.md) and [design](design/dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
 | Price/review history and scope | [#39](https://github.com/farisabujolban/lootern/issues/39) |
 | Ranking, similarity, and free-to-play definitions | [#40](https://github.com/farisabujolban/lootern/issues/40) |
 | Python framework and agent orchestration | [#41](https://github.com/farisabujolban/lootern/issues/41) |
@@ -44,13 +88,15 @@ agreed outcomes here once resolved; an open issue is not an approved design.
 | Restricted application database role | [#43](https://github.com/farisabujolban/lootern/issues/43) |
 | Review enforcement and branch protection | [#44](https://github.com/farisabujolban/lootern/issues/44) |
 
-[Dataset inspection](dataset-inspection.md) contains the verified mappings,
-coverage limitations, and recommendations for those database decisions.
-Dataset and schema decisions come first for the database implementation; later agent choices
-do not block independent database work.
+[March catalog evidence](catalog-selection.md) and the
+[import design](design/catalog-import.md) guide the selected source's mappings
+and coverage. [Dataset inspection](dataset-inspection.md) preserves the earlier
+2019 catalog and monthly-source findings; its catalog mappings are historical.
+The database demonstration needs schema definitions, inserted data, SQL demonstrations, and a
+report. Finalize March field mappings and keys before implementing loaders and queries;
+implement and verify them in PostgreSQL. Later web/agent choices do not block
+that database work. No complete schema or loaded application is implied here.
 
 The schema, data, and query implementation tasks are tracked in the
 [Database implementation milestone](https://github.com/farisabujolban/lootern/milestone/1).
-Keep the proposal as the record of submitted scope. DLC relationships and
-DLC-focused analytics are deferred from the current implementation and
-database demonstration; the linked ADR records the rationale and evidence.
+Keep the proposal as the record of submitted scope.

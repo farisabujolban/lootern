@@ -29,6 +29,18 @@ if used, list row counts, and explain how the data covers the application.
 
 Refer to `sql/seed.sql` for the INSERT statements.
 
+The game catalog is `games_march2025_cleaned.csv`, Kaggle version 2, selected
+in [ADR 002](decisions/002-catalog-source.md). Fronkon JSON is excluded from
+the import and is not a fallback. [Catalog evidence](catalog-selection.md)
+and the [validation appendix](catalog-validation/README.md) record 89,618
+unique AppIDs, the pinned input hash, and measured coverage. The monthly join
+matches 87/98 AppIDs and 4,738/5,271 observations; unmatched handling remains #36.
+
+These are source measurements, not loaded database counts. No catalog loader
+is implemented in this branch. Follow the [import design](design/catalog-import.md),
+then record actual loaded counts, exclusions, and query results before sharing
+the report.
+
 ## SQL demonstrations
 
 For each query, describe the application task, show the SQL, and record

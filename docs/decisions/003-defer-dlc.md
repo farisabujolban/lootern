@@ -1,5 +1,7 @@
 # ADR 003: Defer DLC relationships and analytics from the current scope
 
+**Status:** Accepted.
+
 **Issue:** [#38](https://github.com/farisabujolban/lootern/issues/38)
 
 **Design:** [DLC scope deferral](../design/dlc-scope.md)
@@ -24,7 +26,7 @@ Remove `HasDLC` and its two role edges from the proposed entity–relationship (
 
 Preserve the original proposal, original ER diagram, and downloaded inputs as historical evidence. Raw `dlc_count` remains in those inputs but is excluded from the active analytical model and agent tools. No substitute additional-content ranking is selected.
 
-This resolves #38 through a documented scope revision after agreement, rather than acquisition of the missing links. Catalog selection (#35), metrics (#37), historical data (#39), and other ranking definitions (#40) remain separate.
+This resolves #38 through the accepted scope revision, rather than acquisition of the missing links. The March 2025 catalog selection is recorded separately in [ADR 002](002-catalog-source.md); metrics (#37), historical data (#39), and other ranking definitions (#40) remain separate.
 
 ## Alternatives and rationale
 

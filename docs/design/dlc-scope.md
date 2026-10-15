@@ -1,10 +1,10 @@
 # Design: Defer DLC relationships and analytics
 
-**Audience:** Project contributors reviewing the scope change and implementing the database.
+**Audience:** Project contributors implementing the accepted scope change and database.
 
 **Decision:** [ADR 003](../decisions/003-defer-dlc.md) · [Issue #38](https://github.com/farisabujolban/lootern/issues/38)
 
-The proposed change removes downloadable-content (DLC) relationships and analytics from the current implementation and database demonstration. Removing `HasDLC` from the proposed entity–relationship (ER) diagram is the main model change. The later SQL schema, imports, demonstrations, and application scope must follow it.
+The accepted change removes downloadable-content (DLC) relationships and analytics from the current implementation and database demonstration. Removing `HasDLC` from the proposed entity–relationship (ER) diagram is the main model change. The later SQL schema, imports, demonstrations, and application scope must follow it.
 
 Users retain the planned discovery, comparison, player-statistics, and genre/tag similarity functions, subject to their separately tracked data limits. DLC questions receive an explicit scope limitation rather than an unsupported ranking.
 
@@ -19,6 +19,12 @@ The [submitted proposal](https://github.com/farisabujolban/lootern/blob/92c1fff7
 At the inspected `main` revision, [schema.sql](https://github.com/farisabujolban/lootern/blob/92c1fff74bc53f1cf8c7a3806a365fba706cc91f/sql/schema.sql), [seed.sql](https://github.com/farisabujolban/lootern/blob/92c1fff74bc53f1cf8c7a3806a365fba706cc91f/sql/seed.sql), and [queries.sql](https://github.com/farisabujolban/lootern/blob/92c1fff74bc53f1cf8c7a3806a365fba706cc91f/sql/queries.sql) are placeholders. The [design index](https://github.com/farisabujolban/lootern/blob/92c1fff74bc53f1cf8c7a3806a365fba706cc91f/docs/design.md) states that the application and agent tools are not implemented. This is a planned initial-model change; no existing DLC table, endpoint, or live-data migration was identified.
 
 PR #47 separately proposes a metrics model whose full diagram retains `HasDLC`. Deferral applies independently of that proposal. The final combined model must reflect the actual outcomes of both decisions.
+
+The current `main` branch also contains the separate synthetic integration proof
+of concept from PR #51. Its [second fixture migration](../../experiments/integration-poc/migrations/versions/0002_defer_dlc.py)
+removes the fixture's DLC relationship. This does not implement the production
+game schema, March catalog import, or DLC request handling. The pinned revision
+above and the evidence appendix remain historical observations.
 
 ## Goals and requirements
 
