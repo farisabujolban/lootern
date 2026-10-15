@@ -16,8 +16,6 @@
     --color-question: #f0f3ed;
     --color-provider: #829584;
     --color-heading: #bfd0b9;
-    --color-divider: #2d3a30;
-    --color-error: #ffc5b8;
     --color-footer: #849385;
 }
 
@@ -39,6 +37,10 @@
 }
 
 @layer base {
+    * {
+        @apply border-border;
+    }
+
     :root {
         color-scheme: dark;
         --card: #17211a;
