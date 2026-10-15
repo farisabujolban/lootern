@@ -5,108 +5,105 @@
 Lootern is a planned AI-powered Steam game explorer for discovering hidden gems,
 comparing games, and exploring player statistics through natural-language queries.
 
-CSE 412 group project: a planned Python web application using an LLM agent
+A planned Python web application uses an LLM agent
 and PostgreSQL to explore Steam games through natural-language search,
 comparisons, recommendations, and player statistics.
 
-**Group:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
+**Contributors:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
+
+## Integration proof of concept
+
+This branch includes a minimal React/FastAPI/LangChain integration using one
+schema tool and an isolated PostgreSQL fixture with one synthetic row.
+Follow the [proof-of-concept setup and commands](experiments/integration-poc/README.md).
+The production game schema and March importer remain unimplemented.
 
 ## Project documents
 
 - [Proposal](docs/proposal.md): submitted application scope, entities, data sources, and agent tools.
-- [Design](docs/design.md): current decisions, implementation status, and links to decision issues.
-- [Dataset research](docs/dataset-mapping.md): inspected fields, mappings, coverage, and gaps; exact measurements are in [dataset-profile.json](docs/dataset-profile.json).
-- [Midterm report](docs/midterm-report.md): submission draft.
+- [Design](docs/design.md): repository-contained navigation for all architecture
+  records, data designs, implementation status, and decision issues.
+- [Full chat design](docs/design/chat-application.md): conversation, tools,
+  limits, interface, and container delivery. The
+  [minimal integration design](docs/design/database-access.md) explains the
+  narrower implemented proof of concept.
+- [Catalog decision](docs/decisions/002-catalog-source.md): March 2025 cleaned CSV
+  as the sole catalog, with [source evidence](docs/catalog-selection.md) and a
+  [planned import design](docs/design/catalog-import.md). Fronkon JSON is excluded
+  from the import and is not a fallback; no catalog loader is implemented.
+- [Dataset inspection](docs/dataset-inspection.md): inspected fields, mappings, coverage, and gaps; exact measurements are in [dataset-profile.json](docs/dataset-profile.json).
+- [Midterm report](docs/midterm-report.md): implementation and verification template.
 - [AI instructions](AGENTS.md): project context and working conventions.
 
 ## Project structure
 
 ```text
 lootern/
-├── README.md
-├── AGENTS.md
-├── pyproject.toml
+├── apps/
+│   ├── api/                      FastAPI, agent, schema tool, and database access
+│   └── web/                      React/TypeScript/Vite frontend
+├── experiments/integration-poc/   Isolated Compose fixture and Alembic history
+├── package.json                  Root development/build/check/test commands
+├── pnpm-workspace.yaml
+├── pnpm-lock.yaml
+├── turbo.json
+├── pyproject.toml                Root uv-managed Python dependencies
 ├── uv.lock
-├── .python-version
-├── .env.example
-├── .gitignore
-├── compose.yaml
-├── .github/
-│   ├── dependabot.yml
-│   └── workflows/python-quality.yaml
-├── .agents/skills/run-project/SKILL.md
-├── data/
-│   ├── raw/                       Original downloaded CSVs
-│   └── cleaned/                   Generated cleaning outputs
-├── scripts/
-│   ├── inspect_datasets.py        Existing dataset inspection
-│   ├── clean_data.py              Planned: normalize and validate data
-│   └── generate_inserts.py        Planned: convert cleaned records into SQL
-├── sql/
-│   ├── schema.sql
-│   ├── seed.sql
-│   └── queries.sql
-├── app/
-│   ├── main.py                    Planned: Python web interface
-│   ├── agent.py                   Planned: LLM orchestration
-│   ├── tools.py                   Planned: proposed agent tools
-│   └── database.py                Planned: connections and queries
-├── tests/
-│   ├── test_clean_data.py         Planned: cleaning checks
-│   └── test_tools.py              Planned: agent tool checks
+├── compose.yaml                  Normal project PostgreSQL service
+├── data/{raw,cleaned}/            Ignored inputs and generated outputs
+├── scripts/                      Data validation and fixture tools
+├── sql/                          Production schema/seed/queries, still placeholders
+├── tests/test_poc.py              Focused backend proof-of-concept tests
 └── docs/
-    ├── proposal.md
-    ├── design.md
-    ├── dataset-mapping.md
-    ├── dataset-profile.json
-    ├── midterm-report.md
-    └── diagrams/
-        └── er-diagram.png         Planned: exported ER diagram
+    ├── design.md                 Design and implementation navigation
+    ├── decisions/                Catalog and application ADRs
+    ├── design/                   Application and data designs
+    ├── diagrams/                 Original conceptual model
+    └── midterm-report.md          Demonstration report template
 ```
 
-Files marked planned will be added when their implementation begins.
-Empty folders contain `.gitkeep` markers so they appear in fresh clones.
-Dataset files in `data/raw/` and `data/cleaned/` are excluded from Git;
-keep the original inputs unchanged and write cleaning outputs separately.
-Final submission materials will be added under `docs/` when needed.
+Dataset files in `data/raw/` and `data/cleaned/` are excluded from Git.
+Keep original inputs unchanged and write cleaning outputs separately. The
+selected `games_march2025_cleaned.csv` belongs in `data/raw/`, with the pinned
+fingerprint in [catalog evidence](docs/catalog-selection.md). Its availability
+on disk does not establish a database import.
 
-The planned data flow is:
-
-```text
-raw CSVs -> clean_data.py -> cleaned records -> generate_inserts.py
-         -> sql/seed.sql -> PostgreSQL
-```
-
-Basic cleaning can proceed independently. Table mapping and insert generation
-must follow the agreed relational schema. Application files remain independent
-of the Python web framework until the group selects one.
+Cleaning, table mapping, insert generation, and application tools must follow
+the final relational schema and the [March import design](docs/design/catalog-import.md).
+The proof-of-concept Dockerfile and isolated Compose app service are implemented;
+production game analysis remains separate work.
 
 ## Milestones
 
-### Midterm - October 23
+### Database demonstration - October 23
 
-- `sql/schema.sql`: ER-to-relational DDL, including keys and constraints (4 points).
-- `sql/seed.sql`: SQL INSERT statements to populate the database (4 points).
-- `sql/queries.sql`: multiple SELECT queries and INSERT/UPDATE/DELETE examples supporting the proposal (4 points).
+- `sql/schema.sql`: ER-to-relational DDL, including keys and constraints.
+- `sql/seed.sql`: SQL INSERT statements to populate the database.
+- `sql/queries.sql`: multiple SELECT queries and INSERT/UPDATE/DELETE examples supporting the proposal.
 - `docs/midterm-report.md`: report explaining the design, data, and demonstrated results.
 
 Demonstrate the SQL in a PostgreSQL console. This phase does not require a GUI.
 
-### Application and final submission
+### Application delivery
 
 Implement the Python interface, agent, and database tools after agreeing on
-the relevant design choices. Record final requirements and deadlines when
-provided by the instructor. The submitted proposal is preserved separately
+the relevant design choices. Track remaining requirements and delivery dates in project issues. The submitted proposal is preserved separately
 from evolving implementation decisions.
 
 ## Run the database
 
 The Docker setup is merged into `main`. It uses the official PostgreSQL
 17.11 Bookworm image with a persistent volume.
-The Compose project identifier remains `cse412-steam` to preserve access to
-existing local database volumes across the Lootern rename.
-Only PostgreSQL is runnable so far; the Python app is not implemented.
-No custom Docker image is needed, and no schema or data loads automatically.
+The Compose project identifier is `lootern`. New installations use
+`lootern_postgres_data`; existing installations can select their current volume
+with `POSTGRES_VOLUME_NAME` in `.env`. Follow the transition steps below before
+starting an existing installation with this configuration.
+This Compose file runs PostgreSQL for the normal project. The separate
+[integration proof of concept](experiments/integration-poc/README.md) has its own
+database and application startup.
+This normal database setup needs no custom image and loads no schema or data
+automatically. The separate proof of concept has a
+[built app image](experiments/integration-poc/README.md#run-the-built-application-in-docker).
 
 For AI-assisted startup, open this repository in Codex and ask to use
 `$run-project`. The manual instructions follow.
@@ -139,6 +136,23 @@ server to accept connections. PostgreSQL is exposed on `127.0.0.1` only.
 If port 5433 is occupied, change POSTGRES_PORT in `.env` and run the startup
 command again.
 
+### Retain an existing database volume
+
+Before starting this configuration on an existing installation, identify its
+database container with `docker ps -a` and inspect its mounts with
+`docker inspect <existing-db-container>`. Record the named volume mounted at
+`/var/lib/postgresql/data`, back up important data, and set
+`POSTGRES_VOLUME_NAME` in the existing `.env` to that exact volume name.
+Stop the existing database container before starting the new Compose project
+so two PostgreSQL servers cannot mount the same data directory. Preserve the
+existing database credentials and port settings.
+
+Run `docker compose config --quiet`, then the startup commands above. Verify
+the mounted volume and expected tables through the console before using it.
+If the volume setting is omitted, Compose creates a new empty database volume;
+it does not migrate or delete the old one. To recover, stop the new container,
+correct the setting, and restart. Do not delete either volume during this check.
+
 ### Open the PostgreSQL console
 
 ```sh
@@ -155,7 +169,7 @@ SELECT current_database(), current_user;
 ```
 
 No application tables exist until the group implements and runs the schema.
-This console is suitable for the midterm demonstration.
+This console is suitable for the database demonstration.
 
 ### Run agreed SQL files manually
 
@@ -212,10 +226,27 @@ change existing accounts, or intentionally initialize a fresh volume.
 
 ### Verification
 
-Verified locally on October 6, 2026: configuration validation, healthy
+The prior database configuration was verified locally on October 6, 2026:
+configuration validation, healthy
 PostgreSQL 17.11 startup, console and password-authenticated connections,
 host access on port 5433, and data persistence across container recreation.
 The disposable test database was removed; no application tables were loaded.
+The Lootern project/volume naming update was verified locally on October 11,
+2026 with Docker Engine 29.8.2, Compose 5.5.1, and PostgreSQL 17.11:
+
+- The default `lootern` project and `lootern_postgres_data` volume started healthy.
+- Console SQL, password-authenticated TCP, and access through a temporary
+  published loopback port passed. No application tables loaded automatically.
+- A marker table survived container removal and recreation on the default volume.
+- A disposable database created with the prior Compose configuration was stopped,
+  then reattached through `POSTGRES_VOLUME_NAME` under a different project name.
+  The exact volume, marker data, database name, user, and credentials were retained.
+
+The tested Compose file is identical across PRs #46, #47, and #49. Tests used
+temporary ports and disposable volumes; they did not migrate the existing
+project database. All test containers and volumes were removed, and existing
+container identities, states, mounts, and volume names were unchanged.
+Schema, data imports, queries, and application behavior remain unimplemented.
 
 ### References
 
@@ -307,7 +338,7 @@ protection is enabled. The enforcement decision and follow-up are tracked in
 [#44](https://github.com/farisabujolban/lootern/issues/44); this restriction
 is not active yet.
 
-## Group workflow
+## Contributor workflow
 
 1. Agree on database names and data mappings before finalizing SQL work.
 2. Assign owners for database work, application features, verification, and reports.

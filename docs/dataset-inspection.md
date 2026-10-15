@@ -1,7 +1,15 @@
 # Dataset Inspection and ER Mapping
 
 Inspected October 6, 2026. This is research for the group's design discussion;
-the mappings below are recommendations, not an approved schema.
+the original inspection below remains source evidence. The initial metrics
+model is specified in the [metrics contract](design/metrics.md). Catalog
+selection and DLC scope follow ADRs 002 and 003; remaining mappings are
+recommendations until their decisions are resolved.
+
+An October 7 follow-up compared newer sources and fully validated the two
+leading candidates. See the [source decision](catalog-selection.md) and
+[validation appendix](catalog-validation/README.md). The original measurements
+and mappings below describe the 2019 catalog and monthly source.
 
 ## What was inspected
 
@@ -13,11 +21,13 @@ Steam Store Games archive. No database was created or populated.
 | --- | --- | --- |
 | [Steam Store Games](https://www.kaggle.com/datasets/nikdavis/steam-store-games) | 27,075 rows, 18 columns, unique AppIDs; release dates June 30, 1997-May 1, 2019 | Full main CSV profiled; supplemental CSV headers checked |
 | [Steam Player Data](https://www.kaggle.com/datasets/jackogozaly/steam-player-data) | 5,271 monthly rows for 98 distinct AppIDs, July 2012-September 2021 | Full CSV profiled |
-| [Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) | Metadata lists cleaned/full CSVs for May 2024 and March 2025, approximately 422-471 MB each | File metadata only; columns and rows remain unverified |
+| [Steam Games Dataset 2025](https://www.kaggle.com/datasets/artermiloff/steam-games-dataset) | March 2025 cleaned CSV: 89,618 unique AppIDs, 47 columns | Full-file follow-up validated; see the source decision. Other variants remain metadata-only |
 
-The newer optional dataset may address catalog age, but its title alone
-does not establish compatibility or coverage. Do not select it without
-checking its fields and sample records.
+The selected catalog is the March 2025 cleaned CSV, Kaggle version 2, under
+[ADR 002](decisions/002-catalog-source.md). Fronkon JSON is excluded from the
+import and is not a fallback. The [catalog import design](design/catalog-import.md)
+describes March's fields and planned transformations; the 2019 mappings below
+remain historical evidence. The older catalog's GBP provenance does not transfer.
 
 ## Proposed field mappings
 
@@ -30,9 +40,10 @@ checking its fields and sample records.
 | Genre / Game-Genre | `genres` | Split semicolons and create junction records; Shooter is not an actual genre value in this CSV |
 | Tag / Game-Tag | `steamspy_tags` | Split semicolons; Shooter is represented as a tag; the supplemental steamspy_tag_data.csv offers a wider tag matrix keyed by AppID |
 | Review | `positive_ratings`, `negative_ratings` | Store aggregate counts, not individual reviews; derive total and positive percentage; protect percentage calculation against zero totals |
-| Playtime and owner estimates | `average_playtime`, `median_playtime`, `owners` | Catalog snapshot measurements; owner values are ranges, not exact counts; verify playtime units before labeling |
-| Monthly PlayerStats | `URL`, `Date`, `Avg_players`, `Peak_Players` in Valve_Player_Data.csv | Extract AppID from URL; use Date as month; store average concurrent players separately from playtime, plus peak concurrent players |
-| DLC / HasDLC | No DLC IDs or base-game links in inspected primary files | Needs another source or explicitly labeled synthetic data |
+| GameSnapshotMetrics | `average_playtime`, `median_playtime`, `owners` | Separate snapshot table keyed by AppID/source snapshot; verified playtime in minutes, ambiguous zeros as NULL with quality reasons, owner lower/upper bounds. March needs its own verified mapping; historical Fronkon evidence does not establish March semantics. |
+| MonthlyPlayerStats | `URL`, `Date`, `Avg_players`, `Peak_Players` in Valve_Player_Data.csv | Extract AppID; key AppID/month; decimal average and integer peak concurrent players, with source-snapshot provenance. Derive changes only across adjacent calendar months. |
+| SourceSnapshot | Dataset source/version, file SHA-256, known acquisition and observation metadata | Reusable source-artifact record; unknown observation dates stay NULL and acquisition times remain separate. See the metrics contract for keys and temporal rules. |
+| DLC / HasDLC | No DLC IDs or base-game links in inspected primary files | Deferred from the current analytical model and import scope; [ADR 003](decisions/003-defer-dlc.md) · [Design](design/dlc-scope.md) |
 
 The catalog also supplies `english`, `categories`, and `achievements`.
 These are optional additions to discuss rather than existing ER requirements.
@@ -63,7 +74,7 @@ The main catalog CSV has no observation timestamp, price history, or review hist
 | Games similar to Stardew Valley | Yes; AppID 413150 is present and tags/genres are available | [Similarity rules #40](https://github.com/farisabujolban/lootern/issues/40) |
 | Best-rated free-to-play shooter | Partially; price, reviews, free-to-play genre and Shooter tag are available | [Free-to-play and ranking rules #40](https://github.com/farisabujolban/lootern/issues/40) |
 | Pricing and review trends for Hades and Hollow Knight | No; Hades is absent, Hollow Knight (367520) is present, and neither primary source supplies price/review history | [Catalog selection #35](https://github.com/farisabujolban/lootern/issues/35), [historical-data scope #39](https://github.com/farisabujolban/lootern/issues/39) |
-| Developers with most DLC relative to base games | No DLC relationship data | [DLC data and scope #38](https://github.com/farisabujolban/lootern/issues/38) |
+| Developers with most DLC relative to base games | No DLC relationship data; deferred from the active examples | [DLC deferral #38](https://github.com/farisabujolban/lootern/issues/38) · [ADR 003](decisions/003-defer-dlc.md) |
 
 ## Design follow-up
 
