@@ -26,10 +26,13 @@ React, FastAPI, LangChain/Gemini, Psycopg, and an isolated PostgreSQL fixture.
 It implements schema inspection, typed requests, fixture migrations, and the
 pnpm/uv/Turborepo workflow. Its [verification report](../../experiments/integration-poc/verification.md)
 records local checks. It accepts empty history and returns plain-text answers.
+The chat page uses Tailwind CSS through Vite and selected shadcn/ui Button,
+Textarea, ScrollArea, and Alert components. Its checks validate utility classes
+and formatting, including class lists in `cn()` and `cva()`.
 
 This document describes the expanded application. Search, analytical SQL,
-conversation history, Markdown answers, and shadcn/ui controls remain
-implementation work. The fixture now also runs in one FastAPI/React image under
+conversation history, and Markdown answers remain implementation work.
+The fixture now also runs in one FastAPI/React image under
 ADR 010; production database setup and full application delivery remain future work. Production SQL is still a
 placeholder and no March loader exists. Proposed contracts and limits below
 must not be confused with the narrower proof-of-concept behavior.
@@ -260,6 +263,14 @@ Build the conversation, message rendering, and request state in
 `src/components/chat/`. Initially use Button for send/reset/retry, Textarea
 for input, ScrollArea for the conversation, and Alert for failures or context
 limitations. A second shared UI package is unnecessary for one frontend.
+
+The proof of concept now uses these four controls for submission, question
+input, bounded answer scrolling, and failure/limitation messages. Shared source
+is in `components/ui/`; `components/chat/` owns the question form and schema
+answer layout. Limitations use a note role; failures retain the alert role.
+The existing native textarea Enter/newline behavior and single-request state
+are preserved. The expanded Enter-to-send, reset, retry, and history behavior
+below remains future work.
 
 Use an idle, pending, success, and failure state flow. Keep keyboard focus
 predictable, provide an input label, announce progress and failures, and

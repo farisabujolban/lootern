@@ -1,29 +1,64 @@
-:root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #e8eee6; background: #101814; font-synthesis: none; text-rendering: optimizeLegibility; }
-* { box-sizing: border-box; }
-body { margin: 0; min-width: 320px; }
-main { max-width: 850px; margin: 0 auto; padding: 38px 28px 30px; }
-header { display: flex; align-items: center; justify-content: space-between; }
-.brand { color: #eef1e9; text-decoration: none; font-size: 29px; font-weight: 750; letter-spacing: -1.3px; }
-.brand span { color: #cae69f; }
-.badge { color: #b9ceac; border: 1px solid #38513e; border-radius: 99px; padding: 7px 12px; font-size: 12px; }
-.intro { margin: 74px 0 33px; }
-.eyebrow { color: #acc694; font-size: 11px; letter-spacing: 2px; font-weight: 650; }
-h1 { font-size: clamp(35px, 6vw, 57px); line-height: 1.1; font-weight: 600; letter-spacing: -2px; margin: 19px 0; }
-.intro > p:last-child { color: #a5b2a6; max-width: 535px; font-size: 16px; line-height: 1.65; }
-form { border: 1px solid #354539; border-radius: 16px; padding: 22px; background: #17211a; }
-label { display: block; color: #c4d0bf; font-size: 13px; margin-bottom: 13px; }
-textarea { display: block; width: 100%; background: transparent; border: none; color: #f0f3ed; resize: vertical; font: inherit; line-height: 1.7; min-height: 84px; }
-textarea:focus-visible { outline: 2px solid #b6d28e; outline-offset: 5px; border-radius: 4px; }
-.form-footer { display: flex; gap: 15px; align-items: center; justify-content: space-between; margin-top: 18px; }
-.form-footer span { color: #829584; font-size: 12px; }
-button { border: none; background: #c6df9f; color: #172311; font: inherit; font-size: 13px; font-weight: 650; border-radius: 9px; padding: 12px 18px; cursor: pointer; }
-button:disabled { opacity: .55; cursor: default; }
-button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
-.result { margin: 27px 0; }
-h2 { font-size: 14px; color: #bfd0b9; font-weight: 600; }
-.answer { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; font-size: 14px; }
-.limitation, .muted { color: #98ab98; font-size: 13px; line-height: 1.6; }
-.limitation { margin-top: 20px; padding-top: 16px; border-top: 1px solid #2d3a30; }
-.error { color: #ffc5b8; line-height: 1.6; }
-footer { color: #849385; font-size: 12px; line-height: 1.6; padding-top: 22px; }
-@media (max-width: 500px) { main { padding: 25px 20px; } .intro { margin-top: 50px; } form { padding: 18px; } }
+@import 'tailwindcss';
+
+@theme {
+    --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+    --color-background: #121212;
+    --color-foreground: #e6e6e6;
+    --color-brand: #fbb828;
+    --color-brand-accent: #fbb828;
+    --color-badge: #bdbdbd;
+    --color-badge-border: #454545;
+    --color-eyebrow: #a3a3a3;
+    --color-description: #a3a3a3;
+    --color-panel: #1e1e1e;
+    --color-panel-border: #454545;
+    --color-label: #bdbdbd;
+    --color-question: #e6e6e6;
+    --color-provider: #a3a3a3;
+    --color-heading: #bdbdbd;
+    --color-footer: #a3a3a3;
+}
+
+@theme inline {
+    --color-card: var(--card);
+    --color-card-foreground: var(--foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--secondary);
+    --color-accent-foreground: var(--foreground);
+    --color-destructive: var(--destructive);
+    --color-border: var(--border);
+    --color-input: var(--border);
+    --color-ring: var(--ring);
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+
+    :root {
+        color-scheme: dark;
+        --card: #1e1e1e;
+        --foreground: #e6e6e6;
+        --primary: #fbb828;
+        --primary-foreground: #121212;
+        --secondary: #2b2b2b;
+        --muted: #242424;
+        --muted-foreground: #a3a3a3;
+        --destructive: #ffc5b8;
+        --border: #454545;
+        --ring: #fbb828;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+    }
+
+    body {
+        @apply min-w-80 bg-background font-sans text-foreground;
+        line-height: normal;
+    }
+}

@@ -297,22 +297,28 @@ changes; use `uv sync` when intentionally updating dependency metadata.
 ## Git hooks and commit messages
 
 Developer tools use Python and uv; Node.js and npm are not required.
-After cloning or pulling dependency changes, run:
+After cloning or pulling dependency changes, run the following. Frontend
+checks require Node 22.22.0 and pnpm 10.29.2, as described in the
+[integration setup](experiments/integration-poc/README.md#first-time-setup).
 
 ```sh
 uv sync --locked
+pnpm install --frozen-lockfile
 uv run --locked --no-sync pre-commit install
 ```
 
 The configuration installs pre-commit, pre-push, and commit-msg hooks.
 Ruff checks the repository before commits and pushes without rewriting files.
+For frontend or workspace dependency changes, the pre-push hook also runs
+TypeScript, Tailwind class, and frontend formatting checks. See the
+[frontend check and fix commands](experiments/integration-poc/README.md#checks-and-built-serving).
 Commitizen checks commit messages, for example `feat(search): add genre filters`.
 Use standard types such as `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, and
 `chore`. The previous CanCrops-specific `tests`, `types`, and `nit` aliases are
 not used; use `test`, `refactor`, or `chore` as appropriate.
 
-Hooks run tools from the existing uv environment and do not install packages.
-Refresh it with `uv sync --locked` when dependencies change. Each clone needs
+Hooks use the installed uv and pnpm tools and do not install packages.
+Refresh them with the locked install commands above when dependencies change. Each clone needs
 its own one-time `pre-commit install`. To run the same quality checks manually:
 
 ```sh

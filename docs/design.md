@@ -54,7 +54,7 @@ not establish that the full application or production data model is complete.
 | [ADR 004](decisions/004-use-psycopg3.md) | Psycopg 3 and explicit SQL. |
 | [ADR 005](decisions/005-use-langchain.md) | LangChain for model/tool orchestration. |
 | [ADR 006](decisions/006-use-fastapi.md) | FastAPI, typed chat/OpenAPI, and built assets. |
-| [ADR 007](decisions/007-use-react-typescript-vite.md) | React, TypeScript, Vite, and proposed shadcn/ui controls. |
+| [ADR 007](decisions/007-use-react-typescript-vite.md) | React, TypeScript, Vite, and selected shadcn/ui controls. |
 | [ADR 008](decisions/008-use-pnpm-uv-turborepo.md) | One repository with pnpm, uv, and Turborepo. |
 | [ADR 009](decisions/009-use-alembic-sql-migrations.md) | Alembic with handwritten SQL revisions. |
 | [ADR 010](decisions/010-containerize-built-application.md) | One FastAPI/React image beside PostgreSQL. |
@@ -62,10 +62,13 @@ not establish that the full application or production data model is complete.
 The fixture has its own migrations, restricted reader, and Compose volume.
 Migrations and seed loading are explicit maintenance actions. The built app
 runs through the isolated Compose `app` profile and receives only reader
-credentials. Local developer commands and lockfiles are implemented. Expanded
-CI, React Doctor, Python static type checking, frontend tests, and shadcn/ui
-implementation remain follow-up work. Production tool policy and grants
-remain #42/#43; the original submitted data-scope questions remain independent.
+credentials. Local developer commands, lockfiles, Tailwind styling, and frontend
+class/format checks are implemented. The chat uses shadcn/ui Button, Textarea,
+ScrollArea, and Alert components with the existing green palette. The frontend
+CI job checks types, classes, and formatting, then builds the static assets.
+Backend test CI, React Doctor, Python static type checking, and frontend tests
+remain follow-up work. Production tool policy and grants remain #42/#43;
+the original submitted data-scope questions remain independent.
 
 ## Decision tracking
 
