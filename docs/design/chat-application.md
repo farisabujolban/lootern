@@ -22,7 +22,7 @@ and similarity using genres and tags. These functions share the chat entry
 point. Database tools are internal Python functions, not public endpoints.
 
 The [minimal integration proof of concept](database-access.md) now connects
-React, FastAPI, LangChain/Gemini, Psycopg, and an isolated PostgreSQL fixture.
+React, FastAPI, a LangChain AI agent, Psycopg, and an isolated PostgreSQL fixture.
 It implements schema inspection, typed requests, fixture migrations, and the
 pnpm/uv/Turborepo workflow. Its [verification report](../../experiments/integration-poc/verification.md)
 records local checks. It accepts empty history and returns plain-text answers.
@@ -49,7 +49,7 @@ React owns visible messages, input, pending state, and error presentation.
 FastAPI validates the HTTP contract and owns request lifetime. LangChain
 coordinates model and tool exchanges. Application tools validate database
 operations, and Psycopg communicates with PostgreSQL. Gemini is the initial
-model integration; database and UI behavior do not depend on direct Gemini
+model integration; database and UI behavior do not depend on direct provider
 SDK calls.
 
 The model provider is outside the local application. It receives the
@@ -60,7 +60,7 @@ Credentials remain on the backend.
 flowchart LR
     Browser[React chat and shadcn/ui] -->|POST /api/chat| API[FastAPI]
     API --> Agent[LangChain agent]
-    Agent <-->|Model requests and tool results| Model[Gemini provider]
+    Agent <-->|Model requests and tool results| Model[AI provider]
     Agent --> Tools[Validated Python tools]
     Tools --> Driver[Psycopg 3]
     Driver --> DB[(PostgreSQL)]
@@ -222,7 +222,7 @@ The workflow runs from the repository root:
 | `pnpm api:types:verify` | Runs isolated stale/missing/formatting/export-failure probes and required request/response field probes. Also runs before pushing. |
 
 `scripts/export_openapi.py` calls `create_app().openapi()` without entering
-lifespan, starting a server, contacting PostgreSQL/Gemini, or requiring
+lifespan, starting a server, contacting PostgreSQL or an AI provider, or requiring
 credentials or built frontend assets. JSON uses sorted keys and fixed
 indentation. Both commands share one generator and formatter implementation
 in `scripts/api-types.mjs`, and remove temporary files on success and failure.
@@ -657,7 +657,7 @@ by publishing this document.
 | Correct task caching | Change web source/configuration and build-time values to verify invalidation; confirm Python and live integration tasks execute rather than replay cached success. |
 
 Use a deterministic model substitute for contract and orchestration tests,
-then opt-in live Gemini checks against known questions. Run database integration
+then opt-in live AI checks against known questions. Run database integration
 tests against a separate test database; do not reset developer data.
 
 Use Swagger UI for manual endpoint exploration and a representative request
@@ -699,7 +699,7 @@ approval is inferred here.
   schemas, and verify that validation covers the permitted SQL subset.
 - Under #43, implement and test the effective role grants and application
   credential setup before allowing model-generated queries.
-- Select the Gemini model and dependency versions, validate asynchronous
+- Select the AI model and dependency versions, validate asynchronous
   timeout/cancellation behavior, and adjust proposed bounds using measured
   questions and provider constraints.
 

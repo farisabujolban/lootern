@@ -87,7 +87,7 @@ malformed response rejection.
 PR 64 deferred adoption until the implemented request/success/error
 contract stabilized. That increment added no generator or generated files.
 It established that `create_app().openapi()` could export the schema without
-starting lifespan or contacting PostgreSQL/Gemini. Subsequent adoption needed
+starting lifespan or contacting PostgreSQL or an AI provider. Subsequent adoption needed
 a pinned generator, output ownership, export/generation/check ordering, and
 reproducible drift checks in the local pre-push suite. Remote enforcement
 remained separate under #44.

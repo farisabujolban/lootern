@@ -28,7 +28,7 @@ tool contracts and access controls remain #42/#43.
   a disposable database. Existing databases were preserved. See
   [the README](../README.md#verification) for the test scope and results.
 - A [minimal integration proof of concept](design/database-access.md) connects
-  React, FastAPI, LangChain/Gemini, one schema tool, Psycopg, and an isolated
+  React, FastAPI, a LangChain AI agent, one schema tool, Psycopg, and an isolated
   PostgreSQL fixture. [Setup](../experiments/integration-poc/README.md) and
   [verification](../experiments/integration-poc/verification.md) cover host
   development and one built FastAPI/React image. Production game SQL, imports,

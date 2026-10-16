@@ -110,7 +110,7 @@ class ChatService:
             if getattr(exc, "code", None) == 503:
                 raise AppError(
                     "provider_busy",
-                    "Gemini is temporarily busy. Please try again.",
+                    "AI is temporarily busy. Please try again.",
                     503,
                 ) from exc
             raise AppError(

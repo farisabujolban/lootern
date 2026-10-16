@@ -1,6 +1,6 @@
 # Minimal integration proof of concept
 
-Prove one complete request through React, FastAPI, a real LangChain/Gemini agent, one schema lookup tool, Psycopg 3, and PostgreSQL. Alembic creates and evolves a small disposable fixture schema. One made-up Game row is sufficient.
+Prove one complete request through React, FastAPI, a real LangChain AI agent, one schema lookup tool, Psycopg 3, and PostgreSQL. Alembic creates and evolves a small disposable fixture schema. One made-up Game row is sufficient.
 
 The proof of concept ends when a browser question causes the agent to call `get_database_schema()` and display an answer based on actual database metadata. The implementation is now available in the actual repository on `codex/minimal-integration-poc`. See the [startup instructions](../../experiments/integration-poc/README.md) and [local verification results](../../experiments/integration-poc/verification.md). This design replaces the broader fixture/search plan with the minimum needed to verify the full pipeline.
 
@@ -84,7 +84,7 @@ Open and close an async connection per invocation, use a read-only transaction, 
 
 Use bounded connection, statement, and request timeouts. Proposed starting values are 5 seconds for connection, 5 seconds for a statement, and 30 seconds for the whole agent request. These are review defaults, not measured service targets. Close resources on failures and cancellation. Do not add automatic retries or a pool.
 
-Register only this tool in LangChain. For the demonstrated schema question, require one actual tool invocation before accepting the answer. Verify tool execution with a test spy or safe event record, rather than inferring it from plausible answer text. Bound the run to one schema-tool invocation and the model turns needed to request it and produce the answer. Select a supported Gemini model and pin compatible packages during implementation.
+Register only this tool in LangChain. For the demonstrated schema question, require one actual tool invocation before accepting the answer. Verify tool execution with a test spy or safe event record, rather than inferring it from plausible answer text. Bound the run to one schema-tool invocation and the model turns needed to request it and produce the answer. Select a supported AI model and pin compatible packages during implementation.
 
 ## Typed API and real request flow
 
@@ -103,7 +103,7 @@ The complete request follows this path:
 ```mermaid
 flowchart LR
     UI[React] -->|Typed chat request| API[FastAPI]
-    API --> Agent[LangChain and Gemini]
+    API --> Agent[LangChain and AI]
     Agent --> Tool[get_database_schema]
     Tool --> Driver[Psycopg 3]
     Driver --> DB[(Disposable PostgreSQL)]
@@ -132,6 +132,6 @@ Preserve production SQL, March inputs, and existing database volumes. When teamm
 
 [ADR 010](../decisions/010-containerize-built-application.md) is implemented by the root multi-stage Dockerfile and the `app` profile in the isolated experiment's Compose file. The image builds React with locked pnpm dependencies and prepares locked Python runtime dependencies with uv. Its final process is non-root Uvicorn serving the page, assets, and API from one origin, with no Node server.
 
-The app uses `POC_DB_HOST=db` and port 5432 on the Compose network. Host development retains loopback and port 5443. Application settings require only the reader credential; maintenance calls require the owner credential separately. Container startup requires built assets and configured application settings. The `/health` probe checks these without calling Gemini or PostgreSQL.
+The app uses `POC_DB_HOST=db` and port 5432 on the Compose network. Host development retains loopback and port 5443. Application settings require only the reader credential; maintenance calls require the owner credential separately. Container startup requires built assets and configured application settings. The `/health` probe checks these without calling the AI provider or PostgreSQL.
 
 Follow the [container startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker). Fixture setup, migrations, and seeding remain explicit host actions. The normal project's Compose file, credentials, and volumes remain unchanged. Validate page/assets/OpenAPI, a live schema-tool request, non-root execution, absence of maintenance credentials and host data from the image, and preserved database identity/data after app replacement. Containerizing this fixture does not implement real catalog queries or production database delivery.

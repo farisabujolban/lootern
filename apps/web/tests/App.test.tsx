@@ -83,7 +83,7 @@ test('prevents duplicate sends while pending and renders a plain-text answer', a
 })
 
 test.each([
-    [503, 'provider_busy', 'Gemini is temporarily busy.'],
+    [503, 'provider_busy', 'AI is temporarily busy.'],
     [
         429,
         'rate_limited',

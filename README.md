@@ -266,7 +266,7 @@ A nonempty `POC_READER_PASSWORD` is required. `POC_DB_HOST` defaults to
 `127.0.0.1`, `POC_DB_PORT` defaults to 5443 and must be an integer from 1 to
 65535, and the database remains `lootern_poc`. After merging sources,
 `GOOGLE_API_KEY` takes priority over `GEMINI_API_KEY`; an empty Google key
-allows the Gemini fallback. `GEMINI_MODEL` overrides `gemini-3.5-flash-lite`.
+allows the `GEMINI_API_KEY` fallback. `GEMINI_MODEL` overrides `gemini-3.5-flash-lite`.
 Empty host and model values use their defaults. Empty or valueless ports fail
 validation. Maintenance commands additionally require `POC_DB_PASSWORD`;
 the app container receives only reader/provider credentials.
@@ -350,7 +350,7 @@ pnpm check
 pnpm api:types:verify
 ```
 
-Export and generation require neither a running app nor PostgreSQL/Gemini,
+Export and generation require neither a running app nor PostgreSQL or an AI provider,
 credentials, frontend assets, or external limiter storage. The commands use
 FastAPI's generated schema without entering application lifespan. Keep
 OpenAPI JSON temporary; commit `apps/web/src/generated/api.d.ts` with related
@@ -619,7 +619,7 @@ and separate owner/reader roles. It removes that container on success or failure
 It uses no developer volume or environment file. Missing Docker or PostgreSQL
 fails the command. `test:isolated` provisions the same server and runs root
 `pnpm test`, which dispatches both apps through Turborepo without caching.
-Tests use deterministic provider substitutes and make no Gemini calls.
+Tests use deterministic provider substitutes and make no AI provider calls.
 
 The local pre-push check runs backend and frontend tests, PostgreSQL
 integration tests, the frontend build, and production-image startup checks.
@@ -629,7 +629,7 @@ check verifies the page and referenced assets, OpenAPI and interactive docs,
 invalid-request errors, and `/health`. It checks non-root execution and startup
 failures for missing assets, missing credentials, and invalid ports. Only dummy
 application credentials reach the smoke-test container. Health does not establish
-database or provider availability. Live Gemini checks remain manual and opt-in,
+database or provider availability. Live AI checks remain manual and opt-in,
 with results recorded separately in the [experiment verification record](experiments/integration-poc/verification.md).
 
 These checks implement the existing choices in ADRs [004](docs/decisions/004-use-psycopg3.md),
