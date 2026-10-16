@@ -111,3 +111,16 @@ Revisit if SQLAlchemy becomes an unacceptable maintenance dependency,
 multiple services need a language-independent migration workflow, or schema
 ownership changes to model metadata. A replacement should preserve this
 decision in a linked successor ADR.
+
+## Application implementation status
+
+Root `alembic.ini` and `migrations/` now own the application history. The first
+two revisions are preserved from the integration database. Their successor
+implements the catalog schema and removes only the known synthetic row.
+`pnpm db:migrate` explicitly upgrades the configured database; startup does not.
+See [database access](../design/database-access.md) for upgrade and test boundaries.
+
+`sql/schema.sql` remains a course-submission placeholder rather than a second
+schema source. Generate a consolidated snapshot from a clean migrated database
+when a standalone SQL submission is needed. Seeds and demonstration queries
+remain separate explicit artifacts. No catalog loader is claimed.

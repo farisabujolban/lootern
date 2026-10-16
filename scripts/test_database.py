@@ -71,20 +71,18 @@ def main() -> int:
                 ) as connection:
                     connection.execute(
                         sql.SQL(
-                            "CREATE ROLE lootern_poc_owner LOGIN PASSWORD {} "
+                            "CREATE ROLE lootern_owner LOGIN PASSWORD {} "
                             "NOSUPERUSER CREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
                         ).format(sql.Literal(owner))
                     )
                     connection.execute(
                         sql.SQL(
-                            "CREATE ROLE lootern_poc_reader LOGIN PASSWORD {} "
+                            "CREATE ROLE lootern_reader LOGIN PASSWORD {} "
                             "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
                             "NOBYPASSRLS NOINHERIT"
                         ).format(sql.Literal(reader))
                     )
-                    connection.execute(
-                        "CREATE DATABASE lootern_poc OWNER lootern_poc_owner"
-                    )
+                    connection.execute("CREATE DATABASE steam OWNER lootern_owner")
                 break
             except psycopg.OperationalError:
                 if time.monotonic() >= deadline:
@@ -95,10 +93,13 @@ def main() -> int:
         # Process values override any local dotenv files read by Settings.load().
         environment = {
             **os.environ,
-            "POC_DB_HOST": "127.0.0.1",
-            "POC_DB_PORT": str(port),
-            "POC_DB_PASSWORD": owner,
-            "POC_READER_PASSWORD": reader,
+            "POSTGRES_HOST": "127.0.0.1",
+            "POSTGRES_PORT": str(port),
+            "POSTGRES_PASSWORD": owner,
+            "POSTGRES_DB": "steam",
+            "POSTGRES_USER": "lootern_owner",
+            "LOOTERN_READER_USER": "lootern_reader",
+            "LOOTERN_READER_PASSWORD": reader,
             "GOOGLE_API_KEY": "",
             "GEMINI_API_KEY": "",
             "LOOTERN_REQUIRE_WEB_BUILD": "0",

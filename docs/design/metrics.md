@@ -14,8 +14,8 @@ concurrent players.
 The initial contract separates those periods, preserves source identity, and keeps
 unknown values distinguishable from measured zeros. It covers metrics imports
 and query semantics, not catalog adoption, publisher ranking policy, historical
-price/review collection, or the complete schema. Tables and loaders are not yet
-implemented.
+price/review collection, or the complete schema. Tables and their constraints are implemented in revision
+`0003_application_schema`; loaders and analytical queries remain future work.
 
 ## Approach and data lifecycle
 
@@ -240,8 +240,7 @@ Absent months are absent records, not invented zero-player months.
 
 ## Validation and delivery
 
-Source definitions and the Fronkon mapping above have been inspected; executable
-schema/loader/query checks remain proposed. Validate these behaviors before
+Source definitions and the Fronkon mapping above have been inspected; schema constraints now have executable tests; loader/query checks remain proposed. Validate these behaviors before
 using metrics in demonstrations:
 
 | Requirement | Proposed acceptance check |
@@ -255,8 +254,8 @@ using metrics in demonstrations:
 Implement approved keys/constraints first, then transformations and example
 queries under #23, #26, #27, #24, #29, and #32. Verify an initial import in an
 isolated database before loading the demonstration database; preserve existing
-raw inputs and database volumes. There is no implemented PlayerStats table to
-migrate. If later schema work introduces one, document migration/recovery before
+raw inputs and database volumes. The implemented monthly and snapshot tables are separate; no PlayerStats table
+exists. If later schema work introduces one, document migration/recovery before
 replacing its data.
 
 The model in [ADR 001](../decisions/001-metrics-model.md) is the initial

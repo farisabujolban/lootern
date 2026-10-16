@@ -1,5 +1,6 @@
 from .contracts import AppError, Column, Constraint, ConstraintKind, SchemaResult, Table
 from .database import read_session
+from .schema import APPLICATION_TABLES
 from .settings import Settings
 
 COLUMNS_SQL = """
@@ -21,14 +22,14 @@ FROM pg_catalog.pg_constraint k
 JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = %s AND c.relname = ANY(%s)
-  AND k.contype IN ('p', 'f', 'c')
+  AND k.contype IN ('p', 'f', 'u', 'c')
   AND pg_catalog.has_table_privilege(c.oid, 'SELECT')
 ORDER BY c.relname, k.conname
 """
 
 
 async def get_database_schema(settings: Settings) -> SchemaResult:
-    parameters = ("poc", ["game", "has_dlc"])
+    parameters = ("public", list(APPLICATION_TABLES))
     async with read_session(settings) as connection:
         async with connection.cursor() as cursor:
             await cursor.execute(COLUMNS_SQL, parameters)
@@ -46,11 +47,12 @@ async def get_database_schema(settings: Settings) -> SchemaResult:
                 nullable=row["nullable"],
             )
         )
-    if "game" not in tables:
-        raise AppError("schema_unavailable", "Run the fixture migrations first.")
+    if set(tables) != set(APPLICATION_TABLES):
+        raise AppError("schema_unavailable", "Run pnpm db:migrate first.")
     kinds: dict[str, ConstraintKind] = {
         "p": "primary_key",
         "f": "foreign_key",
+        "u": "unique",
         "c": "check",
     }
     for row in constraints:

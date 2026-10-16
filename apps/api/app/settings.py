@@ -12,7 +12,6 @@ from pydantic_settings import (
 from pydantic_settings.sources import EnvSettingsSource
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = ROOT / "experiments" / "integration-poc"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 
@@ -54,19 +53,25 @@ class Settings(BaseSettings):
     )
 
     owner_password: SecretStr = Field(
-        default=SecretStr(""), validation_alias="POC_DB_PASSWORD", repr=False
+        default=SecretStr(""), validation_alias="POSTGRES_PASSWORD", repr=False
     )
     reader_password: SecretStr = Field(
-        default=SecretStr(""), validation_alias="POC_READER_PASSWORD", repr=False
+        default=SecretStr(""), validation_alias="LOOTERN_READER_PASSWORD", repr=False
     )
     api_key: SecretStr = Field(
         default=SecretStr(""),
         validation_alias=AliasChoices("GOOGLE_API_KEY", "GEMINI_API_KEY"),
         repr=False,
     )
-    host: str = Field(default="127.0.0.1", validation_alias="POC_DB_HOST")
-    port: int = Field(default=5443, ge=1, le=65535, validation_alias="POC_DB_PORT")
-    database: str = "lootern_poc"
+    host: str = Field(default="127.0.0.1", validation_alias="POSTGRES_HOST")
+    port: int = Field(default=5433, ge=1, le=65535, validation_alias="POSTGRES_PORT")
+    database: str = Field(default="steam", min_length=1, validation_alias="POSTGRES_DB")
+    owner_user: str = Field(
+        default="steamdev", min_length=1, validation_alias="POSTGRES_USER"
+    )
+    reader_user: str = Field(
+        default="lootern_reader", min_length=1, validation_alias="LOOTERN_READER_USER"
+    )
     model: str = Field(default=DEFAULT_MODEL, validation_alias="GEMINI_MODEL")
 
     @classmethod
@@ -82,7 +87,7 @@ class Settings(BaseSettings):
             init_settings,
             _ApplicationSource(
                 settings_cls,
-                env_file=(ROOT / ".env", FIXTURE / ".env"),
+                env_file=ROOT / ".env",
             ),
         )
 
@@ -90,7 +95,9 @@ class Settings(BaseSettings):
     @classmethod
     def require_reader(cls, value: SecretStr) -> SecretStr:
         if not value.get_secret_value():
-            raise ValueError("Missing POC_READER_PASSWORD; run pnpm db:setup first.")
+            raise ValueError(
+                "Missing LOOTERN_READER_PASSWORD; run pnpm db:setup first."
+            )
         return value
 
     @field_validator("host", "model", mode="before")
@@ -107,17 +114,13 @@ class Settings(BaseSettings):
         try:
             return int(cast(str, value))
         except (TypeError, ValueError):
-            raise ValueError("POC_DB_PORT must be an integer.") from None
+            raise ValueError("POSTGRES_PORT must be an integer.") from None
 
     @classmethod
     def load(cls) -> "Settings":
         return cls()
 
     def connection_options(self, *, maintenance: bool = False) -> ConnectionOptions:
-        if self.database != "lootern_poc" and not self.database.startswith(
-            "lootern_poc_test_"
-        ):
-            raise ValueError("Refusing a database outside the proof of concept.")
         if maintenance and not self.owner_password.get_secret_value():
             raise ValueError(
                 "Maintenance credentials are required for database changes."
@@ -126,10 +129,10 @@ class Settings(BaseSettings):
             "host": self.host,
             "port": self.port,
             "dbname": self.database,
-            "user": "lootern_poc_owner" if maintenance else "lootern_poc_reader",
+            "user": self.owner_user if maintenance else self.reader_user,
             "password": (
                 self.owner_password if maintenance else self.reader_password
             ).get_secret_value(),
             "connect_timeout": 5,
-            "application_name": "lootern-poc",
+            "application_name": "lootern",
         }

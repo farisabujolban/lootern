@@ -11,7 +11,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .contracts import AppError
-from .settings import FIXTURE, ROOT
+from .settings import ROOT
 
 
 class AdmissionSettings(BaseSettings):
@@ -20,7 +20,7 @@ class AdmissionSettings(BaseSettings):
         extra="ignore",
         case_sensitive=True,
         populate_by_name=True,
-        env_file=(ROOT / ".env", FIXTURE / ".env"),
+        env_file=ROOT / ".env",
         hide_input_in_errors=True,
     )
     requests: int = Field(default=10, gt=0, validation_alias="CHAT_RATE_LIMIT_REQUESTS")

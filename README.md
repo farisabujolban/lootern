@@ -4,17 +4,17 @@
 
 Lootern is a planned AI-powered Steam game explorer for discovering hidden gems,
 comparing games, and exploring player statistics through natural-language queries.
-Its integration proof of concept connects a React interface to a Python LLM agent
-and PostgreSQL; game search and analysis remain future work.
+Its React interface connects to a Python AI agent and PostgreSQL. Schema
+inspection and catalog migrations are implemented; game search and analysis remain future work.
 
 **Contributors:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
 
-## Integration proof of concept
+## Application
 
-The repository includes a minimal React/FastAPI/LangChain integration using one
-schema tool and an isolated PostgreSQL fixture with one synthetic row.
-Follow the [proof-of-concept setup and commands](experiments/integration-poc/README.md).
-The production game schema and March importer remain unimplemented.
+The React/FastAPI/LangChain application inspects the catalog schema in the
+normal PostgreSQL database. Follow [application setup](#application-setup).
+Alembic owns schema creation and upgrades. No March catalog loader is implemented,
+and setup inserts no sample games. A migrated database can be empty.
 
 ## Project documents
 
@@ -24,7 +24,7 @@ The production game schema and March importer remain unimplemented.
 - [Full chat design](docs/design/chat-application.md): conversation, tools,
   limits, interface, and container delivery. The
   [minimal integration design](docs/design/database-access.md) explains the
-  narrower implemented proof of concept.
+  implemented schema and database access.
 - [Catalog decision](docs/decisions/002-catalog-source.md): March 2025 cleaned CSV
   as the sole catalog, with [source evidence](docs/catalog-validation/README.md) and a
   [planned import design](docs/design/catalog-import.md). Fronkon JSON is excluded
@@ -44,7 +44,8 @@ lootern/
 ├── apps/
 │   ├── api/                      FastAPI, agent, schema tool, and database access
 │   └── web/                      React/TypeScript/Vite frontend
-├── experiments/integration-poc/   Isolated Compose fixture and Alembic history
+├── alembic.ini                   Application migration configuration
+├── migrations/                   Immutable schema revision history
 ├── package.json                  Root development/build/check/test commands
 ├── pnpm-workspace.yaml
 ├── pnpm-lock.yaml
@@ -53,9 +54,9 @@ lootern/
 ├── uv.lock
 ├── compose.yaml                  Normal project PostgreSQL service
 ├── data/{raw,cleaned}/            Ignored inputs and generated outputs
-├── scripts/                      Data validation and fixture tools
-├── sql/                          Production schema/seed/queries, still placeholders
-├── tests/test_poc.py              Focused backend proof-of-concept tests
+├── scripts/                      Data validation and database maintenance
+├── sql/                          SQL submission artifacts, explicit seeds, and query demonstrations
+├── tests/test_poc.py              Backend API and agent tests
 └── docs/
     ├── decisions/                Catalog and application ADRs
     ├── design/                   Design index, application and data designs
@@ -71,7 +72,7 @@ on disk does not establish a database import.
 
 Cleaning, table mapping, insert generation, and application tools must follow
 the final relational schema and the [March import design](docs/design/catalog-import.md).
-The proof-of-concept Dockerfile and isolated Compose app service are implemented;
+The Dockerfile and root Compose app service are implemented;
 production game analysis remains separate work.
 
 ## Milestones
@@ -133,12 +134,9 @@ The Compose project identifier is `lootern`. New installations use
 `lootern_postgres_data`; existing installations can select their current volume
 with `POSTGRES_VOLUME_NAME` in `.env`. Follow the transition steps below before
 starting an existing installation with this configuration.
-This Compose file runs PostgreSQL for the normal project. The separate
-[integration proof of concept](experiments/integration-poc/README.md) has its own
-database and application startup.
-This normal database setup needs no custom image and loads no schema or data
-automatically. The separate proof of concept has a
-[built app image](experiments/integration-poc/README.md#run-the-built-application-in-docker).
+The root Compose file runs PostgreSQL and optionally the built app through its
+`app` profile. Database startup loads no schema or data automatically. Schema
+creation and upgrades run through the explicit [application setup](#application-setup).
 
 For AI-assisted startup, open this repository in Codex and ask to use
 `$run-project`. The manual instructions follow.
@@ -162,7 +160,7 @@ an independent local database and persistent volume.
 
 ```sh
 docker compose config --quiet
-docker compose up -d --wait
+docker compose up -d --wait db
 docker compose ps
 ```
 
@@ -203,45 +201,42 @@ SELECT current_database(), current_user;
 \q
 ```
 
-No application tables exist until the group implements and runs the schema.
+No application tables exist until migrations run.
 This console is suitable for the database demonstration.
 
 ### Run agreed SQL files manually
 
-Once schema, seed data, and queries are implemented, run them in order:
+Use `pnpm db:migrate` to create or upgrade the schema. `sql/schema.sql` remains
+the optional consolidated course-submission artifact, currently a placeholder.
+It is not a second schema source for normal setup. If a standalone schema SQL
+submission is required, export it from a clean migrated database, excluding
+Alembic's bookkeeping table. Do not apply both creation paths to one database.
+
+`sql/seed.sql` and `sql/queries.sql` remain explicit data-loading and query
+demonstration files. They currently contain instructions only. After reviewed
+seed inserts are supplied, run `pnpm db:seed`. It executes the file in one
+transaction; seed authors must define repeat-run behavior. March ingestion is
+separate work. Run reviewed demonstration queries explicitly through psql:
 
 ```sh
-docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema.sql
-docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/seed.sql
 docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/queries.sql
 ```
 
-The current SQL files are placeholders. These commands do not reset the
-database; rehearse completed scripts in a dedicated fresh database when needed.
+The application does not execute these demonstration scripts on startup.
 
-### Connect the future local Python application
+### Application and maintenance connections
 
-Use these connection parameters with the Python PostgreSQL driver:
-
-| Parameter | Value |
-| --- | --- |
-| Host | `127.0.0.1` |
-| Port | POSTGRES_PORT from `.env` (default `5433`) |
-| Database | POSTGRES_DB from `.env` (default `steam`) |
-| User | POSTGRES_USER from `.env` (default `steamdev`) |
-| Password | POSTGRES_PASSWORD from `.env` |
-
-The future application must explicitly load its environment settings;
-Docker Compose's `.env` loading does not load them into local Python.
-The image's bootstrap user has administrative privileges for development.
-Create a separate restricted database role before connecting the LLM's
-read-only query tool.
+The app loads [application settings](#application-settings) and uses the
+restricted `LOOTERN_READER_USER` login. Maintenance commands use
+`POSTGRES_USER` and `POSTGRES_PASSWORD` against the same configured database.
+The local image's bootstrap user has administrative privileges; never use it
+for the agent's queries. `pnpm db:setup` provisions the separate reader.
 
 ### Stop and restart
 
 ```sh
 docker compose down
-docker compose up -d --wait
+docker compose up -d --wait db
 ```
 
 The named volume preserves data across these commands and container
@@ -281,8 +276,8 @@ The tested Compose file is identical across PRs #46, #47, and #49. Tests used
 temporary ports and disposable volumes; they did not migrate the existing
 project database. All test containers and volumes were removed, and existing
 container identities, states, mounts, and volume names were unchanged.
-Production game schema, data imports, and game queries remain unimplemented.
-The separate synthetic integration application is described above.
+These dated checks predate application migrations. Catalog loading and game
+queries remain unimplemented; current application setup follows below.
 
 ### References
 
@@ -290,34 +285,102 @@ The separate synthetic integration application is described above.
 - [Official image tags](https://github.com/docker-library/official-images/blob/master/library/postgres)
 - [Docker Compose environment settings](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
 
+## Application setup
+
+Use Node 22.22.0, pnpm 10.29.2, uv, and running Docker. From the repository root:
+
+```sh
+uv sync --locked
+pnpm install --frozen-lockfile
+pnpm db:setup
+pnpm db:migrate
+pnpm db:check
+```
+
+`db:setup` creates a missing root `.env` with generated local passwords. For an
+existing `.env`, it preserves all settings and adds a generated
+`LOOTERN_READER_PASSWORD` only if that setting is absent from the file and
+process environment. It starts only the normal `db` service and provisions the
+restricted reader. Existing reader passwords are never silently changed.
+New reader provisioning needs a maintenance role authorized to create roles.
+
+`db:migrate` explicitly upgrades the configured database and grants SELECT on
+the application's permitted tables. `db:check` verifies the current revision,
+reader permissions, schema metadata, and game count. Zero games is a valid
+empty database, not proof of an import. No command in this sequence loads sample
+rows or the March catalog. `db:seed` remains a separate explicit operation.
+
+Keep `GOOGLE_API_KEY` or `GEMINI_API_KEY` in the ignored root `.env`, then run:
+
+```sh
+pnpm dev
+```
+
+Open [React](http://127.0.0.1:5173/) and ask which tables and columns are available.
+[Swagger UI](http://127.0.0.1:8000/docs) exposes the same chat endpoint. Only schema
+inspection, empty conversation history, and plain-text answers are implemented.
+
+### Run the built application in Docker
+
+After explicit setup and migrations, run:
+
+```sh
+docker compose --profile app config --quiet
+docker compose --profile app up -d --build --wait --wait-timeout 60 app
+```
+
+Open [the built app](http://127.0.0.1:8080/). `APP_PORT` overrides its published
+port. The container uses `db:5432` and the same configured `POSTGRES_DB`; it
+receives only reader/provider credentials. `/health` checks configuration and
+assets, not database contents or provider availability. Startup never migrates,
+seeds, or resets a database.
+
+Replace only the app with `docker compose --profile app up -d --build
+--force-recreate --no-deps --wait app`. Stop only the app with
+`docker compose --profile app stop app`. Preserve existing database volumes.
+
+### Upgrade an existing integration database
+
+The two original revisions remain unchanged under root `migrations/`. Revision
+`0003_application_schema` moves `poc.game` to `public.game`, renames `game_id`
+to `appid`, adds catalog tables, and deletes only `(1, 'Fixture Game')`.
+Other game identifiers and titles survive. Migration tracking moves from
+`poc.alembic_version` to `public.alembic_version` in the same transaction.
+Conflicting histories or table names fail rather than overwrite existing data.
+Downgrades explicitly reject unsupported data recovery.
+
+No command transfers rows between distinct databases. To upgrade the former
+integration database in place, configure its existing host, port, database,
+maintenance user/password under the settings below, run `pnpm db:roles` to
+provision the reader without starting Compose, then run `pnpm db:migrate`. Keep its original volume and take a backup before
+maintenance. Existing ignored experiment `.env` files and old Compose volumes
+are not moved or deleted. They are no longer loaded automatically. A fresh
+normal database follows the same history without inserting the synthetic row.
+
 ## Application settings
 
-The integration application uses Pydantic Settings with explicit repository paths.
-It loads root `.env`, then `experiments/integration-poc/.env`, then the process
-environment. Later values replace earlier ones, including empty or valueless entries.
-Only the existing uppercase configuration names are read. Unrelated database
-and Compose variables do not configure the application.
+Pydantic Settings reads root `.env`, then process values. Empty process values
+also override file settings. Direct constructor values take precedence. Settings
+use explicit repository paths, independent of the working directory.
 
-A nonempty `POC_READER_PASSWORD` is required. `POC_DB_HOST` defaults to
-`127.0.0.1`, `POC_DB_PORT` defaults to 5443 and must be an integer from 1 to
-65535, and the database remains `lootern_poc`. After merging sources,
-`GOOGLE_API_KEY` takes priority over `GEMINI_API_KEY`; an empty Google key
-allows the `GEMINI_API_KEY` fallback. `GEMINI_MODEL` overrides `gemini-3.5-flash-lite`.
-Empty host and model values use their defaults. Empty or valueless ports fail
-validation. Maintenance commands additionally require `POC_DB_PASSWORD`;
-the app container receives only reader/provider credentials.
+| Setting | Purpose and default |
+| --- | --- |
+| `POSTGRES_DB` | Shared database name, defaults to `steam`; no fixture-name restriction. |
+| `POSTGRES_HOST` / `POSTGRES_PORT` | Host connection, defaults to `127.0.0.1:5433`. Compose overrides these for the app's service network. |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` | Maintenance login, default user `steamdev`. Never passed to the app container. |
+| `LOOTERN_READER_USER` / `LOOTERN_READER_PASSWORD` | Application login, default user `lootern_reader`; nonempty password required. |
 
-Importing the backend requires no credentials. Development can start without
-valid configuration and reports unavailable chat/health while keeping API docs
-accessible. Required built startup rejects missing credentials, invalid settings,
-and missing frontend assets. Settings hide credentials in representations and
-omit input values from validation error text. Do not log raw connection options
-or structured validation error inputs.
+Ports must be integers from 1 to 65535. Empty or valueless ports fail validation.
+The app never falls back to maintenance credentials. After merging sources,
+`GOOGLE_API_KEY` takes priority over `GEMINI_API_KEY`; an empty Google key permits
+fallback. `GEMINI_MODEL` overrides `gemini-3.5-flash-lite`. Empty host/model
+values use their defaults.
 
-Run `uv run --locked pytest tests/test_settings.py` for configuration tests
-without a database or live provider. See the [fixture setup](experiments/integration-poc/README.md)
-and [verification workflow](#git-hooks-and-commit-messages) for startup and
-required checks.
+Importing the backend needs no credentials. Development can start without
+valid configuration and keeps API docs available while reporting unavailable
+chat/health. Required built startup rejects missing credentials, invalid settings,
+and missing assets. Settings hide credentials and validation input values.
+Run `uv run --locked pytest tests/test_settings.py` for configuration checks.
 
 ## Chat admission and deployment
 
@@ -331,7 +394,7 @@ pending button. These are starting defaults, not measured service capacity:
 | `CHAT_MAX_CONCURRENT_RUNS` | 2 active agent runs per process |
 | `CHAT_RATE_LIMIT_MAX_CLIENTS` | 10000 retained client keys |
 
-All values must be positive integers. Set them in the root or fixture `.env`
+All values must be positive integers. Set them in the root `.env`
 or process environment; process values win. Admission settings need no
 provider/database credentials. Invalid values fail startup, including in
 development. The API development task receives shell overrides; the Compose
@@ -405,7 +468,7 @@ local setup and CI, and uv can download it if needed. Dependencies are
 listed in `pyproject.toml`, with resolved versions committed in `uv.lock`.
 The framework choices from [#41](https://github.com/farisabujolban/lootern/issues/41)
 are recorded in [ADRs 004 through 008](docs/design/README.md#architecture-decisions)
-and implemented in the synthetic integration proof of concept.
+and implemented in the application.
 
 Use Ruff for Python formatting, import sorting, and common error checks:
 
@@ -429,8 +492,8 @@ The Ruff configuration targets Python 3.10-compatible syntax and excludes
 downloaded data and Markdown; SQL is outside these checks. See the
 [verification workflow](#git-hooks-and-commit-messages) for pre-push and CI coverage.
 
-Mypy 2.4.0 checks `apps/api/app`, fixture maintenance in `scripts/poc.py`, the
-image/database/enforcement and security check scripts, fixture migrations, and `tests`.
+Mypy 2.4.0 checks `apps/api/app`, database maintenance in `scripts/database.py`, the
+image/database/enforcement and security check scripts, application migrations, and `tests`.
 It checks untyped function bodies and rejects partial annotations. Application
 functions require annotations, parameterized generics, and typed returns.
 Contracts, settings, the injectable chat service, database options, and tool
@@ -603,10 +666,10 @@ pnpm test:integration
 pnpm test:isolated
 pnpm test:coverage
 pnpm build
-docker build --tag lootern-poc:ci .
+docker build --tag lootern:ci .
 pnpm test:image
 # Or check an existing image tag:
-pnpm test:image lootern-poc:local
+pnpm test:image lootern:local
 ```
 
 `test:unit` runs backend API, agent, and settings tests without a database or
@@ -629,9 +692,9 @@ both apps through Turborepo without caching. `test:coverage` runs those tests
 with coverage; there is no need to run both for the same verification. Tests
 use deterministic provider substitutes and make no AI provider calls. The
 [integration design](docs/design/database-access.md#minimum-acceptance-checks-and-handoff)
-records fixture migration and role checks. See the
-[fixture instructions](experiments/integration-poc/README.md#fixture-test-boundary)
-for optional use of an explicitly configured disposable test server.
+records migration and role checks. Test data lives under `tests/fixtures/`.
+Each integration test uses a newly generated database on the disposable server;
+never point this suite at a developer database.
 
 The image check starts a separate container and verifies the page and referenced
 JavaScript/CSS, `/openapi.json`, `/docs`, `/redoc`, typed invalid-request responses,
@@ -641,7 +704,7 @@ reader/provider credentials, and invalid required ports. Only dummy application
 credentials reach the container; the check needs no successful chat request or
 provider/database connection. Health checks configuration and assets only.
 
-Live AI checks remain manual and opt-in after explicit fixture setup, with the
+Live AI checks remain manual and opt-in after explicit application setup, with the
 tested commit, commands, results, and limitations recorded in the relevant PR.
 The [integration verification boundaries](docs/design/database-access.md#verification-boundaries-and-historical-evidence)
 link dated evidence. See the [verification workflow](#git-hooks-and-commit-messages)

@@ -25,6 +25,4 @@ async def read_session(
     except psycopg.errors.QueryCanceled as exc:
         raise AppError("database_timeout", "Database query timed out.", 504) from exc
     except psycopg.Error as exc:
-        raise AppError(
-            "database_unavailable", "The fixture database is unavailable."
-        ) from exc
+        raise AppError("database_unavailable", "The database is unavailable.") from exc

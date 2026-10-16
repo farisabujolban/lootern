@@ -14,10 +14,10 @@
     "react-doctor": "pnpm --filter @lootern/web react-doctor",
     "test": "turbo run test",
     "start": "pnpm --filter @lootern/api start",
-    "db:setup": "uv run --locked python scripts/poc.py setup",
-    "db:migrate": "uv run --locked python scripts/poc.py migrate",
-    "db:seed": "uv run --locked python scripts/poc.py seed",
-    "db:check": "uv run --locked python scripts/poc.py check",
+    "db:setup": "uv run --locked python scripts/database.py setup",
+    "db:migrate": "uv run --locked python scripts/database.py migrate",
+    "db:seed": "uv run --locked python scripts/database.py seed",
+    "db:check": "uv run --locked python scripts/database.py check",
     "verify:push": "sh scripts/check_push.sh",
     "test:unit": "pnpm --filter @lootern/api test:unit",
     "test:integration": "uv run --locked python scripts/test_database.py",
@@ -31,7 +31,8 @@
     "test:coverage": "uv run --locked python scripts/test_database.py -- pnpm exec turbo run test:coverage",
     "api:types:generate": "node scripts/api-types.mjs generate",
     "api:types:check": "node scripts/api-types.mjs check",
-    "api:types:verify": "node --test scripts/api-types.test.mjs"
+    "api:types:verify": "node --test scripts/api-types.test.mjs",
+    "db:roles": "uv run --locked python scripts/database.py roles"
   },
   "devDependencies": {
     "knip": "6.41.0",

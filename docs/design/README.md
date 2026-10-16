@@ -8,23 +8,18 @@ of completed behavior.
 
 ## Current implementation and boundaries
 
-The integration proof of concept connects React, FastAPI, a LangChain AI agent,
-Psycopg, and an isolated PostgreSQL fixture with one synthetic Game row. It
-supports schema inspection, empty conversation history, and plain-text answers.
-The built React page and API run in one application image beside the fixture
-database. Fixture migrations and seed loading remain explicit maintenance actions.
+React, FastAPI, a LangChain AI agent, and Psycopg connect to the normal PostgreSQL
+database. The app supports schema inspection, empty history, and plain-text
+answers. Root Alembic configuration and immutable revisions implement the catalog
+schema. Setup and migration commands are explicit and load no sample games.
 
-The [chat design](chat-application.md) distinguishes implemented API types,
-request admission, settings, and delivery from proposed search, analytical SQL,
-conversation history, and Markdown answers. The
-[integration design](database-access.md) defines the fixture boundary; its
-[README](../../experiments/integration-poc/README.md) owns setup commands.
-
-The sole game catalog is March 2025 cleaned CSV version 2 under
-[ADR 002](../decisions/002-catalog-source.md). No March loader or complete
-production schema is implemented. Root [schema](../../sql/schema.sql),
-[seed](../../sql/seed.sql), and [query](../../sql/queries.sql) files remain
-placeholders. Source measurements do not establish loaded database contents.
+The [chat design](chat-application.md) covers the API, admission, settings, and
+planned search/analytics. The [database design](database-access.md) owns schema,
+upgrade, and permission boundaries; root [setup](../../README.md#application-setup)
+owns commands. March 2025 cleaned CSV version 2 is the sole catalog under
+[ADR 002](../decisions/002-catalog-source.md), but its loader is not implemented.
+Root SQL files remain submission/data/query placeholders; migrations create the
+schema. Migrated tables do not establish loaded catalog data.
 DLC relationships and analytics are deferred under
 [ADR 003](../decisions/003-defer-dlc.md). Preserve the original proposal and ER
 source as historical records.
@@ -34,7 +29,7 @@ source as historical records.
 | Document | What it owns |
 | --- | --- |
 | [Chat application](chat-application.md) | Request flow, API/UI behavior, tools, execution limits, settings, generated types, and delivery. |
-| [Integration and database access](database-access.md) | Synthetic fixture, restricted access, migration rehearsal, and verification boundaries. |
+| [Integration and database access](database-access.md) | Application schema, restricted access, legacy upgrades, and test boundaries. |
 | [Catalog import](catalog-import.md) | March field mappings, loader failures, joins, and first-import validation. |
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |
 | [Price/review comparison](price-review-comparison.md) | Initial snapshot comparison and limits of historical claims. |

@@ -6,16 +6,16 @@ from sqlalchemy.pool import NullPool
 
 def run_migrations() -> None:
     if context.is_offline_mode():
-        raise RuntimeError("Fixture migrations require an explicit live database.")
-    settings = context.config.attributes.get("poc_settings") or Settings.load()
-    settings.connection_options(maintenance=True)
+        raise RuntimeError("Migrations require an explicit live database.")
+    settings = context.config.attributes.get("settings") or Settings.load()
+    options = settings.connection_options(maintenance=True)
     url = URL.create(
         "postgresql+psycopg",
-        username="lootern_poc_owner",
-        password=settings.owner_password.get_secret_value(),
-        host="127.0.0.1",
-        port=settings.port,
-        database=settings.database,
+        username=options["user"],
+        password=options["password"],
+        host=options["host"],
+        port=options["port"],
+        database=options["dbname"],
     )
     engine = create_engine(url, poolclass=NullPool, connect_args={"connect_timeout": 5})
     try:
@@ -24,16 +24,30 @@ def run_migrations() -> None:
                 "SELECT current_database()"
             ).scalar_one()
             if actual != settings.database:
-                raise RuntimeError("Unexpected fixture database identity.")
+                raise RuntimeError("Unexpected database identity.")
             connection.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
             connection.exec_driver_sql("SET LOCAL statement_timeout = '10s'")
-            # One migrator per fixture database, held until transaction completion.
             connection.exec_driver_sql("SELECT pg_advisory_xact_lock(412009)")
+            legacy = connection.exec_driver_sql(
+                "SELECT to_regclass('poc.alembic_version')"
+            ).scalar_one()
+            current = connection.exec_driver_sql(
+                "SELECT to_regclass('public.alembic_version')"
+            ).scalar_one()
+            if legacy and current:
+                raise RuntimeError(
+                    "Conflicting migration histories; inspect before proceeding."
+                )
+            if legacy:
+                connection.exec_driver_sql(
+                    "ALTER TABLE poc.alembic_version SET SCHEMA public"
+                )
+            # Immutable 0001/0002 revisions need this namespace on fresh databases.
             connection.exec_driver_sql("CREATE SCHEMA IF NOT EXISTS poc")
             context.configure(
                 connection=connection,
                 target_metadata=None,
-                version_table_schema="poc",
+                version_table_schema="public",
                 transactional_ddl=True,
             )
             with context.begin_transaction():

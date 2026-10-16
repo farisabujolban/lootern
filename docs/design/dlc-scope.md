@@ -20,13 +20,13 @@ At the inspected `main` revision, [schema.sql](https://github.com/farisabujolban
 
 Merged PR #47 records the accepted metrics model in [ADR 001](../decisions/001-metrics-model.md).
 The [current combined diagram](../diagrams/README.md#full-proposed-diagram)
-applies that model and removes `HasDLC` under ADR 003. Production DDL remains
-unimplemented; accepting the model does not create those tables.
+applies that model and removes `HasDLC` under ADR 003. Root Alembic revisions now implement that model without a DLC table.
 
-The current `main` branch also contains the separate synthetic integration proof
-of concept from PR #51. Its [second fixture migration](../../experiments/integration-poc/migrations/versions/0002_defer_dlc.py)
-removes the fixture's DLC relationship. This does not implement the production
-game schema, March catalog import, or DLC request handling. The pinned revision
+The original synthetic integration proof
+of concept from PR #51 established the migration history. Its [second fixture migration](../../migrations/versions/0002_defer_dlc.py)
+removes the fixture's DLC relationship. The successor application migration
+adds the catalog schema; March import and analytical DLC handling remain outside
+this work. The pinned revision
 above and the evidence appendix remain historical observations.
 
 ## Goals and requirements
@@ -101,7 +101,7 @@ Other examples retain their separate coverage requirements. This change does not
 When production tools are implemented, schema lookup, tool descriptions,
 prompts, and help text must reflect the active scope. They do not advertise
 DLC relationships or a count-based replacement. The existing agent supports
-only synthetic schema inspection and does not implement these production checks.
+schema inspection and catalog migrations; it does not implement analytical tools.
 
 A representative DLC-only request should behave as follows:
 
@@ -168,7 +168,7 @@ The existing work under #23, #27, #24, #30, and #32 carries the revised model in
 
 The remaining production-tool work under #42 implements and verifies R5 using
 the stack selected under #41. It extends the existing application and container
-workflow; the synthetic fixture does not establish production DLC handling.
+workflow; schema inspection does not establish analytical DLC handling.
 
 ### Requirement-to-verification mapping
 

@@ -2,7 +2,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-LIMITATION = "Synthetic proof-of-concept schema; no March catalog data is loaded."
+LIMITATION = (
+    "Schema inspection only; game data and catalog completeness are not checked."
+)
 
 
 class ChatRequest(BaseModel):
@@ -50,7 +52,7 @@ class Column(BaseModel):
     nullable: bool
 
 
-ConstraintKind = Literal["primary_key", "foreign_key", "check"]
+ConstraintKind = Literal["primary_key", "foreign_key", "unique", "check"]
 
 
 class Constraint(BaseModel):

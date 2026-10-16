@@ -1,142 +1,134 @@
-# Minimal integration proof of concept
+# Application database access
 
-The implemented fixture connects React, FastAPI, a LangChain AI agent, one
-schema lookup tool, Psycopg 3, and PostgreSQL. Alembic creates and evolves a
-small disposable schema containing one synthetic Game row.
+The React/FastAPI/LangChain application uses the normal configured PostgreSQL
+database through Psycopg 3. Alembic owns schema changes under root `migrations/`
+and `alembic.ini`. Follow root [setup](../../README.md#application-setup) for
+commands and [settings](../../README.md#application-settings) for credentials.
+Search, analytical SQL tools, conversation history, and March ingestion remain
+future work. Schema inspection does not establish catalog coverage.
 
-A schema question calls `get_database_schema()` and displays an answer based on
-actual database metadata. The implementation is merged into `main`. Follow the
-[startup instructions](../../experiments/integration-poc/README.md); the
-[chat design](chat-application.md) owns the evolving API, request admission,
-settings, generated types, and broader application requirements.
+## Schema and data boundaries
 
-## Scope and team boundary
+Revision `0003_application_schema` implements the relational mapping of the
+[combined model](../diagrams/README.md#full-proposed-diagram), the
+[March import design](catalog-import.md), [metrics contract](metrics.md), and
+[DLC deferral](../decisions/003-defer-dlc.md). Application tables live in `public`.
 
-This work covers integration infrastructure. Teammates continue the production schema, March mappings/imports, analytical queries, and reports. Do not replace their root SQL assets with the fixture schema.
-
-Merged [PR #46](https://github.com/farisabujolban/lootern/pull/46) selects March 2025 CSV version 2 as the sole catalog. This experiment imports none of it. The original [PR #47 diagram](https://github.com/farisabujolban/lootern/blob/e2b0b2b07d59f82dfa95b0d72f7c5b3e742ad143/docs/diagrams/er-diagram-original.mmd) supplies the Game and HasDLC concepts; this fixture implements only that small subset. It does not finalize the team's relational design.
-
-The scope is:
-
-- One Game row with an invented identifier and title.
-- An initial empty HasDLC table, removed by the second migration rehearsal.
-- One agent tool, `get_database_schema()`.
-- One chat endpoint with typed request and response models.
-- One React screen with a message field, send button, and answer/error display.
-- Minimal pnpm workspace and Turborepo task coordination, with uv managing the root Python environment.
-
-Search, analytical SQL tools, joins/aggregates, the complete original schema, conversation history, a generated client SDK, broad fixture coverage, pooling, and public hosting are deferred. The real agent is part of this proof of concept; deterministic substitutes are used only in tests. Container delivery now also proves that the same pipeline runs from one built application image under ADR 010.
-
-## Repository tooling and dependencies
-
-Use the [shared application workflow](chat-application.md#repository-and-development-workflow)
-and [ADR 008](../decisions/008-use-pnpm-uv-turborepo.md) for workspace structure,
-dependency ownership, task wrappers, and caching. Follow the
-[fixture README](../../experiments/integration-poc/README.md) for locked installs
-and startup commands. Fixture migration and seed tasks remain explicit
-maintenance actions outside application startup.
-
-### Platform scope
-
-The recorded local checks used macOS, with Linux/ARM64 application images.
-Windows-specific setup and verification remain deferred. Docker Desktop on Windows can run the same Linux PostgreSQL container through its [WSL 2 backend](https://docs.docker.com/desktop/features/wsl/); teammates do not need to share one host operating system.
-
-Windows portability is not an MVP acceptance requirement. Use the agreed uv and pnpm workflow; `uv run` already avoids manually selecting virtual-environment executables. Use Bash maintenance scripts if they are the simplest implementation on macOS, without adding portability wrappers. A later Windows teammate can try the project inside WSL 2 with its Linux toolchains and address issues found by a smoke test. Add no Windows test matrix or separate Windows container images to this MVP.
-
-## Disposable schema and migration
-
-Use a dedicated proof-of-concept database and `poc` namespace, with a separate Alembic configuration/history under `experiments/integration-poc/`. Verify the target database identity before maintenance writes. Never reset or reuse a teammate's database volume.
-
-The initial revision creates:
-
-| Table | Minimal definition |
+| Tables | Implemented keys and representation |
 | --- | --- |
-| `poc.game` | `game_id BIGINT PRIMARY KEY` and `title TEXT NOT NULL`. |
-| `poc.has_dlc` | `base_game_id` and `dlc_game_id`, a composite primary key, Game foreign keys, and a check against self-links. |
+| `game` | Positive Steam `appid` primary key, nonblank `title`; nullable release date, Windows/macOS/Linux booleans, nonnegative decimal price, optional currency, and nonnegative age. |
+| `genre`, `tag`, `developer`, `publisher` | Trimmed, nonblank name primary keys; company matching is exact. |
+| `game_genre`, `game_tag`, `game_developer`, `game_publisher` | Composite game/name primary keys and foreign keys; nullable nonnegative tag weight. |
+| `source_snapshot` | Generated identifier; unique source-name/file-SHA-256 pair; source URL, optional version/download/observation times, import timestamp. |
+| `review` | One game/source-artifact pair; nonnegative positive/negative counts; generated count-pair total. Separate exported totals are not conflated with this value. |
+| `game_snapshot_metrics` | One game/source-artifact pair; nullable nonnegative minute values, independent quality reasons, paired nullable owner bounds with lower <= upper. |
+| `monthly_player_stats` | Game/first-of-month primary key; source foreign key, nullable nonnegative average/peak concurrency, average <= peak when both are known. |
 
-Seed only the explicitly synthetic `Fixture Game` row. HasDLC remains empty
-until its removal, so no invented relationships are needed. Seed loading is explicit and repeatable, not part of API startup.
+Unknown release/platform/price/age values remain NULL. The loader must preserve
+raw age `-1` and map the analytical age to NULL. Currency is unknown unless
+independently verified; no USD assumption is encoded. A price is a selected
+catalog value, not historical price observations.
 
-The second revision drops only HasDLC, rehearsing the structural effect of [the separately tracked DLC scope question](https://github.com/farisabujolban/lootern/issues/38). This tests DDL and revision ordering; it does not test recovery of populated DLC relationships. Apply migration SQL and revision tracking transactionally. A repeat upgrade is a no-op, and a failed upgrade must not record success.
+Playtime values are populated only when definitions and units are verified.
+NULL minute values require a reason from the metrics contract; verified
+measurements, including zero, have no missingness reason. Owner bounds are
+both NULL or both present and ordered. Missing monthly values remain NULL;
+missing months remain absent rows. Monthly conflict policy, unmatched AppID
+staging, catalog provenance details, and derived trend/ranking queries remain
+import/analysis work. No DLC table or relationship is introduced.
 
-Write SQL directly in immutable Alembic revisions as selected by [ADR 009](../decisions/009-use-alembic-sql-migrations.md). No ORM models or autogeneration are needed. Reject unsupported downgrades explicitly. Recreate only the disposable fixture for an earlier-state rehearsal. Production migrations and recovery plans remain separate work.
+The new revision contains its own fixed SQL. It does not import current
+application table definitions or mutable SQL files. Application query access
+remains direct Psycopg under [ADR 004](../decisions/004-use-psycopg3.md);
+SQLAlchemy supplies Alembic connectivity only.
 
-## Database access and the single tool
+## Existing revisions and safe upgrades
 
-Migration connectivity uses a synchronous SQLAlchemy engine with Psycopg. Application tools use Psycopg directly, following [ADR 004](../decisions/004-use-psycopg3.md). Configure separate maintenance and restricted-reader credentials explicitly. The application must never fall back to administrator credentials.
+The original `0001_initial` and `0002_defer_dlc` files remain byte-for-byte
+unchanged. The first creates the small historical `poc` schema; the second
+removes HasDLC. Fresh setup runs this same history without inserting test data.
 
-The one-time driver check reads the synthetic row using parameter binding. It is an integration check, not another agent tool. Schema lookup reads metadata, so its answer will describe the table structure rather than return the made-up row.
+The successor moves Game to `public`, renames its key to `appid`, and adds the
+catalog schema. It removes only the known synthetic `(1, 'Fixture Game')` row.
+Other identifiers and titles survive, including a different title at ID 1.
+It retires the old fixture reader's Game grant if that role exists. It does
+not drop cluster roles or existing database volumes.
 
-`get_database_schema()` takes no arguments. Reviewed SQL inspects only permitted `poc` tables and returns their names, columns, types, primary keys, and foreign keys. Exclude Alembic's version table, other namespaces, sample rows, and credentials. Return a typed result with the explicit limitation that this is a synthetic fixture schema.
+The environment recognizes the historical `poc.alembic_version` table and
+moves it to `public` within the migration transaction. Two simultaneous
+histories fail explicitly. Unexpected existing tables cause a migration failure,
+not an overwrite or automatic version stamp. A failed revision rolls back DDL,
+row deletion, and version-table movement together. A repeat upgrade at head is
+a no-op for schema and data. Downgrades reject unsupported data recovery.
 
-Open and close an async connection per invocation, use a read-only transaction, and do not cache metadata. A direct tool check before and after migration should show HasDLC disappearing while Game remains.
+The original `poc` namespace can remain empty for historical revisions; the
+application neither reads it nor exposes it. Before upgrading a populated
+database, inspect its actual state and take a backup. The target database name
+is configurable and checked against `current_database()`. Migrations hold a
+transaction advisory lock and use bounded connection, lock, and statement timeouts.
 
-Use bounded connection, statement, and request timeouts. The fixture implements 5 seconds for connection, 5 seconds for a statement,
-and 30 seconds for the agent request. These bounds are not measured service targets. Close resources on failures and cancellation. Do not add automatic retries or a pool.
+## Restricted access and schema lookup
 
-Register only this tool in LangChain. For the demonstrated schema question, require one actual tool invocation before accepting the answer. Verify tool execution with a test spy or safe event record, rather than inferring it from plausible answer text. Bound the run to one schema-tool invocation and the model turns needed to request it and produce the answer. The configured model default is defined in settings and can be overridden;
-[application settings](../../README.md#application-settings) owns its setup.
+The application uses only `LOOTERN_READER_USER` and `LOOTERN_READER_PASSWORD`.
+Maintenance uses the separately configured PostgreSQL owner. Setup creates a
+missing nonsuperuser reader without CREATEDB, CREATEROLE, replication, bypass-RLS,
+or role memberships. Existing elevated readers fail validation. Existing
+passwords are not reset. Provisioning a new role requires an authorized owner.
 
-## Typed API and real request flow
+Migration maintenance grants SELECT on the permitted application tables and
+schema USAGE, excluding Alembic's version table. Root `db:check` verifies the
+revision, reader attributes, absence of write grants, schema lookup, and Game
+count. No schema permission or row count is inferred from container health.
 
-The fixture implements the empty-history, plain-text subset of the
-[chat contract](chat-application.md#proposed-chat-contract-and-conversation-state).
-The [implemented type contract](chat-application.md#generated-frontend-types-and-validation)
-defines request validation and generated request/response types; the frontend
-retains runtime JSON validation. The
-[admission design](chat-application.md#implemented-chat-request-admission)
-defines request rejection and resource limits. For a runnable schema request,
-use the [fixture README](../../experiments/integration-poc/README.md#start-and-try-the-pipeline).
+`get_database_schema()` reads only the explicit application table allowlist
+and only relations visible to the reader. It returns names, columns, types,
+nullability, primary/foreign/unique keys, and check constraints. It excludes
+other schemas, unrelated tables, sample rows, and credentials. Missing required
+application tables fail with migration guidance rather than return a partial
+successful schema. Schema inspection uses short-lived async connections and
+read-only transactions, with 5-second connection and statement timeouts.
 
-The complete request follows this path:
+The agent still calls only the schema tool once and then answers as plain text.
+Its limit remains two model calls, one tool call, and 30 seconds. The limitation
+states that metadata does not verify game records or catalog completeness.
+The [chat design](chat-application.md) owns request admission and the API contract.
 
-```mermaid
-flowchart LR
-    UI[React] -->|Typed chat request| API[FastAPI]
-    API --> Agent[LangChain and AI]
-    Agent --> Tool[get_database_schema]
-    Tool --> Driver[Psycopg 3]
-    Driver --> DB[(Disposable PostgreSQL)]
-    API -->|Typed answer or error| UI
-```
+## Seeds and test fixtures
 
-The agent requests schema metadata, the tool reads it, and the agent explains the returned structure. The answer includes the fixture limitation. React displays a pending state, then the answer or a useful error, with a visible synthetic-data label. No row-search feature or persistent conversation is required.
+`sql/seed.sql` remains an explicit loading artifact. `pnpm db:seed` executes
+reviewed contents transactionally and refuses its current comments-only
+placeholder. Seed authors must define repeat-run behavior. `sql/queries.sql`
+remains the course query-demonstration artifact. Neither runs during startup
+or migrations. The March loader is not implemented by this transition.
+
+Invented records live under `tests/fixtures/` and inline test cases only.
+`test:integration` creates a temporary PostgreSQL server, generates separate
+maintenance/reader credentials, and passes every database setting explicitly.
+Each test creates and drops only its uniquely generated `lootern_test_` database.
+Application names are unrestricted; disposable-test cleanup retains its exact
+created-database boundary. No developer volume or root credentials are used.
 
 ## Minimum acceptance checks and handoff
 
-Run a focused set of checks:
+Automated PostgreSQL checks cover fresh creation without samples; upgrades
+from both old revisions; preservation of unrelated Game rows; exact synthetic
+row removal; repeat upgrades; transaction rollback; schema constraints; explicit
+seed reruns and failed-seed rollback; hidden unrelated tables; and reader write
+denial. Agent/API integration uses deterministic provider substitutes against
+the migrated database. Missing Docker fails these checks rather than skipping.
 
-1. Apply the initial revision, insert the one fixture row, and retrieve it through Psycopg.
-2. Call the schema tool, apply the DLC-drop revision, call it again, and verify the Game row survives.
-3. Verify an invalid API request returns the documented error and an unavailable database produces a failure rather than a successful invented answer.
-4. Verify the restricted application login cannot write fixture data.
-5. Send the schema question from Swagger UI and React through the real agent. Confirm one tool call and an answer matching actual metadata.
+A live provider request remains manual and opt-in. It must exercise the real
+schema tool, not infer database access from plausible answer text. Record the
+tested commit, platform, commands, and limits for any new live check.
 
-Automated integration tests use the registered `integration` marker and create
-uniquely named test databases. They apply both migrations, preserve the synthetic
-row, verify failed-migration rollback and reader write denial, and exercise the
-LangChain/schema-tool/API path with a deterministic model. Role checks verify
-that only maintenance has CREATEDB and neither test role is a superuser. Missing
-fixture setup fails tests rather than skipping them.
+## Container delivery
 
-A deterministic model substitute can test error and contract handling without provider cost. The successful full-pipeline check must also run against the real configured provider. Record actual checks in the implementation PR; drafting this design establishes no passed runtime checks.
-
-Preserve production SQL, March inputs, and existing database volumes. When teammates supply the real schema, adapt the schema tool's permitted namespace and rerun the same integration request. Do not stamp a production database with the fixture history or promote the synthetic row into real data.
-
-## Container delivery for the same experiment
-
-The fixture applies the [shared container design](chat-application.md#container-delivery)
-under [ADR 010](../decisions/010-containerize-built-application.md), using the
-isolated Compose file's `app` profile. Follow the
-[container startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker)
-for networking, runtime settings, and explicit fixture preparation.
-
-The fixture-specific acceptance check replaces only the app, then verifies the
-same database identity, revision, synthetic row, and reader permissions. Check
-page/assets/OpenAPI and a live schema-tool request, non-root execution, and
-absence of maintenance credentials and host data from the image. Preserve the
-normal project's Compose configuration, credentials, and volumes. This delivers
-the synthetic fixture without implementing production catalog queries.
+Root `compose.yaml` now defines the optional `app` profile beside the normal
+`db` service under [ADR 010](../decisions/010-containerize-built-application.md).
+It preserves the normal named-volume and port settings. The app receives the
+configured database identity and reader/provider credentials only. Migrations
+and seed loading stay outside container startup. App replacement must preserve
+the database volume. See root [container commands](../../README.md#run-the-built-application-in-docker).
 
 ## Verification boundaries and historical evidence
 
@@ -160,6 +152,6 @@ provider observations, and limitations. In particular:
 
 The record does not establish Windows/WSL support, Linux/AMD64 runtime checks,
 public deployment, current provider availability, or real-catalog tool behavior.
-This documentation cleanup does not rerun or refresh historical runtime evidence.
+The application database transition does not refresh historical live-provider evidence.
 Record new verification results in the relevant PR, identifying the tested
 commit, commands, platform, live-provider use, and any untested boundaries.

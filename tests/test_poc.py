@@ -159,17 +159,16 @@ def test_container_settings_use_service_network_and_no_maintenance_password(
     import app.settings as module
 
     monkeypatch.setattr(module, "ROOT", tmp_path)
-    monkeypatch.setattr(module, "FIXTURE", tmp_path)
-    monkeypatch.delenv("POC_DB_PASSWORD", raising=False)
-    monkeypatch.setenv("POC_READER_PASSWORD", "reader")
-    monkeypatch.setenv("POC_DB_HOST", "db")
-    monkeypatch.setenv("POC_DB_PORT", "5432")
+    monkeypatch.delenv("POSTGRES_PASSWORD", raising=False)
+    monkeypatch.setenv("LOOTERN_READER_PASSWORD", "reader")
+    monkeypatch.setenv("POSTGRES_HOST", "db")
+    monkeypatch.setenv("POSTGRES_PORT", "5432")
     settings = Settings.load()
     options = settings.connection_options()
     assert (options["host"], options["port"], options["user"]) == (
         "db",
         5432,
-        "lootern_poc_reader",
+        "lootern_reader",
     )
     with pytest.raises(ValueError, match="Maintenance credentials"):
         settings.connection_options(maintenance=True)

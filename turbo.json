@@ -29,22 +29,29 @@
         "GOOGLE_API_KEY",
         "GEMINI_API_KEY",
         "GEMINI_MODEL",
-        "POC_DB_PORT",
-        "POC_DB_PASSWORD",
-        "POC_READER_PASSWORD",
         "CHAT_RATE_LIMIT_REQUESTS",
         "CHAT_RATE_LIMIT_WINDOW_SECONDS",
         "CHAT_MAX_CONCURRENT_RUNS",
-        "CHAT_RATE_LIMIT_MAX_CLIENTS"
+        "CHAT_RATE_LIMIT_MAX_CLIENTS",
+        "POSTGRES_DB",
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "LOOTERN_READER_USER",
+        "LOOTERN_READER_PASSWORD"
       ]
     },
     "@lootern/api#test": {
       "cache": false,
       "passThroughEnv": [
-        "POC_DB_PORT",
-        "POC_DB_PASSWORD",
-        "POC_READER_PASSWORD",
-        "POC_DB_HOST"
+        "POSTGRES_DB",
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "LOOTERN_READER_USER",
+        "LOOTERN_READER_PASSWORD"
       ]
     },
     "test:coverage": {
@@ -53,10 +60,13 @@
     "@lootern/api#test:coverage": {
       "cache": false,
       "passThroughEnv": [
-        "POC_DB_PORT",
-        "POC_DB_PASSWORD",
-        "POC_READER_PASSWORD",
-        "POC_DB_HOST"
+        "POSTGRES_DB",
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "LOOTERN_READER_USER",
+        "LOOTERN_READER_PASSWORD"
       ]
     }
   }

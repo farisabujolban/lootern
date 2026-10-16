@@ -25,7 +25,7 @@ test('generation is deterministic, checks never write, and contract changes fail
     const env = Object.fromEntries(
         Object.entries(process.env).filter(
             ([key]) =>
-                !/^(CHAT_|POC_|GOOGLE_API_KEY$|GEMINI_API_KEY$|LOOTERN_REQUIRE_WEB_BUILD$)/.test(
+                !/^(CHAT_|POSTGRES_|LOOTERN_READER_|GOOGLE_API_KEY$|GEMINI_API_KEY$|LOOTERN_REQUIRE_WEB_BUILD$)/.test(
                     key,
                 ),
         ),

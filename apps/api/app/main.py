@@ -143,7 +143,7 @@ def create_app(
     dist = web_dist or ROOT / "apps" / "web" / "dist"
 
     app = FastAPI(
-        title="Lootern schema proof of concept",
+        title="Lootern",
         lifespan=partial(lifespan, dist=dist, require_web_assets=require_web_assets),
     )
     app.state.service = service

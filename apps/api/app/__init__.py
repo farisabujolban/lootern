@@ -1,1 +1,1 @@
-"""Minimal Lootern integration proof of concept."""
+"""Lootern API, agent, and database access."""

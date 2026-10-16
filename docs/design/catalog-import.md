@@ -4,7 +4,7 @@ The game catalog will use `games_march2025_cleaned.csv`, Kaggle version 2,
 as selected in [ADR 002](../decisions/002-catalog-source.md). It contains the
 proposal's example titles and supports discovery queries without a second
 catalog. This design explains the planned import for engineers implementing
-the database. The loader and final schema are not implemented.
+the database. The catalog schema is implemented in root Alembic revisions; the loader is not.
 
 ## Scope and current behavior
 
@@ -13,8 +13,9 @@ associations using Steam AppIDs as stable identifiers. Join the separate
 monthly-player data by AppID. Fronkon JSON, automatic source fallback, and
 cross-catalog reconciliation are outside this import.
 
-PostgreSQL runs, but `sql/schema.sql`, `sql/seed.sql`, and `sql/queries.sql`
-are placeholders. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
+Migrations create the relational catalog schema in `public`. Root SQL files
+remain submission/data/query placeholders. See the [database design](database-access.md)
+for implemented fields and constraints. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
 describes the 2019 source; its semicolon mappings and GBP price provenance do
 not apply to March. The [validator](../../scripts/validate_catalogs.py) profiles
 CSV data and writes evidence; it is not a database loader.
@@ -23,8 +24,8 @@ CSV data and writes evidence; it is not a database loader.
 
 Use the pinned input and hash in [catalog research](../catalog-validation/README.md#reproduce-the-selected-source-validation).
 Parse into a separate cleaning copy, preserving the raw CSV. A relevant field
-subset is sufficient; final field selection and relational mappings remain
-schema work under #23/#27. Do not import all 47 columns solely because they exist.
+subset is sufficient; the implemented fields are listed in [database access](database-access.md).
+Additional mappings remain import work under #23/#27. Do not import all 47 columns solely because they exist.
 
 | Source fields | Planned handling |
 | --- | --- |
@@ -89,7 +90,7 @@ The [validation appendix](../catalog-validation/README.md) records source
 counts, collection/type parsing, query coverage, and unresolved semantics.
 These are source checks, not evidence of a successful database import.
 
-After finalizing the schema and field selection, implement the March loader
+Using the migrated schema and agreed field selection, implement the March loader
 and verify in a disposable PostgreSQL database:
 
 - Game counts reconcile to 89,618 input records or explicitly reported

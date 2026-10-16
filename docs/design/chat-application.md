@@ -21,12 +21,11 @@ describes natural-language game discovery, comparisons, player statistics,
 and similarity using genres and tags. These functions share the chat entry
 point. Database tools are internal Python functions, not public endpoints.
 
-The [minimal integration proof of concept](database-access.md) now connects
-React, FastAPI, a LangChain AI agent, Psycopg, and an isolated PostgreSQL fixture.
-It implements schema inspection, typed requests, fixture migrations, and the
-pnpm/uv/Turborepo workflow. Its [verification boundaries](database-access.md#verification-boundaries-and-historical-evidence)
-link dated checks without treating them as current test results. It accepts
-empty history and returns plain-text answers.
+The [database integration](database-access.md) connects React, FastAPI, a
+LangChain AI agent, Psycopg, and the configured PostgreSQL database. It implements
+schema inspection, typed requests, catalog migrations, and the pnpm/uv/Turborepo
+workflow. Its [verification boundaries](database-access.md#verification-boundaries-and-historical-evidence)
+link dated checks. The current app accepts empty history and returns plain text.
 The chat page uses Tailwind CSS through Vite and selected shadcn/ui Button,
 Textarea, ScrollArea, and Alert components with charcoal panels and gold
 accents. Its checks validate utility classes
@@ -34,10 +33,9 @@ and formatting, including class lists in `cn()` and `cva()`.
 
 This document describes the expanded application. Search, analytical SQL,
 conversation history, and Markdown answers remain implementation work.
-The fixture now also runs in one FastAPI/React image under
-ADR 010; production database setup and full application delivery remain future work. Production SQL is still a
-placeholder and no March loader exists. Proposed contracts and limits below
-must not be confused with the narrower proof-of-concept behavior.
+The app runs in one FastAPI/React image under ADR 010. Root Alembic revisions
+create the catalog schema; no March loader, game search, or analytical query
+tool is implemented. Proposed contracts below remain broader than current behavior.
 
 The initial design covers one chat page, read-only database analysis,
 browser-memory conversation history, and local startup. Separate game pages,
@@ -413,7 +411,7 @@ Build the conversation, message rendering, and request state in
 for input, ScrollArea for the conversation, and Alert for failures or context
 limitations. A second shared UI package is unnecessary for one frontend.
 
-The proof of concept now uses these four controls for submission, question
+The application uses these four controls for submission, question
 input, bounded answer scrolling, and failure/limitation messages. Shared source
 is in `components/ui/`; `components/chat/` owns the question form and schema
 answer layout. Short answers take their natural height; long answers scroll
@@ -468,11 +466,9 @@ apps/
     app/      # API, agent, tools, database access, settings, and admission
     package.json
 tests/        # Backend unit and PostgreSQL integration tests
-experiments/integration-poc/
-  migrations/ # Isolated fixture revisions
-  alembic.ini
-  compose.yaml
-sql/          # Production schema, seed, and query placeholders
+migrations/   # Immutable application schema revisions
+alembic.ini
+sql/          # SQL submission, seed, and query artifacts
 scripts/      # data and repository scripts
 data/         # existing ignored datasets
 docs/
@@ -491,7 +487,7 @@ Keep Python metadata at the root. The API `package.json` contains only
 private task wrappers; use explicit root-project selection and application
 import paths when invoking [uv](https://docs.astral.sh/uv/concepts/projects/run/).
 Verify command working directories rather than relying on import discovery.
-Use the pinned toolchains in the [setup instructions](../../experiments/integration-poc/README.md#first-time-setup)
+Use the pinned toolchains in the [setup instructions](../../README.md#application-setup)
 and lockfiles; `.python-version` selects Python 3.12.
 
 Implemented root commands are `pnpm dev`, `pnpm build`, `pnpm check`, and
@@ -532,7 +528,8 @@ Pydantic Settings supplies credential-dependent settings from explicit
 repository paths. The root README owns [source precedence, defaults, aliases,
 and startup behavior](../../README.md#application-settings). Reader credentials
 configure application access; owner credentials remain separate maintenance
-inputs. Connections retain the fixture database-name safety check.
+inputs. Application and maintenance use the same configured database identity.
+Only disposable test cleanup has a generated-name boundary.
 
 Settings use secret fields, omit credentials from representations, and hide
 input values in validation error text. Importing the backend loads no
@@ -565,14 +562,11 @@ development server. Uvicorn runs as a non-root user without reload, bound to
 the container network interface with one worker so the per-process agent-run
 limit retains its documented meaning.
 
-The isolated fixture's `experiments/integration-poc/compose.yaml` defines `app`
-beside `db` behind the `app` profile. The app uses `db:5432` and publishes
-`127.0.0.1:8080` by default; host development and maintenance use fixture port
-5443. Runtime settings supply reader/provider credentials without copying host
-environment files or passing owner credentials to `app`. Root `compose.yaml`
-still defines only the normal Steam database. Full production database/app
-integration remains future work and must preserve its database identity,
-volume, and configured port.
+Root `compose.yaml` defines `app` beside `db` behind the `app` profile. The app
+uses `db:5432` and publishes `127.0.0.1:8080` by default. Host development and
+maintenance use the configured normal database port. The app receives the
+configured database name and reader/provider credentials, without owner secrets
+or mounted environment files. Existing named-volume configuration is preserved.
 
 Reuse the database health check for Compose's startup readiness condition.
 It establishes server readiness, not schema or role readiness. Application
@@ -586,18 +580,19 @@ The built application starts through Compose after explicit database setup.
 the explicit host uv maintenance command. No migration or seed script runs
 from the application container entry point. Replacing the application image
 must not recreate or reset the database volume. The
-[fixture startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker)
+[application startup instructions](../../README.md#run-the-built-application-in-docker)
 own current commands and settings; the [integration design](database-access.md#verification-boundaries-and-historical-evidence)
 links dated container checks and their limits.
 
 ## Schema migrations
 
 [ADR 009](../decisions/009-use-alembic-sql-migrations.md) selects Alembic for
-handwritten SQL revisions. The fixture environment, configuration, and two
-revisions live under `experiments/integration-poc/`; `pnpm db:migrate` targets
-only that fixture. A production migration history remains unimplemented.
-The proposed production layout uses root `migrations/` and `alembic.ini`,
-with dependencies managed through the existing root uv project.
+handwritten SQL revisions. Root `migrations/` and `alembic.ini` now own the
+application history. `pnpm db:migrate` upgrades the configured database through
+`scripts/database.py`; dependencies remain in the root uv project. The two
+historical revisions are unchanged; the successor creates the catalog schema
+and removes the exact synthetic row. See [upgrade behavior](database-access.md#existing-revisions-and-safe-upgrades).
+
 SQLAlchemy supplies the synchronous migration connection using Psycopg 3;
 application tools continue to use Psycopg directly.
 
@@ -608,13 +603,10 @@ against a clean database upgraded to the current revision. A separate empty
 database can validate the snapshot. The normal setup applies migrations
 before running seed inserts; it does not apply both schema creation paths.
 
-Establish an explicit production maintenance entry point that invokes Alembic
-through uv with the production configuration and migration paths. The current
-`pnpm db:migrate` must not be used to stamp or migrate production. Maintenance
-remains uncached and independent of `dev`, `build`, and application startup. Load
-migration-authorized credentials separately from the read-only application
-credentials. Run one migrator at a time for each target database, and verify
-the application role's grants after changes to permitted objects.
+The explicit migration command remains uncached and separate from `dev`,
+`build`, and application startup. It loads maintenance credentials separately
+from the restricted reader, serializes upgrades, and reapplies the reader's
+permitted table grants. Root setup and readiness checks verify effective roles.
 
 Retain applied revisions unchanged. Resolve competing revision heads before
 delivery. Test an upgrade with existing rows as well as creation on an empty
@@ -631,8 +623,8 @@ deleted data.
 
 ## Validation, delivery, and recovery
 
-The full application must establish the outcomes below. The fixture covers a
-subset, as described in [scope and current behavior](#scope-and-current-behavior).
+The expanded application must establish the outcomes below. Current behavior
+covers the subset described in [scope and current behavior](#scope-and-current-behavior).
 Publishing this document does not establish additional passed checks.
 
 | Requirement | Verification |
@@ -691,7 +683,7 @@ approval is inferred here.
   schemas, and verify that validation covers the permitted SQL subset.
 - Under #43, implement and test the effective role grants and application
   credential setup before allowing model-generated queries.
-- The fixture pins dependencies and configures an initial model and deadlines.
+- The app pins dependencies and configures an initial model and deadlines.
   Reassess them for production questions, tool counts, and provider constraints;
   extend timeout/cancellation checks to the production tools before changing
   the proposed bounds.
