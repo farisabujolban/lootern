@@ -110,3 +110,50 @@ typed server errors, and fallback errors. No database or provider was needed.
 Browser accessibility, backend tests, container startup, and live provider
 requests were not rerun for this lint increment. Frontend behavior tests remain
 in step 2.
+
+
+## Tests and built startup, October 15, 2026
+
+Step 2 of the development quality plan adds test and startup checks under
+ADRs 004 through 010. Work started at `0bae9f8`, the merge of frontend quality
+step 1. The submitted proposal, production SQL, existing fixture revisions,
+developer credentials, running application, and database volumes were preserved.
+
+Verified locally on macOS with Node 22.22.0, pnpm 10.29.2, Python 3.12.3, uv
+0.12.23, and Docker Desktop:
+
+- Locked `uv sync` and frozen pnpm install with strict peer checks passed.
+- Root `pnpm check`, `pnpm build`, and frontend `lint:verify` passed.
+- Backend unit selection passed 13 tests without PostgreSQL or Gemini.
+- `pnpm test:isolated` provisioned PostgreSQL and executed root `pnpm test`
+  through Turborepo.
+  Both apps ran without caching: 20 pytest tests and 12 Vitest tests passed.
+  Seven backend tests require PostgreSQL, including maintenance/reader role
+  privileges, migration upgrades and rollback, preserved rows, reader write
+  denial, schema-tool invocation, API integration, and execution limits.
+- With the database port deliberately unavailable, an integration test failed
+  with a fixture error and no skip. A deliberately failing child command
+  retained its exit status and the runner removed its temporary container.
+- `docker build --tag lootern-poc:step2 .` passed with the existing Dockerfile
+  and locked dependency installs, producing the Linux/ARM64 app image.
+- `uv run --locked python scripts/check_image.py lootern-poc:step2` passed.
+  The image served HTML, its referenced JavaScript/CSS, OpenAPI, Swagger UI,
+  ReDoc, typed 422 errors with matching request identifiers, and ready health.
+  It ran non-root without an owner credential. Separate containers exited
+  unsuccessfully with the expected reason for missing assets, missing reader
+  credentials, missing provider credentials, and an invalid database port.
+
+The integration runner uses PostgreSQL 17.11 with a pinned multi-platform image
+digest, random job-local credentials, a nonsuperuser maintenance role with
+CREATEDB, a restricted reader, and memory-backed storage on a random loopback
+port. Both successful and failing checks removed their own temporary containers.
+No developer database was used. The smoke check supplied dummy application
+credentials only and made no valid chat request or database/provider call.
+Health establishes configuration and asset availability only.
+
+The new `Application tests` workflow configures backend unit, integration, and
+built-startup jobs. `Frontend quality` now runs Vitest before building. Workflow
+YAML was parsed locally. GitHub-hosted CI and Linux/AMD64 execution have not yet
+been run for this increment. No live Gemini calls, browser visual review,
+Windows, or WSL checks were performed. The earlier live-provider verification
+above remains separate from these deterministic results.

@@ -332,11 +332,54 @@ Commit messages are checked locally. Local hooks are developer feedback; they
 do not enforce remote branch protection or run application tests.
 
 The `Frontend quality` workflow runs the same frontend checks, verifies that
-representative lint violations fail, and builds the frontend with locked
-dependencies. Run `pnpm --filter @lootern/web lint:verify` to verify rule
+representative lint violations fail, runs Vitest behavior tests, and builds the
+frontend with locked dependencies. Run `pnpm --filter @lootern/web lint:verify` to verify rule
 enforcement locally. These checks implement the frontend tooling under
 [ADR 007](docs/decisions/007-use-react-typescript-vite.md) and the shared
 workflow under [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
+
+## Application tests and production startup checks
+
+After the locked uv and pnpm installs above, run from the repository root:
+
+```sh
+pnpm test:unit
+pnpm --filter @lootern/web test
+pnpm test:integration
+pnpm test:isolated
+pnpm build
+docker build --tag lootern-poc:ci .
+pnpm test:image
+```
+
+`test:unit` runs backend API, agent, and settings tests without a database or
+provider. Web tests use Vitest, jsdom, and React Testing Library to check input,
+pending/duplicate sends, plain-text answers, retry, and response validation.
+`test:integration` needs running Docker and creates a new PostgreSQL 17.11
+container with temporary storage, a random loopback port, generated credentials,
+and separate owner/reader roles. It removes that container on success or failure.
+It uses no developer volume or environment file. Missing Docker or PostgreSQL
+fails the command. `test:isolated` provisions the same server and runs root
+`pnpm test`, which dispatches both apps through Turborepo without caching.
+Tests use deterministic provider substitutes and make no Gemini calls.
+
+The `Application tests` workflow runs backend unit tests, database integration
+tests, and production-image startup checks as separate jobs. The existing
+`Frontend quality` workflow runs web tests and the static build. The image
+check verifies the page and referenced assets, OpenAPI and interactive docs,
+invalid-request errors, and `/health`. It checks non-root execution and startup
+failures for missing assets, missing credentials, and invalid ports. Only dummy
+application credentials reach the smoke-test container. Health does not establish
+database or provider availability. Live Gemini checks remain manual and opt-in,
+with results recorded separately in the [experiment verification record](experiments/integration-poc/verification.md).
+
+These checks implement the existing choices in ADRs [004](docs/decisions/004-use-psycopg3.md),
+[005](docs/decisions/005-use-langchain.md), [006](docs/decisions/006-use-fastapi.md),
+[007](docs/decisions/007-use-react-typescript-vite.md), [008](docs/decisions/008-use-pnpm-uv-turborepo.md),
+[009](docs/decisions/009-use-alembic-sql-migrations.md), and
+[010](docs/decisions/010-containerize-built-application.md).
+See the [experiment check instructions](experiments/integration-poc/README.md#checks-and-built-serving)
+for scope and optional use of an explicitly configured test server.
 
 ## Dependency updates and pull requests
 

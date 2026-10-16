@@ -70,9 +70,16 @@ separate Node.js handling. The chat uses shadcn/ui Button, Textarea,
 ScrollArea, and Alert components with the existing green palette. The frontend
 CI job checks types, lint, and formatting, verifies representative lint failures,
 then builds the static assets. Tailwind checks and Prettier class sorting remain
-enabled. Backend test CI, React Doctor, Python static type checking, and frontend behavior tests
-remain follow-up work. Production tool policy and grants remain #42/#43;
-the original submitted data-scope questions remain independent.
+enabled. Backend unit and PostgreSQL integration tests have separate CI jobs.
+The integration runner creates an isolated temporary server with generated
+credentials and separate maintenance/reader roles. Vitest tests the current
+empty-history/plain-text UI behavior. CI also builds the production image and
+checks page/assets, API documentation, validation, health, and required-startup
+failures with dummy application credentials. These checks make no live provider
+calls. See the [test commands](../README.md#application-tests-and-production-startup-checks)
+and [verification record](../experiments/integration-poc/verification.md).
+React Doctor and Python static type checking remain follow-up work.
+Production tool policy and grants remain #42/#43; the original submitted data-scope questions remain independent.
 
 ## Decision tracking
 

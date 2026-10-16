@@ -85,7 +85,7 @@ The fixture database and data remain available. `pnpm dev` remains the local edi
 
 ```sh
 pnpm check
-pnpm test
+pnpm test:isolated
 pnpm build
 pnpm start
 ```
@@ -142,7 +142,7 @@ Run `pnpm --filter @lootern/web check` after fixing. Class names must be complet
 strings rather than concatenated fragments so Tailwind can detect them.
 
 The installed pre-push hook runs these checks when frontend source or workspace
-dependencies change. The `Frontend quality` CI workflow also checks and builds
+dependencies change. The `Frontend quality` CI workflow also checks, tests, and builds
 the frontend from the frozen pnpm lockfile. It runs
 `pnpm --filter @lootern/web lint:verify`, which creates disposable source and
 test fixtures, confirms the ESLint command fails for unsafe type assignments,
@@ -153,10 +153,68 @@ command locally after changing lint configuration. These checks need no provider
 key or database. Static accessibility rules supplement keyboard and browser
 checks; they do not establish that customized components are accessible.
 
-`test` creates and removes uniquely named disposable databases on the fixture
-server, tests the two migrations and failed-migration rollback, verifies reader
-write denial, and exercises LangChain and API contracts with a deterministic
-test model. It makes no paid provider calls. The live browser/Swagger check is separate.
+`pnpm test:isolated` requires running Docker and provisions a uniquely named
+PostgreSQL 17.11 container using the pinned image digest in
+`scripts/test_database.py`, temporary memory-backed storage, and a random
+loopback host port. It generates fresh bootstrap, maintenance, and reader
+credentials in memory, creates a nonsuperuser owner with CREATEDB and a reader
+without write/role/database creation privileges, then runs root `pnpm test`.
+Turborepo dispatches pytest and the non-watch web test script, both uncached.
+The runner overrides database connection settings for the child tests and
+removes only its own container afterward, including on test failure. It does
+not read host environment files to provision PostgreSQL, mount a developer
+volume, modify local credentials, or call `db:setup`.
+
+Backend tests are split explicitly. `pnpm test:unit` runs API/agent/settings
+checks without PostgreSQL, while `pnpm test:integration` provisions the temporary
+server and selects the registered `integration` marker. Integration tests create
+and drop uniquely named test databases, apply both migrations, preserve the
+synthetic row, verify failed-migration rollback and reader write denial, and
+exercise LangChain/schema-tool/API behavior with a deterministic model. Role
+checks verify that only maintenance has CREATEDB and neither test role is a
+superuser. Missing fixture setup fails tests rather than skipping them.
+
+For an explicitly configured disposable test server with these same roles,
+`uv run --locked pytest -m integration tests` selects the database group and
+`pnpm test` runs both apps against that server. The ordinary developer Compose
+owner is a bootstrap superuser, so use the temporary runner for role checks.
+Do not point these commands at the normal Steam database. The test fixture
+still enforces the `lootern_poc_test_` naming boundary.
+
+`pnpm --filter @lootern/web test` uses Vitest 5.0.5, jsdom 29.0.0, and React
+Testing Library with user-event. It covers empty/blank input rejection, pending
+controls, duplicate sends, successful answers, typed errors and manual retry,
+malformed JSON/responses, and network errors. Every request has empty history;
+answers render as literal text, including Markdown and HTML-like strings.
+The test configuration reuses Vite plugins and aliases. Vitest 5 supports the
+pinned Vite 8 and Node 22.22.0. jsdom 29 supports that Node version; jsdom 30.1.3
+requires a newer Node release. Dependencies are pinned in the web manifest and
+pnpm lockfile. Tests and setup files receive the existing type-aware lint checks.
+
+`Application tests` CI has separate backend unit, PostgreSQL integration, and
+built-startup jobs. The frontend workflow runs web tests before building. To
+run the same production-image checks locally:
+
+```sh
+docker build --tag lootern-poc:ci .
+pnpm test:image
+# Or check an existing image tag:
+pnpm test:image lootern-poc:local
+```
+
+The Dockerfile installs locked dependencies and builds the production assets.
+The smoke check starts a separate app container, verifies HTML and its referenced
+JavaScript/CSS, `/openapi.json`, `/docs`, `/redoc`, typed invalid-request responses,
+and `/health`, then removes the container. It verifies non-root execution and
+absence of owner credentials. Separate starts must fail for missing built
+assets, missing reader/provider credentials, and invalid required port settings.
+Only dummy application credentials are supplied. No valid chat request or
+provider/database connection is needed by this startup check. Health checks
+configuration and assets only.
+
+All routine tests use deterministic substitutes. Live Gemini checks remain
+manual and opt-in through the browser or Swagger after explicit fixture setup;
+record their results separately in `verification.md`.
 
 `build` builds only the web assets. `start` serves them with FastAPI at [the built app](http://127.0.0.1:8000/). Stop an existing development API before using `start` on the same port. Turborepo coordinates development and checks; uv owns the root `.venv`. All tasks are uncached in this MVP. Migrations and seed loading never run at application startup.
 
