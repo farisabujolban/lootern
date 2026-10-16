@@ -39,7 +39,7 @@ source as historical records.
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |
 | [Price/review comparison](price-review-comparison.md) | Initial snapshot comparison and limits of historical claims. |
 | [DLC scope](dlc-scope.md) | Deferred capabilities, model changes, and implementation boundaries. |
-| [Frontend analysis](frontend-analysis.md) | Knip scope, reviewed exceptions, and advisory React Doctor use. |
+| [Frontend analysis](frontend-analysis.md) | Type/lint checks, test dependencies, Knip scope, reviewed exceptions, and advisory React Doctor use. |
 | [Coverage and unused Python](coverage-and-unused-python.md) | Coverage reports, Vulture exceptions, and historical generator assessment. |
 
 [Catalog validation](../catalog-validation/README.md) owns measured source

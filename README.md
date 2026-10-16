@@ -33,7 +33,7 @@ The production game schema and March importer remain unimplemented.
   findings and mappings; [dataset-profile.json](docs/dataset-profile.json) preserves
   the historical 2019 catalog/monthly inspection.
 - [Midterm report](docs/midterm-report.md): implementation and verification template.
-- [AI instructions](AGENTS.md): project context and working conventions.
+- [AI instructions](AGENTS.md): working rules and reference links for coding assistants.
 
 ## Project structure
 
@@ -420,15 +420,9 @@ uv run --locked vulture
 uv run --locked python scripts/verify_python_checks.py
 ```
 
-The pre-push check validates the hook configuration and runs Python checks
-and enforcement probes locally. The single GitHub job runs Ruff lint,
-formatting, and backend unit tests on pull requests targeting `main`, or on
-manual dispatch. It installs locked Python dependencies and uses deterministic
-provider substitutes, without PostgreSQL, Node, or Docker. There is
-no push trigger, so an update to an open PR starts only one job. Superseded
-runs are cancelled and each job has a three-minute timeout. The Ruff
-configuration targets Python 3.10-compatible syntax and
-excludes downloaded data and Markdown; SQL is outside these checks.
+The Ruff configuration targets Python 3.10-compatible syntax and excludes
+downloaded data and Markdown; SQL is outside these checks. See the
+[verification workflow](#git-hooks-and-commit-messages) for pre-push and CI coverage.
 
 Mypy 2.4.0 checks `apps/api/app`, fixture maintenance in `scripts/poc.py`, the
 image/database/enforcement and security check scripts, fixture migrations, and `tests`.
@@ -475,10 +469,8 @@ changes; use `uv sync` when intentionally updating dependency metadata.
 
 ## Git hooks and commit messages
 
-Python developer tools use uv. Frontend tools use Node.js and pnpm.
-After cloning or pulling dependency changes, run the following. Frontend
-checks require Node 22.22.0 and pnpm 10.29.2, as described in the
-[integration setup](experiments/integration-poc/README.md#first-time-setup).
+Python developer tools use uv. Frontend tools use Node 22.22.0 and pnpm 10.29.2.
+After cloning or pulling dependency changes, run from the repository root:
 
 ```sh
 uv sync --locked
@@ -487,62 +479,61 @@ pnpm secrets:install
 uv run --locked --no-sync pre-commit install
 ```
 
-The configuration installs pre-commit, pre-push, and commit-msg hooks.
-Gitleaks scans staged changes before commits, with secrets redacted in its output.
-The pre-push hook runs `pnpm verify:push` on every push, including changes to
-tests, scripts, and configuration. It checks Python lint, formatting, types,
-dependencies, and Vulture unused-code checks; frontend types, lint, formatting,
-and Knip unused-code checks; Python and frontend enforcement probes; backend
-and frontend coverage tests with a disposable PostgreSQL server; staged-secret scans, secret-detection probes, full-history scans, and
-the locked Python dependency audit; the frontend build; and production-image
-build and startup checks.
-It stops at the first failure. Docker must be running. The image gets a unique
-tag that is removed after the check. Existing images, databases, and volumes
-are preserved. Tests use deterministic provider substitutes. The Docker build
-can download base images and locked dependencies when they are absent from
-the local build cache. See the
-[frontend check and fix commands](experiments/integration-poc/README.md#checks-and-built-serving).
-Commitizen checks commit messages, for example `feat(search): add genre filters`.
-Use standard types such as `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, and
-`chore`. The previous CanCrops-specific `tests`, `types`, and `nit` aliases are
-not used; use `test`, `refactor`, or `chore` as appropriate.
+Each clone needs its own hook installation. Pre-commit coordinates the
+pre-commit, pre-push, and commit-msg hooks. Gitleaks scans staged changes with
+secrets redacted. Commitizen checks conventional messages, for example
+`feat(search): add genre filters`. Use types such as `feat`, `fix`, `docs`,
+`test`, `refactor`, `ci`, and `chore`; the previous CanCrops-specific `tests`,
+`types`, and `nit` aliases are not used.
 
-Hooks reuse installed uv, pnpm, and repository-local Gitleaks tools.
-`pnpm secrets:install` downloads the checksum-pinned scanner into the ignored
-`.tools/` directory. The pre-push runner disables
-automatic uv syncing, including inside Turborepo tasks. Prepare dependencies
-with the locked install commands before pushing. Docker builds use their own
-locked dependency installs.
-Refresh them with the locked install commands above when dependencies change. Each clone needs
-its own one-time `pre-commit install`. To run the same quality checks manually:
+The pre-push hook runs `pnpm verify:push` on every push, including documentation,
+test, script, and configuration changes. The suite stops at the first failure:
+
+| Stage | Checks |
+| --- | --- |
+| Hook configuration | Pre-commit configuration validation. |
+| Application checks | Generated API-type drift; Python lint, format, types, dependencies, and Vulture; frontend types, lint, and formatting. |
+| Enforcement probes | API-type generation, Knip, Python checks, and frontend lint failure cases. Knip also scans workspace dependencies and unused code. |
+| Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python dependency audit. |
+| Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
+| Build and startup | Frontend build, production-image build, and image startup checks. |
+
+Docker must be running. Install the pinned scanner with `pnpm secrets:install`,
+use a full Git checkout, and provide network access for the dependency audit.
+Hooks reuse installed uv, pnpm, and repository-local Gitleaks tools. The runner
+disables automatic uv syncing, including inside Turborepo tasks; prepare
+locked dependencies with the commands above. Docker builds perform their own
+locked installs and may download missing base images or dependencies. The suite
+removes its disposable containers and unique image tag while preserving existing
+images, databases, and volumes. Tests use deterministic provider substitutes.
+
+Run the complete suite manually with `pnpm verify:push` or:
 
 ```sh
 uv run --locked --no-sync pre-commit run --all-files --hook-stage pre-push
 ```
 
-Run `pnpm verify:push` directly for the same complete local check. It checks
-the current working tree, so commit the intended changes and keep the tree
-clean before pushing. Each clone needs its own hook installation. Hooks can
-be bypassed and do not run for edits made in GitHub or dependency-bot branches.
-For those PRs, check out the branch and run `pnpm verify:push` before merging.
-If checks must be bypassed, document the skipped checks, reason, and alternative
-verification in the PR description.
-CI covers Ruff and backend unit tests. Frontend checks, PostgreSQL integration,
-and production builds still require the local pre-push check.
-Commit messages are checked locally; remote merge enforcement remains separate.
+The suite checks the current working tree. Commit the intended changes and keep
+the tree clean before pushing. Hooks can be bypassed and do not run for edits
+made in GitHub or dependency-bot branches. For those PRs, check out the branch
+and run the suite before merging. If checks must be bypassed, document the
+skipped checks, reason, and alternative verification in the PR description.
 
-Frontend tests, builds, and lint-enforcement probes run in the local pre-push
-check. Run `pnpm --filter @lootern/web lint:verify` to verify rule
-enforcement separately. `pnpm knip` scans workspace dependencies, unused files,
-and exports; `pnpm knip:verify` verifies unused-code and broken-import failures.
-Both run before pushing. Run `pnpm react-doctor` for the separate pinned,
-advisory React review. It keeps diagnostics visible without blocking on them
-and runs outside the hook and CI. See the
-[frontend analysis scope and reviewed findings](docs/design/frontend-analysis.md)
-for entry points, the uv exception, React Doctor overlap, and upgrade checks.
-These checks implement the frontend tooling under
-[ADR 007](docs/decisions/007-use-react-typescript-vite.md) and the shared
-workflow under [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
+CI runs one `lint-and-test` job for Ruff lint/format and backend unit tests on
+pull requests targeting `main` or manual dispatch. It installs locked Python
+dependencies and uses provider substitutes, without PostgreSQL, Node, or Docker.
+There is no push trigger; superseded runs are cancelled and each job has a
+three-minute timeout. CI does not replace the full local suite. Installed hooks
+and passing CI do not establish remote merge enforcement; see
+[dependency updates and pull requests](#dependency-updates-and-pull-requests).
+
+For targeted commands, use the [Python instructions](#python-environment-and-quality-checks),
+[security instructions](#security-checks), [application tests](#application-tests-and-production-startup-checks),
+and [frontend check instructions](docs/design/frontend-analysis.md#reproduce-the-checks).
+Run the corresponding enforcement probe after changing check configuration.
+`pnpm react-doctor` is a separate advisory review outside the blocking suite;
+[the frontend analysis record](docs/design/frontend-analysis.md) explains its
+scope, reviewed findings, and upgrade checks.
 
 ## Security checks
 
@@ -567,10 +558,9 @@ deletes it from the current files and verifies detection in history. It also
 checks clean inputs and redaction without tracking the synthetic token.
 
 The history command scans all locally available refs and rejects shallow
-checkouts. The pre-push hook runs staged scanning, disposable detection and
-redaction probes, the full-history scan, and the locked Python dependency audit
-on every push. Install the scanner explicitly before pushing and use a full
-Git checkout. These checks run locally rather than in CI.
+checkouts. Install the scanner explicitly before pushing and use a full Git
+checkout. The [verification workflow](#git-hooks-and-commit-messages) records
+which checks run in hooks and CI.
 No false-positive exceptions or historical baselines are currently needed.
 Review any future exception narrowly against a specific synthetic finding;
 do not exclude whole source or test directories to hide findings.
@@ -592,15 +582,13 @@ automatic fixes. The pre-push audit requires network access. A service outage
 or collection failure blocks the push rather than counting as a clean result.
 Advisory results are never Turborepo task outputs or cached proof of a clean audit.
 
-History scans and network-dependent audits run in the pre-push hook and stay
-outside `pnpm check` and application startup. These checks implement the repository
-workflow under [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md). Installed
-hooks and passing CI do not establish remote merge enforcement, which remains
-tracked in [#44](https://github.com/farisabujolban/lootern/issues/44).
+History scans and network-dependent audits stay outside `pnpm check` and
+application startup, following [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
 ## Application tests and production startup checks
 
-After the locked uv and pnpm installs above, run from the repository root:
+After the locked uv and pnpm installs above, choose the command for the needed
+scope. Run from the repository root:
 
 ```sh
 pnpm test:unit
@@ -611,66 +599,62 @@ pnpm test:coverage
 pnpm build
 docker build --tag lootern-poc:ci .
 pnpm test:image
+# Or check an existing image tag:
+pnpm test:image lootern-poc:local
 ```
 
 `test:unit` runs backend API, agent, and settings tests without a database or
-provider. Web tests use Vitest, jsdom, and React Testing Library to check input,
-pending/duplicate sends, plain-text answers, retry, and response validation.
-`test:integration` needs running Docker and creates a new PostgreSQL 17.11
-container with temporary storage, a random loopback port, generated credentials,
-and separate owner/reader roles. It removes that container on success or failure.
-It uses no developer volume or environment file. Missing Docker or PostgreSQL
-fails the command. `test:isolated` provisions the same server and runs root
-`pnpm test`, which dispatches both apps through Turborepo without caching.
-Tests use deterministic provider substitutes and make no AI provider calls.
+provider. Web tests check input, pending/duplicate sends, plain-text answers,
+retry, and response validation. The [frontend analysis record](docs/design/frontend-analysis.md#behavior-test-scope-and-dependencies)
+records their scope and dependency compatibility.
 
-The local pre-push check runs backend and frontend tests, PostgreSQL
-integration tests, the frontend build, and production-image startup checks.
-Backend unit tests also run in the single CI job; frontend, database, and
-production-image checks run locally. The image
-check verifies the page and referenced assets, OpenAPI and interactive docs,
-invalid-request errors, and `/health`. It checks non-root execution and startup
-failures for missing assets, missing credentials, and invalid ports. Only dummy
-application credentials reach the smoke-test container. Health does not establish
-database or provider availability. Live AI checks remain manual and opt-in,
-with results recorded in the relevant PR. The
-[integration design](docs/design/database-access.md#verification-boundaries-and-historical-evidence)
-links historical evidence and its limitations.
+`test:integration` needs running Docker and creates a uniquely named PostgreSQL
+17.11 container using the pinned image digest in `scripts/test_database.py`,
+temporary memory-backed storage, and a random loopback port. It generates
+bootstrap, maintenance, and reader credentials in memory. The maintenance role
+is a nonsuperuser with CREATEDB; the reader cannot write or create roles or
+databases. The runner passes connection overrides to child tests and removes
+only its own container afterward, including on failure. It does not read host
+environment files, mount a developer volume, modify local credentials, or call
+`db:setup`. Missing Docker or PostgreSQL fails the command.
 
-These checks implement the existing choices in ADRs [004](docs/decisions/004-use-psycopg3.md),
-[005](docs/decisions/005-use-langchain.md), [006](docs/decisions/006-use-fastapi.md),
-[007](docs/decisions/007-use-react-typescript-vite.md), [008](docs/decisions/008-use-pnpm-uv-turborepo.md),
-[009](docs/decisions/009-use-alembic-sql-migrations.md), and
-[010](docs/decisions/010-containerize-built-application.md).
-See the [experiment check instructions](experiments/integration-poc/README.md#checks-and-built-serving)
-for scope and optional use of an explicitly configured test server.
+`test:isolated` provisions the same server and runs root `pnpm test`, dispatching
+both apps through Turborepo without caching. `test:coverage` runs those tests
+with coverage; there is no need to run both for the same verification. Tests
+use deterministic provider substitutes and make no AI provider calls. The
+[integration design](docs/design/database-access.md#minimum-acceptance-checks-and-handoff)
+records fixture migration and role checks. See the
+[fixture instructions](experiments/integration-poc/README.md#fixture-test-boundary)
+for optional use of an explicitly configured disposable test server.
+
+The image check starts a separate container and verifies the page and referenced
+JavaScript/CSS, `/openapi.json`, `/docs`, `/redoc`, typed invalid-request responses,
+and `/health`, then removes it. It checks non-root execution and absence of
+owner credentials. Separate starts must fail for missing assets, missing
+reader/provider credentials, and invalid required ports. Only dummy application
+credentials reach the container; the check needs no successful chat request or
+provider/database connection. Health checks configuration and assets only.
+
+Live AI checks remain manual and opt-in after explicit fixture setup, with the
+tested commit, commands, results, and limitations recorded in the relevant PR.
+The [integration verification boundaries](docs/design/database-access.md#verification-boundaries-and-historical-evidence)
+link dated evidence. See the [verification workflow](#git-hooks-and-commit-messages)
+for the checks required before pushing.
 
 ## Application coverage and unused Python code
 
-Run `pnpm test:coverage` to collect backend unit/integration and frontend
-coverage using the disposable PostgreSQL server. Docker must be running.
-The pre-push suite uses this command once in place of `test:isolated`.
-Python reports are in `coverage/python/html/index.html` and
-`coverage/python/coverage.xml`. Web reports are in
-`apps/web/coverage/index.html`, with LCOV and JSON summaries beside them.
-Both tools print terminal summaries and include unimported application files.
-Reports replace earlier results and remain ignored by Git. No coverage
-percentage threshold is configured.
+Run `pnpm test:coverage` for backend unit/integration and frontend coverage with
+the disposable PostgreSQL server. Docker must be running. The
+[coverage design](docs/design/coverage-and-unused-python.md#coverage-scope-and-reports)
+owns report paths, measured source, exclusions, replacement behavior, and the
+absence of a percentage threshold.
 
-Run `uv run --locked vulture` or
-`pnpm --filter @lootern/api unused:check` for the unused Python scan.
-`pnpm check` includes it, and the existing Python enforcement command verifies
-that an unused application function fails. Framework callbacks and serialized
-fields have explicit reviewed exceptions in `vulture_allowlist.py`.
-
-The [coverage and Python analysis record](docs/design/coverage-and-unused-python.md)
-documents measured paths, exclusions, report formats, framework exceptions,
-historical measurements, and test gaps. It preserves the earlier generator
-assessment; [generated API types](#generated-api-types) now replace duplicated
-static types while the fetch function and runtime response validation remain
-handwritten.
-Coverage and Vulture run locally before pushing. The existing CI job still runs
-Ruff and backend unit tests.
+Run `uv run --locked vulture` or `pnpm --filter @lootern/api unused:check` for
+the unused Python scan. The [Vulture analysis](docs/design/coverage-and-unused-python.md#vulture-scope-and-reviewed-exceptions)
+owns its reviewed framework exceptions and limitations. The same document
+preserves historical measurements, test gaps, and the earlier generator
+assessment. See the [verification workflow](#git-hooks-and-commit-messages)
+for their inclusion in checks and hooks.
 
 ## Dependency updates and pull requests
 
@@ -699,8 +683,7 @@ Markdown is allowed in:
 
 AGENTS.md owns instructions for coding assistants; application-agent requirements
 belong in the proposal and application design. READMEs should explain or navigate
-their directory. Keep the architecture
-index in [docs/design/README.md](docs/design/README.md) and setup commands in
+their directory. Keep the architecture index in [docs/design/README.md](docs/design/README.md) and setup commands in
 the relevant README. Link to the owning document instead of repeating it.
 Keep task plans and routine verification logs in issues or PRs; the templates
 can be copied there. Add verification evidence with its tested commit,

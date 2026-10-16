@@ -1,10 +1,10 @@
-# Frontend unused-code and React review
+# Frontend checks and advisory React review
 
 The frontend analysis tools extend the repository workflow under
 [ADR 007](../decisions/007-use-react-typescript-vite.md) and
 [ADR 008](../decisions/008-use-pnpm-uv-turborepo.md). Knip runs in the local
-pre-push suite. React Doctor is an explicit advisory scan. CI keeps its existing
-Ruff and backend unit-test job.
+pre-push suite. React Doctor is an explicit advisory scan. The root README owns
+[hook setup and local-versus-CI coverage](../../README.md#git-hooks-and-commit-messages).
 
 ## Reproduce the checks
 
@@ -12,6 +12,8 @@ Use Node 22.22.0 and pnpm 10.29.2. Install with
 `pnpm install --frozen-lockfile`, then run from the repository root:
 
 ```sh
+pnpm --filter @lootern/web check
+pnpm --filter @lootern/web lint:verify
 pnpm knip
 pnpm knip:verify
 pnpm react-doctor
@@ -19,11 +21,64 @@ pnpm react-doctor
 pnpm react-doctor --json --json-out /tmp/lootern-react-doctor.json
 ```
 
-Both tools are exact development dependencies with committed lockfile entries:
+Knip and React Doctor are exact development dependencies with committed lockfile entries:
 Knip 6.41.0 at the root and React Doctor 0.9.18 in `apps/web`. The root Node
 minimum is 22.13.0 to cover React Doctor's requirement; the verified version
 remains 22.22.0. Neither command uses an unpinned download. The container's
 final runtime remains Python plus built frontend assets.
+
+## Type checking, lint, and formatting
+
+Both application and Vite TypeScript configurations explicitly enable `strict`.
+Root `pnpm check` verifies generated API-type drift before dispatching package
+checks. Direct web-package checks consume committed types without comparing them
+to Python. See the [type-generation design](chat-application.md#generated-frontend-types-and-validation)
+for that boundary.
+
+`pnpm --filter @lootern/web lint` checks application and test TypeScript with
+typescript-eslint's recommended type-aware rules, React's recommended Hooks
+rules, and recommended JSX accessibility rules. It also rejects unknown,
+conflicting, duplicate, deprecated, and noncanonical classes. JavaScript tooling
+uses general correctness rules with Node.js globals; TypeScript tooling gets
+type-aware checks through the Vite configuration project. `dist/`, `coverage/`,
+and `src/generated/` are excluded from linting. Keep TypeScript tests in `src/`
+or `tests/`, which are included in the application project.
+
+ESLint and `@eslint/js` are pinned to 9.39.5 because JSX accessibility plugin
+6.10.2 declares support through ESLint 9. The registry marks ESLint 9 deprecated;
+revisit ESLint 10 when that plugin declares compatibility. typescript-eslint
+8.71.2 supports TypeScript 6.0 and ESLint 9; Hooks 7.1.1 and Tailwind 4.9.1 also
+declare ESLint 9 support. These checks extend the tooling selected in
+[ADR 007](../decisions/007-use-react-typescript-vite.md) and
+[ADR 008](../decisions/008-use-pnpm-uv-turborepo.md).
+
+`pnpm --filter @lootern/web lint:fix`
+applies available fixes. `pnpm --filter @lootern/web format` formats frontend
+source and sorts classes using the official Tailwind Prettier plugin, including
+shared `cn()` and `cva()` class definitions.
+Run `pnpm --filter @lootern/web check` after fixing. Class names must be complete
+strings rather than concatenated fragments so Tailwind can detect them.
+
+`pnpm --filter @lootern/web lint:verify` creates disposable source and
+test fixtures, confirms the ESLint command fails for unsafe type assignments,
+conditional Hooks, missing effect dependencies, missing image descriptions, and
+duplicate classes, and removes the fixtures. It also verifies a valid component,
+JavaScript configuration checks, and generated-output exclusions. Run the same
+command locally after changing lint configuration. These checks need no provider
+key or database. Static accessibility rules supplement keyboard and browser
+checks; they do not establish that customized components are accessible.
+
+## Behavior-test scope and dependencies
+
+`pnpm --filter @lootern/web test` uses Vitest 5.0.5, jsdom 29.0.0, and React
+Testing Library with user-event. It covers empty/blank input rejection, pending
+controls, duplicate sends, successful answers, typed errors and manual retry,
+malformed JSON/responses, and network errors. Every request has empty history;
+answers render as literal text, including Markdown and HTML-like strings.
+The test configuration reuses Vite plugins and aliases. Vitest 5 supports the
+pinned Vite 8 and Node 22.22.0. jsdom 29 supports that Node version; jsdom 30.1.3
+requires a newer Node release. Dependencies are pinned in the web manifest and
+pnpm lockfile. Tests and setup files receive the existing type-aware lint checks.
 
 ## Knip scope and reviewed findings
 

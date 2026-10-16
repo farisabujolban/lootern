@@ -500,27 +500,12 @@ scripts through Turborepo; the other commands dispatch directly. The API's check
 wrapper runs root Ruff, mypy, deptry, and Vulture checks; its test wrapper runs
 backend tests. Web scripts own TypeScript checks, frontend tests, and the Vite build.
 The Python service has no synthetic JavaScript build step.
-`pnpm knip` checks workspace dependencies and unused frontend code;
-`pnpm knip:verify` checks representative failures. Both run in the local
-pre-push suite. `pnpm react-doctor` is a separate advisory scan. The
-[frontend analysis record](frontend-analysis.md) defines their scope, reviewed
-findings, and upgrade checks under ADRs 007 and 008.
-The [Python check instructions](../../README.md#python-environment-and-quality-checks)
-record the checked scope and exceptions. The local pre-push check runs
-these checks and disposable enforcement fixtures, application tests, frontend
-builds, and production-image startup checks. CI has one job for Ruff lint/format
-and backend unit tests on PR updates or manual dispatch, without a duplicate
-push trigger. CI tests need no PostgreSQL or live provider calls.
-
-The [security check instructions](../../README.md#security-checks) document
-the implemented Gitleaks staged hook, full-history scan, and pip-audit command.
-Pre-commit remains the sole hook coordinator. The pre-push suite runs staged
-scanning, detection/redaction probes, full-history scanning, and the locked
-Python dependency audit. The audit includes runtime dependencies, development
-groups, and optional extras for the local Python/platform markers. Audit and
-history results remain uncached. These checks require the pinned scanner, a
-full Git checkout, and network access for advisories, and remain outside
-application startup. CI retains Ruff lint/format and backend unit tests.
+The root README owns [hook setup and the complete verification workflow](../../README.md#git-hooks-and-commit-messages),
+[Python check commands and exceptions](../../README.md#python-environment-and-quality-checks),
+and [security checks](../../README.md#security-checks). The
+[frontend analysis record](frontend-analysis.md) owns lint and test scope,
+reviewed findings, and advisory React Doctor use. Keep check commands and CI
+coverage in those documents rather than maintaining another inventory here.
 
 Development runs Vite and FastAPI as independent persistent tasks, with
 `cache: false` and no dependency between their long-running `dev` tasks.

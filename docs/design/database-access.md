@@ -126,6 +126,13 @@ Run a focused set of checks:
 4. Verify the restricted application login cannot write fixture data.
 5. Send the schema question from Swagger UI and React through the real agent. Confirm one tool call and an answer matching actual metadata.
 
+Automated integration tests use the registered `integration` marker and create
+uniquely named test databases. They apply both migrations, preserve the synthetic
+row, verify failed-migration rollback and reader write denial, and exercise the
+LangChain/schema-tool/API path with a deterministic model. Role checks verify
+that only maintenance has CREATEDB and neither test role is a superuser. Missing
+fixture setup fails tests rather than skipping them.
+
 A deterministic model substitute can test error and contract handling without provider cost. The successful full-pipeline check must also run against the real configured provider. Record actual checks in the implementation PR; drafting this design establishes no passed runtime checks.
 
 Preserve production SQL, March inputs, and existing database volumes. When teammates supply the real schema, adapt the schema tool's permitted namespace and rerun the same integration request. Do not stamp a production database with the fixture history or promote the synthetic row into real data.
@@ -142,8 +149,8 @@ Follow the [container startup instructions](../../experiments/integration-poc/RE
 
 The [current test commands](../../README.md#application-tests-and-production-startup-checks)
 separate backend/frontend behavior tests, isolated PostgreSQL integration tests,
-production-image startup checks, and opt-in live requests. The full local
-pre-push suite includes coverage; CI runs Ruff and backend unit tests only.
+production-image startup checks, and opt-in live requests. The root README also
+owns [the local and CI verification workflow](../../README.md#git-hooks-and-commit-messages).
 Pydantic Settings has replaced the original dataclass loader. Current code and
 configuration determine behavior, not old test counts or environment inventories.
 

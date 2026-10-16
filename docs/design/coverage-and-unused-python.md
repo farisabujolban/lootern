@@ -2,9 +2,8 @@
 
 These checks extend ADRs [006](../decisions/006-use-fastapi.md),
 [007](../decisions/007-use-react-typescript-vite.md), and
-[008](../decisions/008-use-pnpm-uv-turborepo.md). The local pre-push suite runs
-them through the existing task wrappers. The single CI job still runs Ruff
-and backend unit tests without coverage or Vulture.
+[008](../decisions/008-use-pnpm-uv-turborepo.md). The root README owns
+[hook setup and local-versus-CI coverage](../../README.md#git-hooks-and-commit-messages).
 
 ## Coverage scope and reports
 
