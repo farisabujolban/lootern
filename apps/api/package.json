@@ -2,8 +2,8 @@
   "name": "@lootern/api",
   "private": true,
   "scripts": {
-    "dev": "uv run --locked --directory ../.. --project . uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --reload --reload-dir apps/api/app",
-    "start": "uv run --locked --directory ../.. --project . uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000",
+    "dev": "uv run --locked --directory ../.. --project . uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --reload --reload-dir apps/api/app --forwarded-allow-ips \"\"",
+    "start": "uv run --locked --directory ../.. --project . uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --forwarded-allow-ips \"\"",
     "check": "uv run --locked --directory ../.. --project . ruff check . && uv run --locked --directory ../.. --project . ruff format --check . && pnpm typecheck && pnpm deps:check && pnpm unused:check",
     "typecheck": "uv run --locked --directory ../.. --project . mypy",
     "deps:check": "uv run --locked --directory ../.. --project . deptry .",

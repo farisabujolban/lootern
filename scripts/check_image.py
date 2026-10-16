@@ -63,13 +63,18 @@ class Assets(HTMLParser):
 
 
 def request(
-    base: str, path: str, body: dict[str, object] | None = None
+    base: str,
+    path: str,
+    body: dict[str, object] | None = None,
+    *,
+    forwarded_for: str | None = None,
 ) -> tuple[int, Message, bytes]:
     data = json.dumps(body).encode() if body is not None else None
     # Callers use HTTP on the loopback port published by the temporary container.
-    req = Request(  # noqa: S310
-        base + path, data=data, headers={"Content-Type": "application/json"}
-    )
+    headers = {"Content-Type": "application/json"}
+    if forwarded_for:
+        headers["X-Forwarded-For"] = forwarded_for
+    req = Request(base + path, data=data, headers=headers)  # noqa: S310
     try:
         response = urlopen(req, timeout=3)  # noqa: S310
     except HTTPError as exc:
@@ -80,7 +85,7 @@ def request(
 
 def check_serving(image: str, environment: dict[str, str]) -> None:
     # Catch images that start but cannot serve built assets, API docs, or typed responses.
-    with container(image, environment) as name:
+    with container(image, {**environment, "CHAT_RATE_LIMIT_REQUESTS": "1"}) as name:
         port = docker("port", name, "8000/tcp").rsplit(":", 1)[1]
         base = f"http://127.0.0.1:{port}"
         deadline = time.monotonic() + 60
@@ -149,9 +154,25 @@ def check_serving(image: str, environment: dict[str, str]) -> None:
             "Invalid request contract failed.",
         )
         require(headers["X-Request-ID"] == error["request_id"], "Request IDs differ.")
+        check_rate_admission(base)
     print(
         "Built image passed page, asset, API documentation, validation, and health checks."
     )
+
+
+def check_rate_admission(base: str) -> None:
+    # The prior invalid POST used this container's one-attempt budget. Keep
+    # these bodies invalid too, so a broken limiter still cannot call a provider.
+    for address in ("192.0.2.1", "198.51.100.1"):
+        status, headers, body = request(base, "/api/chat", {}, forwarded_for=address)
+        error = json.loads(body)
+        require(status == 429, "Built rate limit or proxy trust failed.")
+        require(error["error"]["code"] == "rate_limited", "Wrong rejection envelope.")
+        require(error["error"]["retryable"] is True, "Rejection must be retryable.")
+        require(headers["X-Request-ID"] == error["request_id"], "Request IDs differ.")
+        require(headers["Cache-Control"] == "no-store", "Rejection may be cached.")
+        require(int(headers["Retry-After"]) >= 1, "Invalid retry duration.")
+    print("Built image rejected chat attempts and ignored untrusted forwarded headers.")
 
 
 def check_failure(
@@ -225,6 +246,9 @@ def main() -> None:
     # Reader credentials must not allow built startup without a provider key.
     check_failure(
         args.image, {**environment, "GOOGLE_API_KEY": ""}, "Add GOOGLE_API_KEY"
+    )
+    check_failure(
+        args.image, {**environment, "CHAT_RATE_LIMIT_REQUESTS": "0"}, "greater_than"
     )
     print(
         "Built image rejected missing assets, missing credentials, and invalid configuration."
