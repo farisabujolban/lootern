@@ -26,6 +26,20 @@ repos:
         files: ^(apps/web/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$)
         pass_filenames: false
         stages: [pre-push]
+      - id: mypy
+        name: Python types
+        entry: uv run --locked --no-sync mypy
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit, pre-push]
+      - id: deptry
+        name: Python dependencies
+        entry: uv run --locked --no-sync deptry .
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit, pre-push]
       - id: commitizen
         name: Conventional commit message
         entry: uv run --locked --no-sync cz check --commit-msg-file

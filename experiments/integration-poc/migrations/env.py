@@ -4,7 +4,7 @@ from sqlalchemy import URL, create_engine
 from sqlalchemy.pool import NullPool
 
 
-def run_migrations():
+def run_migrations() -> None:
     if context.is_offline_mode():
         raise RuntimeError("Fixture migrations require an explicit live database.")
     settings = context.config.attributes.get("poc_settings") or Settings.load()

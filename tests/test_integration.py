@@ -1,4 +1,5 @@
 import shutil
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -8,7 +9,7 @@ from app.agent import ChatService
 from app.contracts import LIMITATION, AppError
 from app.database import read_session
 from app.main import create_app
-from app.settings import FIXTURE
+from app.settings import FIXTURE, Settings
 from app.tools import get_database_schema
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
@@ -21,7 +22,9 @@ from tests.fakes import SchemaModel
 pytestmark = pytest.mark.integration
 
 
-def test_test_roles_have_only_expected_maintenance_and_reader_privileges(database):
+def test_test_roles_have_only_expected_maintenance_and_reader_privileges(
+    database: Settings,
+) -> None:
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
         assert owner.execute(
             "SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls "
@@ -32,17 +35,17 @@ def test_test_roles_have_only_expected_maintenance_and_reader_privileges(databas
             "SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls "
             "FROM pg_roles WHERE rolname = current_user"
         ).fetchone() == (False, False, False, False, False)
-        assert (
-            reader.execute(
-                "SELECT count(*) FROM pg_auth_members WHERE member = "
-                "(SELECT oid FROM pg_roles WHERE rolname = current_user)"
-            ).fetchone()[0]
-            == 0
-        )
+        memberships = reader.execute(
+            "SELECT count(*) FROM pg_auth_members WHERE member = "
+            "(SELECT oid FROM pg_roles WHERE rolname = current_user)"
+        ).fetchone()
+        assert memberships is not None and memberships[0] == 0
 
 
 @pytest.mark.asyncio
-async def test_migration_changes_metadata_and_preserves_the_only_row(database):
+async def test_migration_changes_metadata_and_preserves_the_only_row(
+    database: Settings,
+) -> None:
     before = await get_database_schema(database)
     assert [table.name for table in before.tables] == ["game", "has_dlc"]
     assert any(key.kind == "foreign_key" for key in before.tables[1].constraints)
@@ -60,11 +63,14 @@ async def test_migration_changes_metadata_and_preserves_the_only_row(database):
         cursor = await connection.execute(
             "SELECT %s::text AS literal", ("'; DROP TABLE poc.game;--",)
         )
-        assert (await cursor.fetchone())["literal"] == "'; DROP TABLE poc.game;--"
+        row = await cursor.fetchone()
+        assert row is not None and row["literal"] == "'; DROP TABLE poc.game;--"
     assert after.limitations == [LIMITATION]
 
 
-def test_failed_migration_rolls_back_ddl_and_revision(database, tmp_path):
+def test_failed_migration_rolls_back_ddl_and_revision(
+    database: Settings, tmp_path: Path
+) -> None:
     migrate(database)
     shutil.copytree(FIXTURE / "migrations", tmp_path / "migrations")
     (tmp_path / "migrations" / "versions" / "0003_failure.py").write_text(
@@ -81,20 +87,18 @@ def test_failed_migration_rolls_back_ddl_and_revision(database, tmp_path):
     with pytest.raises(ProgrammingError):
         command.upgrade(config, "head")
     with psycopg.connect(**database.connection_options(maintenance=True)) as connection:
-        assert (
-            connection.execute("SELECT to_regclass('poc.must_rollback')").fetchone()[0]
-            is None
-        )
-        assert (
-            connection.execute(
-                "SELECT version_num FROM poc.alembic_version"
-            ).fetchone()[0]
-            == "0002_defer_dlc"
-        )
+        table = connection.execute("SELECT to_regclass('poc.must_rollback')").fetchone()
+        assert table is not None and table[0] is None
+        revision = connection.execute(
+            "SELECT version_num FROM poc.alembic_version"
+        ).fetchone()
+        assert revision is not None and revision[0] == "0002_defer_dlc"
 
 
 @pytest.mark.asyncio
-async def test_reader_cannot_write_and_recovers_after_an_error(database):
+async def test_reader_cannot_write_and_recovers_after_an_error(
+    database: Settings,
+) -> None:
     with psycopg.connect(**database.connection_options()) as connection:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             connection.execute("DELETE FROM poc.game")
@@ -105,7 +109,7 @@ async def test_reader_cannot_write_and_recovers_after_an_error(database):
 
 
 @pytest.mark.asyncio
-async def test_agent_calls_only_schema_once_then_answers(database):
+async def test_agent_calls_only_schema_once_then_answers(database: Settings) -> None:
     model = SchemaModel()
     service = ChatService(database, model=model)
     answer = await service.answer("What tables exist?")
@@ -113,7 +117,7 @@ async def test_agent_calls_only_schema_once_then_answers(database):
     assert model.calls == 2
 
 
-def test_api_reaches_real_database_through_langchain(database):
+def test_api_reaches_real_database_through_langchain(database: Settings) -> None:
     model = SchemaModel()
     with TestClient(create_app(service=ChatService(database, model=model))) as client:
         response = client.post(
@@ -126,7 +130,9 @@ def test_api_reaches_real_database_through_langchain(database):
 
 
 @pytest.mark.asyncio
-async def test_repeated_tool_calls_stop_at_the_execution_limit(database):
+async def test_repeated_tool_calls_stop_at_the_execution_limit(
+    database: Settings,
+) -> None:
     class RepeatingModel(SchemaModel):
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             self.calls += 1

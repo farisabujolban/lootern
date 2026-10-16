@@ -52,18 +52,18 @@ def main():
             env={**os.environ, "POSTGRES_PASSWORD": bootstrap},
         )
         port = int(docker("port", name, "5432/tcp").rsplit(":", 1)[1])
-        options = {
-            "host": "127.0.0.1",
-            "port": port,
-            "dbname": "postgres",
-            "user": "postgres",
-            "password": bootstrap,
-            "connect_timeout": 2,
-        }
         deadline = time.monotonic() + 90
         while True:
             try:
-                with psycopg.connect(**options, autocommit=True) as connection:
+                with psycopg.connect(
+                    host="127.0.0.1",
+                    port=port,
+                    dbname="postgres",
+                    user="postgres",
+                    password=bootstrap,
+                    connect_timeout=2,
+                    autocommit=True,
+                ) as connection:
                     connection.execute(
                         sql.SQL(
                             "CREATE ROLE lootern_poc_owner LOGIN PASSWORD {} "

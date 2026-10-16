@@ -1,6 +1,8 @@
+from pathlib import Path
+
 import pytest
 from app.agent import ChatService
-from app.contracts import LIMITATION, AppError, SchemaResult
+from app.contracts import LIMITATION, AppError, SchemaResult, Table
 from app.main import create_app
 from app.settings import Settings
 from fastapi.testclient import TestClient
@@ -17,7 +19,9 @@ from tests.fakes import SchemaModel
         ("custom-model", "custom-model"),
     ],
 )
-def test_settings_default_model_and_explicit_override(monkeypatch, override, expected):
+def test_settings_default_model_and_explicit_override(
+    monkeypatch: pytest.MonkeyPatch, override: str | None, expected: str
+) -> None:
     import app.settings as module
     from pydantic import SecretStr
 
@@ -36,7 +40,7 @@ def test_settings_default_model_and_explicit_override(monkeypatch, override, exp
     assert Settings.load().model == expected
 
 
-def test_api_openapi_and_custom_validation_errors():
+def test_api_openapi_and_custom_validation_errors() -> None:
     class NoCalls:
         async def answer(self, message):
             raise AssertionError("Invalid input must not reach the agent.")
@@ -80,7 +84,9 @@ def test_api_openapi_and_custom_validation_errors():
         ("request_timeout", 504),
     ],
 )
-def test_api_reports_typed_failure_without_an_invented_answer(code, status):
+def test_api_reports_typed_failure_without_an_invented_answer(
+    code: str, status: int
+) -> None:
     class Unavailable:
         async def answer(self, message):
             raise AppError(code, "Service unavailable.", status)
@@ -97,7 +103,7 @@ def test_api_reports_typed_failure_without_an_invented_answer(code, status):
         assert response.headers["x-request-id"] == response.json()["request_id"]
 
 
-def test_api_success_uses_injected_service_and_trimmed_message():
+def test_api_success_uses_injected_service_and_trimmed_message() -> None:
     class Service:
         calls = []
 
@@ -118,7 +124,9 @@ def test_api_success_uses_injected_service_and_trimmed_message():
 
 
 @pytest.mark.asyncio
-async def test_agent_invokes_injected_schema_tool_before_answering(monkeypatch):
+async def test_agent_invokes_injected_schema_tool_before_answering(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import app.agent as module
 
     calls = []
@@ -126,7 +134,7 @@ async def test_agent_invokes_injected_schema_tool_before_answering(monkeypatch):
 
     async def schema(actual):
         calls.append(actual)
-        return SchemaResult(tables=[{"name": "game", "columns": [], "constraints": []}])
+        return SchemaResult(tables=[Table(name="game", columns=[], constraints=[])])
 
     monkeypatch.setattr(module, "get_database_schema", schema)
     model = SchemaModel()
@@ -138,7 +146,9 @@ async def test_agent_invokes_injected_schema_tool_before_answering(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_database_tool_failure_remains_a_typed_failure(monkeypatch):
+async def test_database_tool_failure_remains_a_typed_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import app.agent as module
     from pydantic import SecretStr
 
@@ -153,8 +163,8 @@ async def test_database_tool_failure_remains_a_typed_failure(monkeypatch):
 
 
 def test_container_settings_use_service_network_and_no_maintenance_password(
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import app.settings as module
 
     monkeypatch.setattr(module, "dotenv_values", lambda _path: {})
@@ -173,15 +183,15 @@ def test_container_settings_use_service_network_and_no_maintenance_password(
         settings.connection_options(maintenance=True)
 
 
-def test_container_startup_requires_built_assets(tmp_path):
+def test_container_startup_requires_built_assets(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="Built frontend assets"):
-        with TestClient(
-            create_app(service=object(), web_dist=tmp_path, require_web_assets=True)
-        ):
+        with TestClient(create_app(web_dist=tmp_path, require_web_assets=True)):
             pass
 
 
-def test_health_checks_configuration_and_assets_without_calling_provider(tmp_path):
+def test_health_checks_configuration_and_assets_without_calling_provider(
+    tmp_path: Path,
+) -> None:
     class NoCalls:
         async def answer(self, _message):
             raise AssertionError("Health must not invoke the model.")

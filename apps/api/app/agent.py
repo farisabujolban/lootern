@@ -1,24 +1,34 @@
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
+    AgentMiddleware,
     ModelCallLimitMiddleware,
+    ModelRequest,
+    ModelResponse,
     ToolCallLimitMiddleware,
     wrap_model_call,
 )
 from langchain.tools import tool
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
-from .contracts import LIMITATION, AppError
+from .contracts import LIMITATION, AppError, SchemaResult
+from .settings import Settings
 from .tools import get_database_schema
 
 logger = logging.getLogger(__name__)
 
 
 @wrap_model_call
-async def schema_then_answer(request, handler):
+async def schema_then_answer(
+    request: ModelRequest,
+    handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+) -> ModelResponse:
     """Require schema lookup first and disable tool calls for the final answer."""
     finished = any(isinstance(message, ToolMessage) for message in request.messages)
     return await handler(
@@ -27,7 +37,9 @@ async def schema_then_answer(request, handler):
 
 
 class ChatService:
-    def __init__(self, settings, *, model=None):
+    def __init__(
+        self, settings: Settings, *, model: BaseChatModel | None = None
+    ) -> None:
         self.settings = settings
         if model is None:
             if not settings.api_key.get_secret_value():
@@ -47,17 +59,23 @@ class ChatService:
             )
         self.model = model
 
-    async def answer(self, message):
-        calls = []
+    async def answer(self, message: str) -> str:
+        calls: list[SchemaResult] = []
 
         @tool
-        async def get_database_schema_tool() -> dict:
+        async def get_database_schema_tool() -> dict[str, Any]:
             """Read the available fixture table columns and keys from PostgreSQL."""
             result = await get_database_schema(self.settings)
             calls.append(result)
             return result.model_dump()
 
         get_database_schema_tool.name = "get_database_schema"
+        # Each limiter extends agent state with its own counters.
+        middleware: list[AgentMiddleware[Any, None, Any]] = [
+            schema_then_answer,
+            ModelCallLimitMiddleware(run_limit=2, exit_behavior="error"),
+            ToolCallLimitMiddleware(run_limit=1, exit_behavior="error"),
+        ]
         agent = create_agent(
             model=self.model,
             tools=[get_database_schema_tool],
@@ -68,11 +86,7 @@ class ChatService:
                 "game rows, measurements, or additional capabilities. Explain that "
                 "you can inspect the schema only. " + LIMITATION
             ),
-            middleware=[
-                schema_then_answer,
-                ModelCallLimitMiddleware(run_limit=2, exit_behavior="error"),
-                ToolCallLimitMiddleware(run_limit=1, exit_behavior="error"),
-            ],
+            middleware=middleware,
         )
         try:
             result = await asyncio.wait_for(

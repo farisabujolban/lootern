@@ -1,13 +1,18 @@
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
 
 from .contracts import AppError
+from .settings import Settings
 
 
 @asynccontextmanager
-async def read_session(settings):
+async def read_session(
+    settings: Settings,
+) -> AsyncIterator[psycopg.AsyncConnection[dict[str, Any]]]:
     try:
         async with await psycopg.AsyncConnection.connect(
             **settings.connection_options(), autocommit=True, row_factory=dict_row
