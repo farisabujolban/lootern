@@ -33,3 +33,7 @@ dist/
 .turbo/
 .pytest_cache/
 *.tsbuildinfo
+
+# Local application coverage reports and measurement data.
+coverage/
+.coverage*

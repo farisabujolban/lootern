@@ -27,7 +27,8 @@
     "secrets:install": "uv run --locked python scripts/check_secrets.py install",
     "secrets:staged": "uv run --locked python scripts/check_secrets.py staged",
     "secrets:history": "uv run --locked python scripts/check_secrets.py history",
-    "secrets:verify": "uv run --locked python scripts/check_secrets.py verify"
+    "secrets:verify": "uv run --locked python scripts/check_secrets.py verify",
+    "test:coverage": "uv run --locked python scripts/test_database.py -- pnpm exec turbo run test:coverage"
   },
   "devDependencies": {
     "knip": "6.41.0",

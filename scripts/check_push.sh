@@ -20,7 +20,7 @@ pnpm secrets:staged
 pnpm secrets:verify
 pnpm secrets:history
 pnpm audit:python
-pnpm test:isolated
+pnpm test:coverage
 pnpm build
 
 # Remove only this invocation's image tag; test runners clean their containers.
