@@ -87,7 +87,13 @@ configuration and verify representative failures locally. CI has one job for
 Ruff lint/format and backend unit tests, triggered by PR updates or manual
 dispatch. It uses provider substitutes and needs no PostgreSQL or Docker. See the
 [Python check scope and commands](../README.md#python-environment-and-quality-checks).
-React Doctor remains follow-up work.
+Knip checks unused JavaScript/TypeScript code and workspace dependencies in the
+local pre-push suite, with a disposable enforcement probe. A pinned React Doctor
+command runs separately in advisory mode. The
+[frontend analysis record](design/frontend-analysis.md) covers entry points,
+reviewed removals, the uv exception, and the React Doctor assessment. Its initial
+Fast Refresh warning overlapped an unused export; the cleaned scan has no
+remaining diagnostics. CI keeps the existing Ruff and backend unit-test job.
 Production tool policy and grants remain #42/#43; the original submitted data-scope questions remain independent.
 
 ## Decision tracking

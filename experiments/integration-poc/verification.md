@@ -232,3 +232,40 @@ excluded by the marker. Ruff lint/format and Python enforcement probes passed.
 Configuration inspection confirmed one Linux job, no duplicate push trigger,
 and no Node, PostgreSQL, Docker, or live-provider step. Hosted timing for this
 expanded job is recorded in the PR.
+
+## Frontend unused-code and React review, October 15, 2026
+
+Step 5 started from `ea033eb`, after the step 4 merge and the move to local
+pre-push checks. The [frontend analysis record](../../docs/design/frontend-analysis.md)
+documents Knip's workspace entries, reviewed removals, the uv exception, and
+React Doctor's advisory assessment under ADRs 007 and 008.
+
+Verified on macOS ARM64 with Python 3.12.3, Node 22.22.0, pnpm 10.29.2,
+and Docker Engine 29.8.2:
+
+- Locked uv setup and a forced frozen pnpm install passed. The production
+  image also installed the final pnpm lockfile successfully on Linux/ARM64.
+- `pnpm knip` passed without findings or configuration hints. The disposable
+  `pnpm knip:verify` probe passed its reachability, unused-file/export/type,
+  undeclared-dependency, and unresolved-import cases.
+- `pnpm react-doctor` completed all 18 supported web files with zero errors
+  and zero warnings after the unused export cleanup. Its JSON report marked
+  the scan complete with no skipped checks. A temporary non-component function
+  export produced a visible warning with advisory exit 0 and exit 1 when
+  explicitly run with `--blocking warning`; the fixture was removed.
+- `pnpm verify:push` passed Python and frontend checks, all enforcement probes,
+  staged and historical secret scanning, and the locked Python dependency
+  audit with no known vulnerabilities. It passed all 48 pytest and 12 Vitest
+  tests using an isolated PostgreSQL server, then built the frontend and
+  production image. Image checks passed page/assets, API documentation,
+  validation, health, non-root execution, and required-startup failure cases.
+- The hook tests confirm that either Knip command's failure stops the suite
+  before image building and that React Doctor stays outside the blocking suite.
+  Local documentation link checks passed for all 109 links inspected before
+  adding this verification entry.
+
+The test runners removed their temporary containers and generated image tag.
+No live provider calls, browser visual review, Windows/WSL checks, or hosted
+CI execution were performed for this increment. Existing developer environment
+files, database containers, and volumes were preserved. CI configuration is
+unchanged; the new enforced checks run locally before pushing.

@@ -88,3 +88,10 @@ and redaction probes, full-history scans, and the locked dependency audit.
 Install the pinned scanner, use a full Git checkout, and provide network access
 for the audit. Keep these checks outside application startup and preserve
 failing statuses. CI keeps the Ruff and backend unit-test checks from main.
+
+Knip runs locally before pushing. Run `pnpm knip` and `pnpm knip:verify` after
+changing frontend entries, dependencies, or Knip configuration. Use
+`pnpm react-doctor` for the separate advisory React review. Review diagnostics
+alongside Hooks/accessibility lint and behavior tests before removing code or
+adding exceptions. See `docs/design/frontend-analysis.md` for the reviewed
+scope and current findings; React Doctor is outside the blocking hook and CI.
