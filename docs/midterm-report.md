@@ -2,7 +2,7 @@
 
 **Application:** [Name]
 **Contributors:** [Names]
-**Demonstration target:** October 23
+**Schedule:** See the [midterm milestone](../README.md#midterm-report-and-database-demonstration).
 
 ## Application scope
 

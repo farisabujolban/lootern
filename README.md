@@ -33,6 +33,8 @@ The production game schema and March importer remain unimplemented.
   findings and mappings; [dataset-profile.json](docs/dataset-profile.json) preserves
   the historical 2019 catalog/monthly inspection.
 - [Midterm report](docs/midterm-report.md): implementation and verification template.
+- [Milestones and deliverables](#milestones): midterm and final grading,
+  submission requirements, and peer review.
 - [AI instructions](AGENTS.md): working rules and reference links for coding assistants.
 
 ## Project structure
@@ -74,20 +76,54 @@ production game analysis remains separate work.
 
 ## Milestones
 
-### Database demonstration - October 23
+### Midterm report and database demonstration
 
-- `sql/schema.sql`: ER-to-relational DDL, including keys and constraints.
-- `sql/seed.sql`: SQL INSERT statements to populate the database.
-- `sql/queries.sql`: multiple SELECT queries and INSERT/UPDATE/DELETE examples supporting the proposal.
-- `docs/midterm-report.md`: report explaining the design, data, and demonstrated results.
+The demonstration with the instructor and/or TA will be arranged for the
+weekend of October 24/25.
 
-Demonstrate the SQL in a PostgreSQL console. This phase does not require a GUI.
+- `sql/schema.sql`, 4 points: transform the ER diagram into relational DDL,
+  including keys and constraints.
+- `sql/seed.sql`, 4 points: populate the database through SQL `INSERT`
+  statements using synthetic, scraped, or integrated open data.
+- `sql/queries.sql`, 4 points: cover the submitted proposal with multiple
+  `SELECT` queries and `INSERT`, `UPDATE`, and `DELETE` examples.
+- [Midterm report](docs/midterm-report.md): submit a report explaining the
+  design, data, and demonstrated results.
+
+Demonstrate these tasks in a PostgreSQL console. This phase does not require
+a GUI demonstration.
 
 ### Application delivery
 
 Implement the Python interface, agent, and database tools after agreeing on
 the relevant design choices. Track remaining requirements and delivery dates in project issues. The submitted proposal is preserved separately
 from evolving implementation decisions.
+
+### Final report and submission
+
+The final application is evaluated on:
+
+- How well the LLM agent interface matches the application requirements and
+  database schema from Phases 1 and 2, worth 6 points.
+- How intuitive and neat the interface is, judged by the instructor and TA,
+  worth 2 points.
+- Overall application quality, based on classmates' project rankings,
+  worth 2 points.
+
+Submit the following:
+
+- A five-minute screen-capture video demonstrating as much proposed
+  functionality as possible. Upload it to YouTube and include the link in
+  the report.
+- The final code and a database dump.
+- A user manual explaining how to use the application, with screenshots.
+
+### Peer review
+
+Peer review is due December 6. Canvas automatically assigns reviews. For each
+assigned review, submit an overall demo rating from 0 to 10 and a comment in
+Canvas Peer Review containing the rating, at least one strength, at least one
+weakness, and at least one suggestion for the proposal.
 
 ## Run the database
 

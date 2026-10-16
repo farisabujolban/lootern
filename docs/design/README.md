@@ -81,7 +81,8 @@ GitHub. A recorded choice does not establish implementation.
 | Review enforcement and branch protection | [#44](https://github.com/farisabujolban/lootern/issues/44) |
 
 The [database implementation milestone](https://github.com/farisabujolban/lootern/milestone/1)
-tracks schema, data, and query work for the October 23 demonstration. Finalize
+tracks schema, data, and query work for the
+[midterm report and demonstration](../../README.md#midterm-report-and-database-demonstration). Finalize
 March mappings and keys before loading real data. Later agent/tool decisions
 do not block independent database work.
 
