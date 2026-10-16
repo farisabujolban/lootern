@@ -168,6 +168,19 @@ def check_failure(
                 require(state["ExitCode"] != 0, "Invalid startup exited successfully.")
                 logs = docker("logs", name)
                 require(
+                    not any(
+                        value and value in logs
+                        for key, value in environment.items()
+                        if key
+                        in ("POC_READER_PASSWORD", "GOOGLE_API_KEY", "GEMINI_API_KEY")
+                    ),
+                    "Startup logs exposed a credential.",
+                )
+                require(
+                    "invalid-port-sentinel" not in logs,
+                    "Startup logs exposed invalid configuration input.",
+                )
+                require(
                     expected in logs,
                     f"Startup failed without expected reason: {expected}",
                 )
@@ -196,8 +209,11 @@ def main() -> None:
         {**environment, "POC_READER_PASSWORD": ""},
         "Missing POC_READER_PASSWORD",
     )
+    check_failure(args.image, {**environment, "POC_DB_PORT": "0"}, "greater_than_equal")
     check_failure(
-        args.image, {**environment, "POC_DB_PORT": "0"}, "POC_DB_PORT must be between"
+        args.image,
+        {**environment, "POC_DB_PORT": "invalid-port-sentinel"},
+        "POC_DB_PORT must be an integer",
     )
     check_failure(
         args.image, {**environment, "GOOGLE_API_KEY": ""}, "Add GOOGLE_API_KEY"

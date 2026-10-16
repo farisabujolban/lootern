@@ -11,35 +11,6 @@ from pydantic import SecretStr
 from tests.fakes import SchemaModel
 
 
-@pytest.mark.parametrize(
-    ("override", "expected"),
-    [
-        (None, "gemini-3.5-flash-lite"),
-        ("", "gemini-3.5-flash-lite"),
-        ("custom-model", "custom-model"),
-    ],
-)
-def test_settings_default_model_and_explicit_override(
-    monkeypatch: pytest.MonkeyPatch, override: str | None, expected: str
-) -> None:
-    import app.settings as module
-    from pydantic import SecretStr
-
-    monkeypatch.setattr(
-        module,
-        "dotenv_values",
-        lambda _path: {"POC_DB_PASSWORD": "owner", "POC_READER_PASSWORD": "reader"},
-    )
-    monkeypatch.delenv("GEMINI_MODEL", raising=False)
-    if override is not None:
-        monkeypatch.setenv("GEMINI_MODEL", override)
-    assert (
-        Settings(SecretStr("owner"), SecretStr("reader")).model
-        == "gemini-3.5-flash-lite"
-    )
-    assert Settings.load().model == expected
-
-
 def test_api_openapi_and_custom_validation_errors() -> None:
     class NoCalls:
         async def answer(self, message: str) -> str:
@@ -130,7 +101,9 @@ async def test_agent_invokes_injected_schema_tool_before_answering(
     import app.agent as module
 
     calls: list[Settings] = []
-    settings = Settings(SecretStr(""), SecretStr("reader"))
+    settings = Settings(
+        owner_password=SecretStr(""), reader_password=SecretStr("reader")
+    )
 
     async def schema(actual: Settings) -> SchemaResult:
         calls.append(actual)
@@ -156,7 +129,9 @@ async def test_database_tool_failure_remains_a_typed_failure(
         raise AppError("database_unavailable", "Fixture unavailable.")
 
     monkeypatch.setattr(module, "get_database_schema", unavailable)
-    settings = Settings(SecretStr("owner"), SecretStr("reader"))
+    settings = Settings(
+        owner_password=SecretStr("owner"), reader_password=SecretStr("reader")
+    )
     with pytest.raises(AppError) as caught:
         await ChatService(settings, model=SchemaModel()).answer("Show schema")
     assert caught.value.code == "database_unavailable"
@@ -164,10 +139,12 @@ async def test_database_tool_failure_remains_a_typed_failure(
 
 def test_container_settings_use_service_network_and_no_maintenance_password(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     import app.settings as module
 
-    monkeypatch.setattr(module, "dotenv_values", lambda _path: {})
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    monkeypatch.setattr(module, "FIXTURE", tmp_path)
     monkeypatch.delenv("POC_DB_PASSWORD", raising=False)
     monkeypatch.setenv("POC_READER_PASSWORD", "reader")
     monkeypatch.setenv("POC_DB_HOST", "db")

@@ -246,3 +246,47 @@ def test_built_startup_requires_provider(
     with pytest.raises(AppError, match="Add GOOGLE_API_KEY"):
         with TestClient(create_app(web_dist=tmp_path, require_web_assets=True)):
             pass
+
+
+@pytest.mark.parametrize("port", ["credential-shaped-invalid-port", "0", "65536"])
+def test_validation_errors_hide_all_input_values(
+    monkeypatch: pytest.MonkeyPatch, port: str
+) -> None:
+    monkeypatch.setenv("POC_DB_PORT", port)
+    monkeypatch.setenv("POC_READER_PASSWORD", "reader-error-sentinel")
+    monkeypatch.setenv("POC_DB_PASSWORD", "owner-error-sentinel")
+    monkeypatch.setenv("GOOGLE_API_KEY", "provider-error-sentinel")
+    with pytest.raises(ValueError, match="POC_DB_PORT") as caught:
+        Settings.load()
+    for text in (str(caught.value), repr(caught.value)):
+        for secret in (
+            "credential-shaped-invalid-port",
+            "reader-error-sentinel",
+            "owner-error-sentinel",
+            "provider-error-sentinel",
+        ):
+            assert secret not in text
+
+
+def test_unrelated_and_lowercase_environment_names_are_ignored(
+    monkeypatch: pytest.MonkeyPatch, isolated_settings: Path
+) -> None:
+    monkeypatch.setenv("POC_READER_PASSWORD", "reader")
+    monkeypatch.setenv("model", "unexpected-model")
+    monkeypatch.setenv("database", "steam")
+    (isolated_settings / ".env").write_text("port=9876\nPOSTGRES_DB=steam\n")
+    settings = Settings.load()
+    assert settings.model == DEFAULT_MODEL
+    assert settings.database == "lootern_poc"
+    assert settings.port == 5443
+
+
+def test_dotenv_paths_are_independent_of_working_directory(
+    monkeypatch: pytest.MonkeyPatch, isolated_settings: Path, tmp_path: Path
+) -> None:
+    (isolated_settings / ".env").write_text("POC_READER_PASSWORD=reader\n")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / ".env").write_text("POC_READER_PASSWORD=wrong-reader\n")
+    monkeypatch.chdir(elsewhere)
+    assert Settings.load().reader_password.get_secret_value() == "reader"

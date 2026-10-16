@@ -1,5 +1,4 @@
 from collections.abc import Iterator
-from dataclasses import replace
 from uuid import uuid4
 
 import psycopg
@@ -18,7 +17,7 @@ def database() -> Iterator[Settings]:
         **settings.connection_options(maintenance=True), autocommit=True
     ) as owner:
         owner.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    test_settings = replace(settings, database=name)
+    test_settings = settings.model_copy(update={"database": name})
     try:
         migrate(test_settings, "0001_initial")
         seed(test_settings)
