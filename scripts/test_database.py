@@ -20,7 +20,12 @@ POSTGRES_IMAGE = (
 
 
 def docker(*args, **kwargs):
-    return subprocess.check_output(["docker", *args], text=True, **kwargs).strip()
+    # Fixed executable; arguments and environment come from this local test runner.
+    return subprocess.check_output(  # noqa: S603
+        ["docker", *args],  # noqa: S607
+        text=True,
+        **kwargs,
+    ).strip()
 
 
 def main():
@@ -104,11 +109,13 @@ def main():
             "Running tests against temporary PostgreSQL with separate owner/reader roles.",
             flush=True,
         )
-        result = subprocess.run(command, cwd=ROOT, env=environment)
+        # The optional command is explicitly supplied by the developer, never HTTP input.
+        result = subprocess.run(command, cwd=ROOT, env=environment)  # noqa: S603
         return result.returncode
     finally:
-        subprocess.run(
-            ["docker", "rm", "-f", "-v", name],
+        # Remove only this invocation's generated temporary container.
+        subprocess.run(  # noqa: S603
+            ["docker", "rm", "-f", "-v", name],  # noqa: S607
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )

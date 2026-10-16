@@ -47,8 +47,11 @@ def setup() -> None:
         "-f",
         str(FIXTURE / "compose.yaml"),
     ]
-    subprocess.run([*compose, "config", "--quiet"], check=True)
-    subprocess.run([*compose, "up", "-d", "--wait", "--wait-timeout", "90"], check=True)
+    # Fixed Compose commands and repository paths, passed without a shell.
+    subprocess.run([*compose, "config", "--quiet"], check=True)  # noqa: S603
+    subprocess.run(  # noqa: S603
+        [*compose, "up", "-d", "--wait", "--wait-timeout", "90"], check=True
+    )
     settings = load_settings()
     provision_reader(settings)
 

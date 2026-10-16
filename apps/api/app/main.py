@@ -3,6 +3,7 @@ import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Protocol, cast
 from uuid import uuid4
@@ -32,50 +33,25 @@ class AnswerService(Protocol):
     async def answer(self, message: str) -> str: ...
 
 
-def create_app(
-    *,
-    service: AnswerService | None = None,
-    web_dist: Path | None = None,
-    require_web_assets: bool = False,
-) -> FastAPI:
-    dist = web_dist or ROOT / "apps" / "web" / "dist"
+@asynccontextmanager
+async def lifespan(
+    app: FastAPI, *, dist: Path, require_web_assets: bool
+) -> AsyncIterator[None]:
+    if require_web_assets and not (dist / "index.html").is_file():
+        raise RuntimeError("Built frontend assets are missing.")
+    if app.state.service is None:
+        try:
+            settings = Settings.load()
+            app.state.service = ChatService(settings)
+            logger.info("agent_configured model=%s", settings.model)
+        except (ValueError, AppError):
+            if require_web_assets:
+                raise
+            logger.warning("configuration_unavailable: run setup and configure .env")
+    yield
 
-    @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        if require_web_assets and not (dist / "index.html").is_file():
-            raise RuntimeError("Built frontend assets are missing.")
-        if app.state.service is None:
-            try:
-                settings = Settings.load()
-                app.state.service = ChatService(settings)
-                logger.info("agent_configured model=%s", settings.model)
-            except (ValueError, AppError):
-                if require_web_assets:
-                    raise
-                logger.warning(
-                    "configuration_unavailable: run setup and configure .env"
-                )
-        yield
 
-    app = FastAPI(title="Lootern schema proof of concept", lifespan=lifespan)
-    app.state.service = service
-
-    @app.middleware("http")
-    async def request_context(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        request.state.request_id = str(uuid4())
-        started = time.monotonic()
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request.state.request_id
-        logger.info(
-            "request id=%s status=%d duration_ms=%d",
-            request.state.request_id,
-            response.status_code,
-            (time.monotonic() - started) * 1000,
-        )
-        return response
-
+def register_error_handlers(app: FastAPI) -> None:
     def error_response(request: Request, error: AppError) -> JSONResponse:
         body = ApiError(
             request_id=request.state.request_id,
@@ -109,6 +85,39 @@ def create_app(
             request,
             AppError("internal_error", "The request could not be completed.", 500),
         )
+
+
+def create_app(
+    *,
+    service: AnswerService | None = None,
+    web_dist: Path | None = None,
+    require_web_assets: bool = False,
+) -> FastAPI:
+    dist = web_dist or ROOT / "apps" / "web" / "dist"
+
+    app = FastAPI(
+        title="Lootern schema proof of concept",
+        lifespan=partial(lifespan, dist=dist, require_web_assets=require_web_assets),
+    )
+    app.state.service = service
+
+    @app.middleware("http")
+    async def request_context(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        request.state.request_id = str(uuid4())
+        started = time.monotonic()
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.request_id
+        logger.info(
+            "request id=%s status=%d duration_ms=%d",
+            request.state.request_id,
+            response.status_code,
+            (time.monotonic() - started) * 1000,
+        )
+        return response
+
+    register_error_handlers(app)
 
     @app.post(
         "/api/chat",

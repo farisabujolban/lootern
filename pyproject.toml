@@ -68,7 +68,14 @@ line-length = 88
 extend-exclude = ["data", "*.md"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "B"]
+select = ["E4", "E7", "E9", "F", "I", "B", "N", "C90", "S"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+# Assertions express test expectations, including the fake model protocol.
+"tests/**" = ["S101"]
 
 [tool.ruff.format]
 line-ending = "lf"

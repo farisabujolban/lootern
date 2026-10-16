@@ -68,7 +68,8 @@ def statistics(values):
     }
 
 
-def validate(path, monthly_ids, as_of):
+# The dataset audit combines parsing and reporting; refactor separately from app checks.
+def validate(path, monthly_ids, as_of):  # noqa: C901
     n = 0
     columns = set()
     keys = Counter()
