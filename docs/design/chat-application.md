@@ -367,9 +367,28 @@ only after verifying source/configuration inputs, build-time environment,
 and `dist/**` outputs. Python, database, and live-provider tasks remain
 uncached. Remote caching is not part of this delivery.
 
+### Backend configuration and validation
+
 Backend configuration uses separate application database credentials and a
-provider key. Preserve the existing root environment file and load backend
-settings from an explicit location; do not depend on the launch directory.
+provider key. The fixture implementation uses Pydantic Settings with explicit
+repository paths. It merges root `.env`, fixture `.env`, then process environment,
+including empty overrides, before choosing a nonempty `GOOGLE_API_KEY` ahead of
+`GEMINI_API_KEY`. This preserves Google-key priority across different sources.
+Empty host/model values use their defaults, while empty or valueless ports fail.
+The port must be an integer from 1 to 65535. Reader credentials are required;
+owner credentials remain a separate maintenance requirement. Connections retain
+the fixture database-name safety check.
+
+Settings use secret fields, omit credentials from representations, and hide
+input values in validation error text. Importing the backend loads no settings.
+Development startup can expose API docs with unavailable chat/health when
+configuration is missing; required built startup fails for invalid settings,
+missing provider credentials, or missing assets. Settings tests and the local
+pre-push image checks verify these boundaries. The
+[setup instructions](../../README.md#application-settings) document the defaults
+and commands. Pydantic Settings is a direct runtime dependency managed through
+uv; python-dotenv remains transitive, with no direct application imports.
+
 [Turborepo does not load environment files itself](https://turborepo.dev/docs/crafting-your-repository/using-environment-variables).
 Pass required shell variables only to API tasks. Never put secrets in `VITE_*`
 variables or expose backend environment files to the web build.

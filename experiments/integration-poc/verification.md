@@ -269,3 +269,44 @@ No live provider calls, browser visual review, Windows/WSL checks, or hosted
 CI execution were performed for this increment. Existing developer environment
 files, database containers, and volumes were preserved. CI configuration is
 unchanged; the new enforced checks run locally before pushing.
+
+## Pydantic Settings migration, October 16, 2026
+
+Step 6 started from `bb23092`, after the merge of step 5. It implements the
+settings migration under ADRs 006, 008, and 010. Pydantic Settings replaces the
+manual dataclass loader and is a direct runtime dependency in `pyproject.toml`
+and `uv.lock`. Python-dotenv remains transitive; no application code imports it.
+This supersedes the dataclass status in the October 15 step 3 record.
+
+Verified on macOS ARM64 with Python 3.12.3, Pydantic Settings 2.16.0,
+uv 0.12.23, Node 22.22.0, pnpm 10.29.2, Docker Engine 29.8.2, and Compose 5.6.0:
+
+- Before migration, 34 new settings/startup characterization cases passed
+  against the original loader. After migration, those cases and five additional
+  validation/path-isolation cases passed. Tests use temporary dotenv files and
+  restored process overrides, without reading developer credentials.
+- Locked uv and frozen pnpm installs passed. Explicit constructor credentials
+  also took priority over process environment values in a separate probe.
+- `pnpm verify:push` passed the full local suite. Python Ruff lint/format,
+  mypy on 24 source files, deptry on 18 files, frontend checks, Knip, hook
+  configuration validation, and Python/frontend/Knip enforcement probes passed.
+- Staged and full-history secret scans, synthetic detection/redaction probes,
+  and the locked Python dependency audit passed. The audit covered runtime,
+  development, and optional dependencies for the current Python/platform markers
+  and reported no known vulnerabilities.
+- All 84 pytest tests passed, including seven PostgreSQL integration cases;
+  all 12 Vitest tests passed. The database runner used its own temporary server,
+  generated credentials, and separate maintenance/reader roles.
+- Frontend and production-image builds passed. Image checks passed page/assets,
+  API documentation, validation, health, non-root execution, and absence of owner
+  credentials. Required startup rejected missing assets, missing reader/provider
+  credentials, an out-of-range port, and a non-integer port. Failure logs contained
+  neither supplied credentials nor the invalid port sentinel.
+
+The pre-push suite remains the full local check. The existing single CI job
+continues to run Ruff and backend unit tests; this change adds no CI jobs.
+Tests made no live Gemini calls and performed no developer database maintenance.
+The runners removed their temporary containers and image tag. Existing environment
+files and database volumes were preserved. Python 3.10, Windows, WSL, and browser
+visual review were not exercised in this increment. Hosted CI results are
+reported separately in the draft PR.
