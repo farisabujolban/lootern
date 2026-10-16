@@ -40,13 +40,25 @@ Neither PostgreSQL import has been benchmarked.
 
 Keeping the familiar 2019 catalog would require changing the Hades and
 post-2020 examples. Other inspected alternatives have gaps in tags, count
-pairs, company mappings, or discovery coverage; their scope is recorded in
-[the source research](../catalog-selection.md#other-sources-considered).
+pairs, company mappings, or discovery coverage, as recorded below.
 
 The earlier Fronkon-first recommendation was a proposal rather than an
 implemented import. Its [comparison evidence](https://github.com/farisabujolban/lootern/tree/207c7c8e67b67e40a7abab5fc31fbf07e500f21f/docs/catalog-validation)
 remains in Git history. The current [validation appendix](../catalog-validation/README.md)
 covers the selected March source.
+
+### Other inspected sources
+
+These findings concern the inspected exports, not all releases of each source.
+They preserve the alternatives assessment behind this decision.
+
+| Source | Finding against the discovery/query needs |
+| --- | --- |
+| [FronkonGames JSON](https://www.kaggle.com/datasets/fronkongames/steam-games-dataset), version 52 | Broader usable coverage and native collections, but more incomplete records. Excluded in favor of March; no fallback or combined import. |
+| Nik Davis 2019 catalog | Smaller and familiar, but lacks Hades and post-2020 releases. Full inspection remains in [original inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md). |
+| [Leinstay October 6 release](https://github.com/leinstay/steamdb/releases/tag/2026-10-06) | Explicit USD prices, but no separate positive/negative counts; tags cover 68,023 of 187,815 records, and company names need reconciliation. Full records inspected; 82/98 player AppIDs matched. |
+| [VintageDon 2025 CSV release](https://zenodo.org/records/17266923) | Explicit currency and DLC application rows, but no tags, catalog-wide count pairs, or base-game edges. All 239,664 application-export rows inspected; full database not restored. |
+| [Crawlora exports](https://github.com/Crawlora-org/steam-catalog-data) | Aggregates and a 200-record sample; popularity-selected coverage limits hidden-gem discovery. Bulk data untested. |
 
 ## Consequences and boundaries
 
@@ -62,8 +74,10 @@ between those measurement families or divide by a zero denominator.
 Currency, price semantics, per-record observation dates, application type,
 and ambiguous metric zeros remain unresolved. The older catalog's GBP
 provenance and Fronkon-specific verification do not establish March's semantics.
-Metrics (#37), historical price/review data (#39), DLC relationships (#38),
-and ranking rules (#40) remain separate decisions.
+The metrics model is recorded in [ADR 001](001-metrics-model.md), DLC deferral
+in [ADR 003](003-defer-dlc.md), and the price/review snapshot scope in
+[its design](../design/price-review-comparison.md). Ranking rules remain
+unresolved under #40. Catalog selection does not implement those contracts.
 
 This decision does not implement a loader or finalize the relational schema.
 Preserve raw data, verify mappings, and validate the first import under

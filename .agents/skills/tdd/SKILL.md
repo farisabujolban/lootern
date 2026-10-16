@@ -10,11 +10,14 @@ one failing behavior test, the smallest implementation that passes, then
 refactor with the test green. Avoid writing a bulk suite against imagined APIs.
 
 Read the repository's AGENTS.md and inspect its actual test setup first.
-This repository currently uses uv and Ruff; its tests directory is a placeholder.
-Do not claim tests passed when none ran. Choose a Python test runner only when
-the task needs tests; get approval before installing new dependencies.
-Keep tests under tests/, with names matching their behavior and module scope.
-Use the existing runner if a suite has since been implemented.
+Use the existing pytest suite in `tests/` for Python and Vitest/React Testing
+Library in `apps/web/src/` for frontend behavior. Run `pnpm test:unit` for
+backend tests without PostgreSQL, or `pnpm --filter @lootern/web test` for web
+tests. Use `pnpm test:isolated` for both apps with disposable PostgreSQL;
+Docker must be running. Tests use deterministic provider substitutes.
+Follow the [test instructions](../../../README.md#application-tests-and-production-startup-checks)
+for setup and scope. Report the tests that actually ran; an empty selection
+does not establish success. Reuse the installed runners and dependencies.
 
 Confirm ambiguous interface changes and critical behaviors with the user.
 Existing authorization remains valid; routine implementation choices need no

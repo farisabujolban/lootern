@@ -1,12 +1,17 @@
 # Implementation Plan: [Feature]
 
+Copy this template into the relevant issue or PR. Keep completed task plans
+out of the repository; update the owning design for durable contracts.
+
 Date: [Date]
 Status: [Proposed / Approved / In progress / Complete]
 
 ## Scope and decisions
 
 [Problem, desired behavior, agreed choices, and unresolved choices.]
-Check AGENTS.md, docs/proposal.md, and docs/design.md against current implementation.
+Follow [AGENTS.md](../../AGENTS.md). Use the [proposal](../proposal.md) for
+submitted scope and the [design index](../design/README.md) to find the owning
+ADRs and designs. Verify implementation claims against code and configuration.
 
 ## Task order
 
@@ -17,12 +22,11 @@ Check AGENTS.md, docs/proposal.md, and docs/design.md against current implementa
 ## Acceptance and validation
 
 - [Observable acceptance criteria]
-- Ruff lint and formatting checks using the existing uv environment
-- [Implemented behavior tests and database checks relevant to this task]
+- [Relevant validation commands and expected outcomes for the changed behavior]
+- [Required pre-push verification](../../README.md#git-hooks-and-commit-messages)
 
-Distinguish passing tests from an absent test suite. Do not assume schema,
-framework, or tool contracts have been implemented. Code sketches are suggestions
-to adapt to the real repository.
+Use implemented checks and report gaps explicitly. Adapt code sketches to the
+actual integration points.
 
 ## Risks and handoffs
 

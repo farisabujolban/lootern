@@ -1,8 +1,11 @@
 # March 2025 catalog validation
 
-The full scan covers the selected CSV: 89,618 records and 47 columns.
+The October 7, 2026 full scan covers Artemiloff's selected
+`games_march2025_cleaned.csv`, Kaggle version 2: 89,618 records and 47 columns.
 The [generated profile](validation-profile.json) supplies field-level evidence;
-[catalog research](../catalog-selection.md) records versions, hashes, and reproduction.
+[ADR 002](../decisions/002-catalog-source.md) owns source selection, while
+[the import design](../design/catalog-import.md) owns planned transformations.
+The reproduction section below records source versions and hashes.
 Fronkon JSON is not an input to the current validator. The earlier
 [two-source evidence](https://github.com/farisabujolban/lootern/tree/207c7c8e67b67e40a7abab5fc31fbf07e500f21f/docs/catalog-validation)
 remains in Git history for the alternatives comparison in ADR 002.
@@ -10,7 +13,11 @@ remains in Git history for the alternatives comparison in ADR 002.
 ## Context and query coverage
 
 March contains Hades, Hollow Knight, and Stardew Valley. The exact post-2020
-Strategy count-pair query yields 2,856 candidates. AppID joins match 87/98
+Strategy count-pair query yields 2,856 candidates. It uses exact genre
+membership, a release date after December 31, 2020, a nonzero positive+negative
+denominator, and a positive share above 90%. This is query coverage, not a
+minimum-review ranking policy. Tags are present for 72,746 games, and 72,563
+have nonzero count-pair totals. AppID joins match 87/98
 monthly-player games and 4,738/5,271 observations; 11 AppIDs and 533 rows
 remain unmatched. These measurements are source coverage, not database load results.
 
@@ -69,7 +76,9 @@ free-text/HTML content was not semantically validated.
 
 Parsing does not verify currency, observation freshness, March-specific
 playtime units/windows, or ambiguous-zero meanings. Fronkon-specific source
-verification is not evidence for March. Final metric semantics remain #37.
+verification is not evidence for March. [ADR 001](../decisions/001-metrics-model.md)
+records the metrics model resolved under #37; March-specific source definitions
+still need verification before import.
 
 ## Outliers and domain flags
 
@@ -124,8 +133,35 @@ AppIDs but does not revalidate the monthly source's other fields or optional
 free text. Duplicate counts mean rows beyond the first; exact duplicates include AppID.
 
 The frozen cutoff is October 7, 2026. The selected-source run uses Python 3.12,
-NumPy 2.5.3, and Matplotlib 3.11.2. Follow the
-[reproduction instructions](../catalog-selection.md#reproduce-the-selected-source-validation)
+NumPy 2.5.3, and Matplotlib 3.11.2. Reproduce that run below
 with only March and monthly-player inputs. Source checks do not establish a
 successful PostgreSQL import; those checks belong in the
 [catalog import design](../design/catalog-import.md#validation-and-delivery).
+
+## Reproduce the selected-source validation
+
+Run from the repository root. The inputs total about 469 MB. Preserve existing
+files; these guards skip them rather than overwriting raw inputs.
+
+```sh
+mkdir -p data/raw
+test -e data/raw/games_march2025_cleaned.csv || curl --fail --location --output data/raw/games_march2025_cleaned.csv 'https://www.kaggle.com/api/v1/datasets/download/artermiloff/steam-games-dataset/games_march2025_cleaned.csv?datasetVersionNumber=2'
+test -e data/raw/Valve_Player_Data.csv || curl --fail --location --output data/raw/Valve_Player_Data.csv 'https://www.kaggle.com/api/v1/datasets/download/jackogozaly/steam-player-data/Valve_Player_Data.csv?datasetVersionNumber=1'
+uv run --no-project --python 3.12 --with numpy==2.5.3 --with matplotlib==3.11.2 python scripts/validate_catalogs.py data/raw docs/catalog-validation --as-of 2026-10-07
+```
+
+The validator writes `validation-profile.json` and `validation-distributions.png`.
+It does not load PostgreSQL, modify raw inputs, or change the project lockfile.
+The cutoff preserves the original release-date checks; it is not a claim about
+when every source value was observed.
+
+Match these SHA-256 values before comparing regenerated results:
+
+| Input | SHA-256 |
+| --- | --- |
+| March CSV, Kaggle version 2 | `04d8df2778aaa8f8b575934b7072d55224d37a2ded23e8261583f0fcf668dfab` |
+| Monthly players, Kaggle version 1 | `5b2e8381011d002411b361961fd1d43551ed4f0a4fa8fcf16e3f9318ce55c915` |
+
+Source versions, URL prefixes, and input hashes were checked October 7, 2026.
+If a download fails, confirm that its file is that incomplete download before
+removing it; do not replace another raw input.

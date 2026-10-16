@@ -1,8 +1,14 @@
 # Minimal integration proof of concept
 
-Prove one complete request through React, FastAPI, a real LangChain AI agent, one schema lookup tool, Psycopg 3, and PostgreSQL. Alembic creates and evolves a small disposable fixture schema. One made-up Game row is sufficient.
+The implemented fixture connects React, FastAPI, a LangChain AI agent, one
+schema lookup tool, Psycopg 3, and PostgreSQL. Alembic creates and evolves a
+small disposable schema containing one synthetic Game row.
 
-The proof of concept ends when a browser question causes the agent to call `get_database_schema()` and display an answer based on actual database metadata. The implementation is now available in the actual repository on `codex/minimal-integration-poc`. See the [startup instructions](../../experiments/integration-poc/README.md) and [local verification results](../../experiments/integration-poc/verification.md). This design replaces the broader fixture/search plan with the minimum needed to verify the full pipeline.
+A schema question calls `get_database_schema()` and displays an answer based on
+actual database metadata. The implementation is merged into `main`. Follow the
+[startup instructions](../../experiments/integration-poc/README.md); the
+[chat design](chat-application.md) owns the evolving API, request admission,
+settings, generated types, and broader application requirements.
 
 ## Scope and team boundary
 
@@ -13,45 +19,27 @@ Merged [PR #46](https://github.com/farisabujolban/lootern/pull/46) selects March
 The scope is:
 
 - One Game row with an invented identifier and title.
-- One empty HasDLC table for the migration rehearsal.
+- An initial empty HasDLC table, removed by the second migration rehearsal.
 - One agent tool, `get_database_schema()`.
 - One chat endpoint with typed request and response models.
 - One React screen with a message field, send button, and answer/error display.
 - Minimal pnpm workspace and Turborepo task coordination, with uv managing the root Python environment.
 
-Search, analytical SQL tools, joins/aggregates, the complete original schema, conversation history, client generation, broad fixture coverage, pooling, and public hosting are deferred. The real agent is part of this proof of concept; deterministic substitutes are used only in tests. Container delivery now also proves that the same pipeline runs from one built application image under ADR 010.
-
-## Build sequence
-
-| Step | Work | Evidence |
-| --- | --- | --- |
-| 1 | Establish the minimal pnpm/Turborepo workspace and root uv environment; set up Alembic with Psycopg. | Locked installs work and the initial migration creates the disposable fixture. |
-| 2 | Insert one synthetic Game row and perform one parameterized Psycopg read. | The expected row returns. |
-| 3 | Apply a successor migration dropping the empty HasDLC table. | Revision advances, Game remains, and its row survives. |
-| 4 | Implement and register the schema tool with the real agent. | A schema question triggers the tool and returns an answer grounded in its metadata. |
-| 5 | Add FastAPI, typed models, and OpenAPI. | The same agent request works through Swagger UI. |
-| 6 | Add the minimal React screen. | The browser completes the same request through every component. |
-| 7 | Build the app image and run it beside the isolated PostgreSQL service. | The same live browser request succeeds, and replacing only the app preserves the fixture database. |
-
-ADR 009 migration setup comes first, with Psycopg installed as its driver dependency. ADR 004 application access follows immediately. Keep reviews small, but consider the MVP complete only after the real browser-to-agent-to-database request passes.
+Search, analytical SQL tools, joins/aggregates, the complete original schema, conversation history, a generated client SDK, broad fixture coverage, pooling, and public hosting are deferred. The real agent is part of this proof of concept; deterministic substitutes are used only in tests. Container delivery now also proves that the same pipeline runs from one built application image under ADR 010.
 
 ## Repository tooling and dependencies
 
-Follow [ADR 008](../decisions/008-use-pnpm-uv-turborepo.md) with `apps/api/` and `apps/web/`, root `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, and `turbo.json`. Each app has a unique private package manifest, following [Turborepo's workspace structure](https://turborepo.dev/docs/crafting-your-repository/structuring-a-repository). Keep this setup limited to the two apps; no shared packages are needed.
-
-uv owns Python dependencies in the existing root `pyproject.toml` and `uv.lock`, and installs them into root `.venv`. This includes LangChain, its Gemini integration, FastAPI, the server, Psycopg, Alembic, and migration-only SQLAlchemy. Python test tools belong in the development dependency group. Commit metadata and lockfiles, not `.venv`.
-
-pnpm owns frontend dependencies and Turborepo. The API's `package.json` supplies task scripts that invoke uv with the root project and explicit API import paths; it lists no Python libraries as JavaScript dependencies. Pin supported Node, pnpm, and Turborepo versions during implementation.
-
-Provide root `pnpm dev`, `pnpm build`, `pnpm check`, and `pnpm test` commands. Turborepo dispatches the app scripts: development starts Vite and FastAPI; build produces the web assets; check runs the existing Python checks and frontend type, Tailwind class, and formatting checks; test runs the focused proof-of-concept checks. There is no artificial Python build task. This follows [Turborepo task configuration](https://turborepo.dev/docs/crafting-your-repository/configuring-tasks).
-
-Development tasks are persistent and uncached. Initially leave build, checks, and tests uncached too, avoiding cache configuration work in this MVP. Live database/provider checks must execute each time. Backend settings are passed only to backend tasks and never exposed as frontend build variables. Migration and seed commands remain explicit maintenance actions outside `dev` and application startup.
-
-Verify that task scripts select root `.venv`, both development servers start and stop together, and a clean locked install can build the frontend and run the API.
+Use the [shared application workflow](chat-application.md#repository-and-development-workflow)
+and [ADR 008](../decisions/008-use-pnpm-uv-turborepo.md) for workspace structure,
+dependency ownership, task wrappers, and caching. Follow the
+[fixture README](../../experiments/integration-poc/README.md) for locked installs
+and startup commands. Fixture migration and seed tasks remain explicit
+maintenance actions outside application startup.
 
 ### Platform scope
 
-Implement and verify the proof of concept on macOS first. Windows-specific setup and verification are deferred. Docker Desktop on Windows can run the same Linux PostgreSQL container through its [WSL 2 backend](https://docs.docker.com/desktop/features/wsl/); teammates do not need to share one host operating system.
+The recorded local checks used macOS, with Linux/ARM64 application images.
+Windows-specific setup and verification remain deferred. Docker Desktop on Windows can run the same Linux PostgreSQL container through its [WSL 2 backend](https://docs.docker.com/desktop/features/wsl/); teammates do not need to share one host operating system.
 
 Windows portability is not an MVP acceptance requirement. Use the agreed uv and pnpm workflow; `uv run` already avoids manually selecting virtual-environment executables. Use Bash maintenance scripts if they are the simplest implementation on macOS, without adding portability wrappers. A later Windows teammate can try the project inside WSL 2 with its Linux toolchains and address issues found by a smoke test. Add no Windows test matrix or separate Windows container images to this MVP.
 
@@ -66,7 +54,8 @@ The initial revision creates:
 | `poc.game` | `game_id BIGINT PRIMARY KEY` and `title TEXT NOT NULL`. |
 | `poc.has_dlc` | `base_game_id` and `dlc_game_id`, a composite primary key, Game foreign keys, and a check against self-links. |
 
-Seed only one row, for example an explicitly synthetic title `Fixture Game`. HasDLC stays empty, so no additional games or invented relationships are needed. Seed loading is explicit and repeatable, not part of API startup.
+Seed only the explicitly synthetic `Fixture Game` row. HasDLC remains empty
+until its removal, so no invented relationships are needed. Seed loading is explicit and repeatable, not part of API startup.
 
 The second revision drops only HasDLC, rehearsing the structural effect of [the separately tracked DLC scope question](https://github.com/farisabujolban/lootern/issues/38). This tests DDL and revision ordering; it does not test recovery of populated DLC relationships. Apply migration SQL and revision tracking transactionally. A repeat upgrade is a no-op, and a failed upgrade must not record success.
 
@@ -82,21 +71,22 @@ The one-time driver check reads the synthetic row using parameter binding. It is
 
 Open and close an async connection per invocation, use a read-only transaction, and do not cache metadata. A direct tool check before and after migration should show HasDLC disappearing while Game remains.
 
-Use bounded connection, statement, and request timeouts. Proposed starting values are 5 seconds for connection, 5 seconds for a statement, and 30 seconds for the whole agent request. These are review defaults, not measured service targets. Close resources on failures and cancellation. Do not add automatic retries or a pool.
+Use bounded connection, statement, and request timeouts. The fixture implements 5 seconds for connection, 5 seconds for a statement,
+and 30 seconds for the agent request. These bounds are not measured service targets. Close resources on failures and cancellation. Do not add automatic retries or a pool.
 
-Register only this tool in LangChain. For the demonstrated schema question, require one actual tool invocation before accepting the answer. Verify tool execution with a test spy or safe event record, rather than inferring it from plausible answer text. Bound the run to one schema-tool invocation and the model turns needed to request it and produce the answer. Select a supported AI model and pin compatible packages during implementation.
+Register only this tool in LangChain. For the demonstrated schema question, require one actual tool invocation before accepting the answer. Verify tool execution with a test spy or safe event record, rather than inferring it from plausible answer text. Bound the run to one schema-tool invocation and the model turns needed to request it and produce the answer. The configured model default is defined in settings and can be overridden;
+[application settings](../../README.md#application-settings) owns its setup.
 
 ## Typed API and real request flow
 
-Use the existing [chat design's](chat-application.md) `POST /api/chat` boundary. The minimal request is:
-
-```json
-{"message": "What tables and columns are available?", "history": []}
-```
-
-Define Pydantic request and response models. Require a nonblank message, propose a 4000-character limit, reject unknown fields, and accept only empty history for this stateless experiment. Success returns `request_id`, `answer`, and `limitations`. Errors use a consistent typed envelope.
-
-FastAPI validates these models and generates OpenAPI, Swagger UI at `/docs`, and `/openapi.json`. Define validation, provider, database, and timeout errors in both runtime handling and response metadata. Use a small matching TypeScript contract in React and check it against OpenAPI in tests. Client generation is deferred. See [FastAPI request models](https://fastapi.tiangolo.com/tutorial/body/) and [response models](https://fastapi.tiangolo.com/tutorial/response-model/).
+The fixture implements the empty-history, plain-text subset of the
+[chat contract](chat-application.md#proposed-chat-contract-and-conversation-state).
+The [implemented type contract](chat-application.md#generated-frontend-types-and-validation)
+defines request validation and generated request/response types; the frontend
+retains runtime JSON validation. The
+[admission design](chat-application.md#implemented-chat-request-admission)
+defines request rejection and resource limits. For a runnable schema request,
+use the [fixture README](../../experiments/integration-poc/README.md#start-and-try-the-pipeline).
 
 The complete request follows this path:
 
@@ -112,8 +102,6 @@ flowchart LR
 
 The agent requests schema metadata, the tool reads it, and the agent explains the returned structure. The answer includes the fixture limitation. React displays a pending state, then the answer or a useful error, with a visible synthetic-data label. No row-search feature or persistent conversation is required.
 
-Use Vite for local frontend development and FastAPI for built assets. Run both development processes through the minimal Turborepo workflow above. Keep migrations and seed loading explicit and separate from application startup.
-
 ## Minimum acceptance checks and handoff
 
 Run a focused set of checks:
@@ -124,14 +112,54 @@ Run a focused set of checks:
 4. Verify the restricted application login cannot write fixture data.
 5. Send the schema question from Swagger UI and React through the real agent. Confirm one tool call and an answer matching actual metadata.
 
+Automated integration tests use the registered `integration` marker and create
+uniquely named test databases. They apply both migrations, preserve the synthetic
+row, verify failed-migration rollback and reader write denial, and exercise the
+LangChain/schema-tool/API path with a deterministic model. Role checks verify
+that only maintenance has CREATEDB and neither test role is a superuser. Missing
+fixture setup fails tests rather than skipping them.
+
 A deterministic model substitute can test error and contract handling without provider cost. The successful full-pipeline check must also run against the real configured provider. Record actual checks in the implementation PR; drafting this design establishes no passed runtime checks.
 
 Preserve production SQL, March inputs, and existing database volumes. When teammates supply the real schema, adapt the schema tool's permitted namespace and rerun the same integration request. Do not stamp a production database with the fixture history or promote the synthetic row into real data.
 
 ## Container delivery for the same experiment
 
-[ADR 010](../decisions/010-containerize-built-application.md) is implemented by the root multi-stage Dockerfile and the `app` profile in the isolated experiment's Compose file. The image builds React with locked pnpm dependencies and prepares locked Python runtime dependencies with uv. Its final process is non-root Uvicorn serving the page, assets, and API from one origin, with no Node server.
+The fixture applies the [shared container design](chat-application.md#container-delivery)
+under [ADR 010](../decisions/010-containerize-built-application.md), using the
+isolated Compose file's `app` profile. Follow the
+[container startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker)
+for networking, runtime settings, and explicit fixture preparation.
 
-The app uses `POC_DB_HOST=db` and port 5432 on the Compose network. Host development retains loopback and port 5443. Application settings require only the reader credential; maintenance calls require the owner credential separately. Container startup requires built assets and configured application settings. The `/health` probe checks these without calling the AI provider or PostgreSQL.
+The fixture-specific acceptance check replaces only the app, then verifies the
+same database identity, revision, synthetic row, and reader permissions. Check
+page/assets/OpenAPI and a live schema-tool request, non-root execution, and
+absence of maintenance credentials and host data from the image. Preserve the
+normal project's Compose configuration, credentials, and volumes. This delivers
+the synthetic fixture without implementing production catalog queries.
 
-Follow the [container startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker). Fixture setup, migrations, and seeding remain explicit host actions. The normal project's Compose file, credentials, and volumes remain unchanged. Validate page/assets/OpenAPI, a live schema-tool request, non-root execution, absence of maintenance credentials and host data from the image, and preserved database identity/data after app replacement. Containerizing this fixture does not implement real catalog queries or production database delivery.
+## Verification boundaries and historical evidence
+
+The [current test commands](../../README.md#application-tests-and-production-startup-checks)
+separate backend/frontend behavior tests, isolated PostgreSQL integration tests,
+production-image startup checks, and opt-in live requests. The root README also
+owns [the local and CI verification workflow](../../README.md#git-hooks-and-commit-messages).
+Pydantic Settings has replaced the original dataclass loader. Current code and
+configuration determine behavior, not old test counts or environment inventories.
+
+The [dated verification record](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/experiments/integration-poc/verification.md)
+preserves the October 13 through October 16 checks, commands, platforms,
+provider observations, and limitations. In particular:
+
+- October 13 and 14 browser/Swagger checks exercised the real provider and one
+  schema-tool call. Provider availability and timings describe those runs only.
+- October 14 container checks used Linux/ARM64 and confirmed non-root serving,
+  reader-only credentials, and fixture persistence after app replacement.
+- Later deterministic tests used provider substitutes and disposable databases.
+  The temporary broader hosted CI checks were later replaced by minimal CI.
+
+The record does not establish Windows/WSL support, Linux/AMD64 runtime checks,
+public deployment, current provider availability, or real-catalog tool behavior.
+This documentation cleanup does not rerun or refresh historical runtime evidence.
+Record new verification results in the relevant PR, identifying the tested
+commit, commands, platform, live-provider use, and any untested boundaries.

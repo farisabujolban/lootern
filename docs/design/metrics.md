@@ -1,7 +1,7 @@
 # Metrics Design
 
 Decision and rationale: [ADR 001](../decisions/001-metrics-model.md).
-Project overview: [Project Design](../design.md).
+Project overview: [Project Design](README.md).
 
 ## Problem, goals, and scope
 
@@ -41,6 +41,47 @@ values in monthly PlayerStats would imply unsupported history; putting snapshots
 on Game is simpler for a single artifact but obscures multiple-source identity.
 A generic metric/value model offers flexibility at the cost of less direct
 field constraints. [ADR 001](../decisions/001-metrics-model.md) records the tradeoffs.
+
+## Monthly-player source evidence
+
+The October 6, 2026 full-file inspection of
+[Steam Player Data](https://www.kaggle.com/datasets/jackogozaly/steam-player-data)
+found 5,271 rows for 98 AppIDs, covering July 2012 through September 2021.
+All `URL` values yielded Steam AppIDs; no AppID/`Date` pairs were duplicated,
+and every `Month_Year` label agreed with `Date`. These are source observations,
+not imported database counts.
+
+Map `URL` to AppID, `Date` to the reporting month, `Avg_players` to decimal
+average concurrent players, and `Peak_Players` to integer peak concurrent
+players. Preserve source-snapshot provenance. `Gain` and `Percent_Gain` each
+have 98 blank values; retain them in raw/staged evidence and derive analytical
+trends using the adjacent-month rules below. Missing changes are not zero.
+
+The original 2019 catalog joined 60 of the 98 AppIDs and 4,648 monthly rows.
+The selected March catalog joins 87 AppIDs and 4,738 rows, leaving 11 AppIDs
+and 533 rows unmatched. These are different catalog joins, not conflicting
+measurements. Resolve database treatment under #36 without inventing metadata
+or silently dropping unmatched observations.
+
+The [original inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
+preserves the retired 2019 mappings, query-gap assessment, and normalization
+findings. The checked-in [dataset profile](../dataset-profile.json) records
+that inspection's exact fields, unmatched IDs, and input hashes. Its 2019
+catalog results and GBP provenance do not describe March. The
+[selected-source validation](../catalog-validation/README.md) owns March
+measurements and the pinned monthly input hash.
+
+To reproduce the older two-file inspection after acquiring those specific
+inputs in ignored `data/raw/`, run from the repository root:
+
+```sh
+uv run --locked --extra analysis python scripts/inspect_datasets.py data/raw/steam.csv data/raw/Valve_Player_Data.csv > /tmp/lootern-dataset-profile.json
+```
+
+Compare its input hashes with `docs/dataset-profile.json` before comparing
+measurements. The output path keeps the checked-in historical profile intact.
+The March validator checks monthly AppID joins only; it does not refresh the
+other monthly-field observations recorded here.
 
 ## Entities, fields, and keys
 
@@ -156,7 +197,7 @@ all four fields: `*_forever` is accumulated playtime since March 2009, while
 source's accumulated `forever` window, not a claim of complete pre-2009 history.
 
 The [upstream scraper at a pinned revision preceding the dataset release](https://github.com/FronkonGames/Steam-Games-Scraper/blob/a91bd6f1f02e1946714a0ea17a173a6b9479a0a6/SteamGamesScraper.py#L402-L428)
-copies the fields without conversion, as does the current revision. The export
+copies the fields without conversion. The export
 does not identify its exact generator commit or per-record capture dates.
 
 | Fronkon JSON field | SteamSpy field | Meaning / destination |

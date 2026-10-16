@@ -14,14 +14,14 @@ monthly-player data by AppID. Fronkon JSON, automatic source fallback, and
 cross-catalog reconciliation are outside this import.
 
 PostgreSQL runs, but `sql/schema.sql`, `sql/seed.sql`, and `sql/queries.sql`
-are placeholders. The earlier [dataset inspection](../dataset-inspection.md)
+are placeholders. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
 describes the 2019 source; its semicolon mappings and GBP price provenance do
 not apply to March. The [validator](../../scripts/validate_catalogs.py) profiles
 CSV data and writes evidence; it is not a database loader.
 
 ## Input and normalization
 
-Use the pinned input and hash in [catalog research](../catalog-selection.md#reproduce-the-selected-source-validation).
+Use the pinned input and hash in [catalog research](../catalog-validation/README.md#reproduce-the-selected-source-validation).
 Parse into a separate cleaning copy, preserving the raw CSV. A relevant field
 subset is sufficient; final field selection and relational mappings remain
 schema work under #23/#27. Do not import all 47 columns solely because they exist.
@@ -35,7 +35,7 @@ schema work under #23/#27. Do not import all 47 columns solely because they exis
 | `price`, `required_age` | Use decimal prices with unresolved currency. Preserve raw age `-1` and map its analytical value to unknown under a documented rule. |
 | `positive`, `negative` | Keep source counts; derive a count-pair total and positive share only when the denominator is greater than zero. |
 | Separate total/recent review fields | Import only if needed, under distinct names; do not require equality with the count-pair total. |
-| Playtime, owners, `peak_ccu` | Keep catalog snapshots separate from monthly concurrency. Verify March-specific units and ambiguous-zero rules under #37 before labeling them. |
+| Playtime, owners, `peak_ccu` | Keep catalog snapshots separate from monthly concurrency under ADR 001. Verify March-specific units and ambiguous-zero rules before labeling them. |
 
 Empty collections produce no associations. They do not require discarding the
 game or creating an empty-name company or tag. Match trimmed company names
@@ -79,8 +79,9 @@ reassign observations, or violate the final foreign key to Game.
 Issue #36 still determines whether unmatched observations also belong in a
 database staging table. Catalog adoption does not resolve that question.
 Monthly average/peak concurrent players differ from catalog playtime and
-snapshot `peak_ccu`; final mappings remain #37. Fronkon-specific verification
-does not establish March's metric semantics.
+snapshot `peak_ccu`. [ADR 001](../decisions/001-metrics-model.md) records the
+accepted model; March-specific mapping verification remains import work.
+Fronkon-specific verification does not establish March's metric semantics.
 
 ## Validation and delivery
 

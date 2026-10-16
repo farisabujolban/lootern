@@ -1,6 +1,6 @@
 # Price and review snapshot comparison
 
-Project overview: [Design index](../design.md).
+Project overview: [Design index](README.md).
 Scope issue: [#39](https://github.com/farisabujolban/lootern/issues/39).
 
 Status: Initial development baseline for #39. Proceed with implementation
@@ -23,7 +23,7 @@ of the original example.
 
 The [selected March 2025 catalog](../decisions/002-catalog-source.md) contains
 Hades and Hollow Knight, as recorded in the
-[catalog evidence](../catalog-selection.md). Its snapshot prices and aggregate
+[catalog evidence](../catalog-validation/README.md). Its snapshot prices and aggregate
 review counts do not supply verified historical observations. This evidence
 supports a snapshot comparison; it does not establish that no suitable
 historical source exists. Fronkon JSON is excluded from the import and is not

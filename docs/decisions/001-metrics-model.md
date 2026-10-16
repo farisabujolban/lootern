@@ -24,7 +24,7 @@ Steam AppID (game identifier). SourceSnapshot identifies the source artifact.
 Store verified playtime in minutes, ownership as lower/upper bounds, and unknown
 values as NULL while preserving raw inputs. Derive trends from adjacent months.
 
-This structure follows the available evidence: [dataset inspection](../dataset-inspection.md#join-and-data-quality-findings)
+This structure follows the available evidence: [monthly-source inspection](../design/metrics.md#monthly-player-source-evidence)
 found 5,271 monthly rows for 98 AppIDs, with no duplicate game/month pairs;
 the historical [verified Fronkon mapping](../design/metrics.md#verified-fronkon-playtime-mapping)
 distinguishes accumulated playtime from two-week values and shows that failures

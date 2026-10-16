@@ -14,7 +14,7 @@ The decision sections explain the scope choice and tradeoffs. The [evidence appe
 
 Lootern's [core functions](https://github.com/farisabujolban/lootern/blob/92c1fff74bc53f1cf8c7a3806a365fba706cc91f/docs/proposal.md#application-and-users) support game discovery, comparison, player-statistics analysis, and genre/tag similarity. Downloadable content (DLC) appears in one submitted example and the recursive `HasDLC` relationship; those core functions do not depend on it.
 
-The [recorded evidence](#supporting-evidence-and-methods) establishes that neither catalog proposed in PR #46 exports child DLC IDs or parent links. Their `dlc_count` counts additional-content entries, including soundtracks in checked examples, and encodes absent lists as zero. Several Fronkon source IDs also currently resolve to one game. These facts prevent counts alone from populating `HasDLC` or establishing a ranking of DLC created by developers.
+The [recorded evidence](#supporting-evidence-and-methods) establishes that neither catalog proposed in PR #46 exports child DLC IDs or parent links. Their `dlc_count` counts additional-content entries, including soundtracks in checked examples, and encodes absent lists as zero. Several Fronkon source IDs resolved to one game in the October 8 checks. These facts prevent counts alone from populating `HasDLC` or establishing a ranking of DLC created by developers.
 
 The decisive driver is **scope priority**: focus on the core functions rather than collect and validate data for a secondary feature. That priority is a project judgment, not a measured user-preference finding. Available evidence defines the additional work and its correctness limits; it does not prove that DLC is intrinsically unimportant. Collection and implementation effort were not benchmarked.
 
@@ -53,7 +53,11 @@ At the inspected [repository revision](https://github.com/farisabujolban/lootern
 
 ## Integration and revisit conditions
 
-Integrate the scope documentation and revised proposed diagram before closing #38. The later schema, import, query, and agent implementation remains in its associated tasks; closing a scope decision does not claim those implementations passed validation.
+The scope documentation and revised proposed diagram are integrated, resolving
+#38. The later production schema, import, query, and tool implementation remains
+in its associated tasks; closing a scope decision does not establish that those
+implementations passed validation. The separate synthetic fixture rehearses an
+empty DLC-table removal as described in [the design](../design/dlc-scope.md#problem-and-current-state).
 
 Revisit if DLC becomes important to discovery or comparison, practical verified data becomes available, or project requirements require coverage. Introducing DLC after this decision is accepted should use a successor ADR and explicit data/type/identity/coverage/attribution rules. Preserve this record's rationale when the choice changes.
 
@@ -65,7 +69,7 @@ Navigation: [source versions](#source-versions-and-provenance) · [field meaning
 
 ### Source versions and provenance
 
-[PR #46](https://github.com/farisabujolban/lootern/pull/46) proposes FronkonGames `games.json` (Kaggle version 52) as primary and Artemiloff's March 2025 cleaned CSV (version 2) as fallback. Both publishers identify the [Steam Games Scraper](https://github.com/FronkonGames/Steam-Games-Scraper) as a collection source. March additionally uses store-page scraping; its exact generator revision and cleaning implementation were not recovered.
+At the October 8 investigation, the then-current [PR #46](https://github.com/farisabujolban/lootern/pull/46) proposal used FronkonGames `games.json` (Kaggle version 52) as primary and Artemiloff's March 2025 cleaned CSV (version 2) as fallback. The final selection in [ADR 002](002-catalog-source.md) uses March alone; the comparison below remains historical evidence. Both publishers identify the [Steam Games Scraper](https://github.com/FronkonGames/Steam-Games-Scraper) as a collection source. March additionally uses store-page scraping; its exact generator revision and cleaning implementation were not recovered.
 
 The audit read every record in these specific downloaded dataset versions. “Fixed versions” here means copies identified by their contents, not technically locked files. SHA-256 fingerprints match the inputs documented in PR #46.
 

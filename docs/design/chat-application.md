@@ -5,7 +5,7 @@ page. This design connects the React interface, FastAPI endpoint, LangChain
 agent, and PostgreSQL tools. It also defines how shadcn/ui, pnpm, uv, and
 Turborepo fit into development and delivery.
 
-Project overview: [Design index](../design.md).
+Project overview: [Design index](README.md).
 Technology rationale: [Psycopg 3](../decisions/004-use-psycopg3.md),
 [LangChain](../decisions/005-use-langchain.md),
 [FastAPI](../decisions/006-use-fastapi.md),
@@ -24,10 +24,12 @@ point. Database tools are internal Python functions, not public endpoints.
 The [minimal integration proof of concept](database-access.md) now connects
 React, FastAPI, a LangChain AI agent, Psycopg, and an isolated PostgreSQL fixture.
 It implements schema inspection, typed requests, fixture migrations, and the
-pnpm/uv/Turborepo workflow. Its [verification report](../../experiments/integration-poc/verification.md)
-records local checks. It accepts empty history and returns plain-text answers.
+pnpm/uv/Turborepo workflow. Its [verification boundaries](database-access.md#verification-boundaries-and-historical-evidence)
+link dated checks without treating them as current test results. It accepts
+empty history and returns plain-text answers.
 The chat page uses Tailwind CSS through Vite and selected shadcn/ui Button,
-Textarea, ScrollArea, and Alert components. Its checks validate utility classes
+Textarea, ScrollArea, and Alert components with charcoal panels and gold
+accents. Its checks validate utility classes
 and formatting, including class lists in `cn()` and `cva()`.
 
 This document describes the expanded application. Search, analytical SQL,
@@ -212,14 +214,10 @@ boundaries, including text without spaces, and reject blank input. Omitted
 history defaults to empty; nonempty history remains invalid. No word-count
 policy, generated runtime validators, or generated policy constants are added.
 
-The workflow runs from the repository root:
-
-| Command | Behavior |
-| --- | --- |
-| `pnpm api:types:generate` | Explicitly replaces committed types with fresh, formatted output. Regenerate instead of editing this file. |
-| `pnpm api:types:check` | Exports and generates into an invocation-specific temporary directory, compares final formatted bytes, and fails for missing or stale output without writing the committed file. |
-| `pnpm check` | Runs generation comparison first, then existing uncached package checks. Requires Python/uv as well as Node/pnpm. |
-| `pnpm api:types:verify` | Runs isolated stale/missing/formatting/export-failure probes and required request/response field probes. Also runs before pushing. |
+The root README owns [generation and check commands](../../README.md#generated-api-types).
+The check path generates into an invocation-specific temporary directory and
+compares final formatted bytes. Missing or stale output fails without modifying
+the committed file. Root checks run this comparison before package checks.
 
 `scripts/export_openapi.py` calls `create_app().openapi()` without entering
 lifespan, starting a server, contacting PostgreSQL or an AI provider, or requiring
@@ -233,8 +231,9 @@ Export, generation, and formatting failures propagate as command failures.
 The output is committed so the frontend Docker stage needs no Python. Neither
 frontend production builds nor application startup generate types. A direct
 web-package check consumes committed types but does not verify backend drift.
-ESLint, Knip, and coverage exclude only generated source; Prettier and
-TypeScript still consume the declarations. Knip treats the compile-only check
+ESLint, Knip, and coverage exclude the generated declarations in addition to
+their normal tooling/build exclusions; Prettier and TypeScript still consume
+the declarations. Knip treats the compile-only check
 as an entry and recognizes the generator import. Its root Prettier binary
 exception refers to the web-owned formatter invoked from that directory.
 
@@ -247,9 +246,9 @@ leave committed output unchanged and clean its temporary directory. These
 probes do not detect every validation change; some schema constraints have
 plain string/number types, and custom validators can leave OpenAPI unchanged.
 
-The existing pre-push suite inherits comparison through `pnpm check` and also
-runs the disposable workflow probes. All checks remain local and uncached.
-CI and mandatory remote merge enforcement are unchanged under #44.
+Generation comparison and workflow probes remain uncached. The root README's
+[verification workflow](../../README.md#git-hooks-and-commit-messages) defines
+where they run and distinguishes local hooks from CI and remote enforcement.
 
 ## Implemented chat request admission
 
@@ -259,10 +258,10 @@ malformed input, service failures, and requests later denied a run slot.
 Attempts are never refunded. Rate rejections do not refresh their lockout.
 Health, assets, the page, and documentation remain outside the policy.
 
-These positive integer settings are independent of credential-dependent
-agent/database settings. They use root `.env`, then fixture `.env`, then
-process overrides. Invalid values fail application construction/startup
-clearly, including in development; export needs no secrets or limiter store.
+Admission settings are independent of credential-dependent agent/database
+settings. The root README owns their [names, defaults, and runtime configuration](../../README.md#chat-admission-and-deployment).
+Invalid values fail application construction/startup, including in development;
+export needs no secrets or limiter store.
 Tests inject settings and a monotonic clock into fresh application state.
 Direct ASGI HTTP tests cover rolling boundaries, atomic attempts, independent
 and missing client keys, bounded expiration, malformed input, all rejection
@@ -271,17 +270,10 @@ events hold runs open without provider calls. Production-image checks exercise
 rate rejection over the published HTTP port with spoofed forwarding headers,
 and verify invalid admission settings fail required startup.
 
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `CHAT_RATE_LIMIT_REQUESTS` | 10 | Counted attempts per client in any rolling window. |
-| `CHAT_RATE_LIMIT_WINDOW_SECONDS` | 60 | Rolling window in seconds. |
-| `CHAT_MAX_CONCURRENT_RUNS` | 2 | Active service invocations per process, with no waiting queue. |
-| `CHAT_RATE_LIMIT_MAX_CLIENTS` | 10000 | Maximum retained client keys. |
-
-These are starting policies, not measured production capacity. The controlled
-demo tests admit two overlapping schema requests and reject a third, then
-admit new work after completion. Provider throughput and real multiuser demo
-traffic still need measurement before changing these defaults.
+The defaults are starting policies, not measured production capacity. The
+controlled demo tests admit two overlapping schema requests and reject a third,
+then admit new work after completion. Provider throughput and real multiuser
+demo traffic still need measurement before changing the configured defaults.
 
 Each key holds at most the configured number of monotonic timestamps.
 Timestamps expire at the exact window boundary. An ordered table tracks last
@@ -321,20 +313,11 @@ automatically.
 
 The client key is the server-provided address, with one shared `unknown` key
 when the address is missing. The application never reads `X-Forwarded-For`
-itself. The Docker command and host dev/start commands explicitly set
-`--forwarded-allow-ips ""`, disabling Uvicorn proxy-header trust for direct
-access. Vite forwards through loopback, so local browser users share the
-proxy's quota. Behind a real reverse proxy, replace this launch option with
-an explicit trusted peer IP/network allowlist and restrict direct backend
-access to those peers. Never trust all senders or enable a client-selected
-identity override. Re-test spoofed forwarding headers after deployment changes.
-
-One worker and one instance are required for the current process-local
-budgets. Docker explicitly runs one worker; host wrappers use the one-worker
-default. Restarting resets state. Multiple workers/instances would each have
-a budget and require shared enforcement or an enforcing gateway first. NAT
-users can share a quota; distributed sources can each obtain one. Authenticated
-quotas and network-level DDoS filtering remain separate future work.
+itself or accepts a client-selected identity override. Limits use process-local
+state that resets on restart. Follow the root README's
+[one-worker and trusted-proxy deployment restrictions](../../README.md#chat-admission-and-deployment)
+when running or changing deployment. Authenticated quotas and network-level
+DDoS filtering remain separate future work.
 
 There is no verified HTTP request-body byte limit in the current repository.
 The 4000-character field bound runs after receiving and parsing JSON and does
@@ -410,7 +393,7 @@ Backend enforcement is authoritative; frontend restrictions improve feedback.
 | Tool result | At most 50 rows and 64 KiB serialized data. |
 | Final answer | At most 16,000 characters, plus at most 10 limitations of 512 characters each. |
 | Agent request | 60-second backend deadline; 70-second browser timeout. |
-| Concurrent agent runs | Implemented default of 2 per process; configurable as described above. |
+| Concurrent agent runs | Use the implemented admission policy described above. |
 
 Use the remaining request deadline for provider waits and tool execution.
 Meter calls before dispatch; a framework recursion setting alone does not
@@ -433,7 +416,9 @@ limitations. A second shared UI package is unnecessary for one frontend.
 The proof of concept now uses these four controls for submission, question
 input, bounded answer scrolling, and failure/limitation messages. Shared source
 is in `components/ui/`; `components/chat/` owns the question form and schema
-answer layout. Limitations use a note role; failures retain the alert role.
+answer layout. Short answers take their natural height; long answers scroll
+within half the viewport, capped at 24 rem. Errors preserve the question for
+resubmission. Limitations use a note role; failures retain the alert role.
 The existing native textarea Enter/newline behavior and single-request state
 are preserved. The expanded Enter-to-send, reset, retry, and history behavior
 below remains future work.
@@ -449,9 +434,27 @@ model-supplied remote images automatically. This prevents generated content
 from introducing script execution or unexpected external requests. Keep
 database and provider diagnostics out of the visible chat.
 
+### Component source and maintenance
+
+Tailwind CSS runs through its Vite plugin. `apps/web/components.json` configures
+shadcn/ui, and `@/` resolves to `apps/web/src/` in TypeScript and Vite. Component
+source starts from the official shadcn/ui
+[New York Tailwind 4 registry](https://ui.shadcn.com/r/styles/new-york-v4/button.json),
+with local `cn()` imports, focused Radix packages, and canonical Tailwind classes.
+`src/lib/utils.ts` combines conditional classes with `clsx` and resolves utility
+overrides with `tailwind-merge`. Semantic colors in `apps/web/src/index.css`
+define charcoal backgrounds, grey panels, off-white text, and Lootern's gold
+accents; components use utility classes for layout and interactions.
+
+To add a selected component, follow the
+[Vite project instructions](https://ui.shadcn.com/docs/installation/vite) and run
+`pnpm dlx shadcn@latest add <component> --cwd apps/web` from the repository root.
+Review generated source, theme changes, and dependency/lockfile updates together;
+keep only components the interface needs.
+
 ## Repository and development workflow
 
-Implement the layout from ADR 008 without moving existing SQL or data assets:
+The implemented layout follows ADR 008 and keeps existing SQL and data assets:
 
 ```text
 apps/
@@ -462,12 +465,14 @@ apps/
     components.json
     vite.config.ts
   api/
-    app/{main,agent,tools,database}.py
-    tests/
+    app/      # API, agent, tools, database access, settings, and admission
     package.json
-sql/          # schema, seed, and example queries
-migrations/   # Alembic environment and versioned SQL revisions
-alembic.ini
+tests/        # Backend unit and PostgreSQL integration tests
+experiments/integration-poc/
+  migrations/ # Isolated fixture revisions
+  alembic.ini
+  compose.yaml
+sql/          # Production schema, seed, and query placeholders
 scripts/      # data and repository scripts
 data/         # existing ignored datasets
 docs/
@@ -486,36 +491,21 @@ Keep Python metadata at the root. The API `package.json` contains only
 private task wrappers; use explicit root-project selection and application
 import paths when invoking [uv](https://docs.astral.sh/uv/concepts/projects/run/).
 Verify command working directories rather than relying on import discovery.
-Select compatible pinned Node, pnpm, and Turborepo versions during setup;
-retain the existing Python version convention.
+Use the pinned toolchains in the [setup instructions](../../experiments/integration-poc/README.md#first-time-setup)
+and lockfiles; `.python-version` selects Python 3.12.
 
 Implemented root commands are `pnpm dev`, `pnpm build`, `pnpm check`, and
 `pnpm test`. Root `check` verifies generated types before dispatching app
 scripts through Turborepo; the other commands dispatch directly. The API's check
-wrapper runs root Ruff, mypy, and deptry checks; its test wrapper runs backend
-tests. Web scripts own TypeScript checks, frontend tests, and the Vite build.
+wrapper runs root Ruff, mypy, deptry, and Vulture checks; its test wrapper runs
+backend tests. Web scripts own TypeScript checks, frontend tests, and the Vite build.
 The Python service has no synthetic JavaScript build step.
-`pnpm knip` checks workspace dependencies and unused frontend code;
-`pnpm knip:verify` checks representative failures. Both run in the local
-pre-push suite. `pnpm react-doctor` is a separate advisory scan. The
-[frontend analysis record](frontend-analysis.md) defines their scope, reviewed
-findings, and upgrade checks under ADRs 007 and 008.
-The [Python check instructions](../../README.md#python-environment-and-quality-checks)
-record the checked scope and exceptions. The local pre-push check runs
-these checks and disposable enforcement fixtures, application tests, frontend
-builds, and production-image startup checks. CI has one job for Ruff lint/format
-and backend unit tests on PR updates or manual dispatch, without a duplicate
-push trigger. CI tests need no PostgreSQL or live provider calls.
-
-The [security check instructions](../../README.md#security-checks) document
-the implemented Gitleaks staged hook, full-history scan, and pip-audit command.
-Pre-commit remains the sole hook coordinator. The pre-push suite runs staged
-scanning, detection/redaction probes, full-history scanning, and the locked
-Python dependency audit. The audit includes runtime dependencies, development
-groups, and optional extras for the local Python/platform markers. Audit and
-history results remain uncached. These checks require the pinned scanner, a
-full Git checkout, and network access for advisories, and remain outside
-application startup. CI retains Ruff lint/format and backend unit tests.
+The root README owns [hook setup and the complete verification workflow](../../README.md#git-hooks-and-commit-messages),
+[Python check commands and exceptions](../../README.md#python-environment-and-quality-checks),
+and [security checks](../../README.md#security-checks). The
+[frontend analysis record](frontend-analysis.md) owns lint and test scope,
+reviewed findings, and advisory React Doctor use. Keep check commands and CI
+coverage in those documents rather than maintaining another inventory here.
 
 Development runs Vite and FastAPI as independent persistent tasks, with
 `cache: false` and no dependency between their long-running `dev` tasks.
@@ -523,9 +513,11 @@ Vite forwards `/api` to FastAPI. The developer starts PostgreSQL separately;
 application startup must not reset volumes or apply schema/seeds automatically.
 
 For built delivery, Vite writes `apps/web/dist/`. FastAPI resolves that path
-independently of the launch directory and serves `/` plus its assets. Missing
-assets should produce a clear startup failure. API routes keep their JSON
-behavior rather than falling back to frontend HTML. Deliver the built version
+independently of the launch directory and serves `/` plus its assets. The Docker
+image requires assets at startup through `LOOTERN_REQUIRE_WEB_BUILD=1`.
+The host `start` wrapper permits missing assets and configuration so API docs
+remain available; `/` and `/health` report unavailable as applicable. API routes
+keep their JSON behavior rather than falling back to frontend HTML. Deliver the built version
 through the application image described below. The API start wrapper can
 still run built assets locally for debugging; neither path needs a Vite server.
 
@@ -536,27 +528,20 @@ uncached. Remote caching is not part of this delivery.
 
 ### Backend configuration and validation
 
-Backend configuration uses separate application database credentials and a
-provider key. The fixture implementation uses Pydantic Settings with explicit
-repository paths. It merges root `.env`, fixture `.env`, then process environment,
-including empty overrides, before choosing a nonempty `GOOGLE_API_KEY` ahead of
-`GEMINI_API_KEY`. This preserves Google-key priority across different sources.
-Empty host/model values use their defaults, while empty or valueless ports fail.
-The port must be an integer from 1 to 65535. Reader credentials are required;
-owner credentials remain a separate maintenance requirement. Connections retain
-the fixture database-name safety check.
+Pydantic Settings supplies credential-dependent settings from explicit
+repository paths. The root README owns [source precedence, defaults, aliases,
+and startup behavior](../../README.md#application-settings). Reader credentials
+configure application access; owner credentials remain separate maintenance
+inputs. Connections retain the fixture database-name safety check.
 
 Settings use secret fields, omit credentials from representations, and hide
 input values in validation error text. Importing the backend loads no
 credential-dependent settings; the application factory validates independent
-admission settings immediately.
-Development startup can expose API docs with unavailable chat/health when
-configuration is missing; required built startup fails for invalid settings,
-missing provider credentials, or missing assets. Settings tests and the local
-pre-push image checks verify these boundaries. The
-[setup instructions](../../README.md#application-settings) document the defaults
-and commands. Pydantic Settings is a direct runtime dependency managed through
-uv; python-dotenv remains transitive, with no direct application imports.
+admission settings immediately. Settings tests and image checks verify that
+development can keep API docs available while required built startup rejects
+missing configuration or assets. Pydantic Settings is a direct runtime dependency
+managed through uv; python-dotenv remains transitive, with no direct application
+imports.
 
 [Turborepo does not load environment files itself](https://turborepo.dev/docs/crafting-your-repository/using-environment-variables).
 Pass required shell variables only to API tasks. Never put secrets in `VITE_*`
@@ -565,29 +550,29 @@ variables or expose backend environment files to the web build.
 ## Container delivery
 
 [ADR 010](../decisions/010-containerize-built-application.md) selects one
-application image plus the existing PostgreSQL service. Add a root Dockerfile
-using the repository root as build context so both lockfiles and app manifests
-are available. The proposed build separates frontend compilation, Python
+application image beside PostgreSQL. The implemented root Dockerfile uses
+the repository root as build context so both lockfiles and app manifests
+are available. It separates frontend compilation, Python
 dependency preparation, and the final runtime. It copies React's output to
 the asset location FastAPI resolves, using compatible Python build/runtime
 images for native dependencies.
 
 Use locked pnpm and uv installs, with pinned tool and base-image versions.
-Do not copy host `node_modules`, `.venv`, or `dist` into the image. Extend the
-existing `.dockerignore` for these artifacts, task caches, Git metadata,
-environment files, and datasets. The final image needs the application and
-Python runtime dependencies, with no Node development server. Run Uvicorn
-as a non-root user without reload, bound to the container network interface.
-Use one server worker initially so the per-process agent-run limit retains
-its documented meaning.
+The existing `.dockerignore` excludes host `node_modules`, `.venv`, `dist`,
+task caches, Git metadata, environment files, and datasets. The final image
+contains the application and Python runtime dependencies, with no Node
+development server. Uvicorn runs as a non-root user without reload, bound to
+the container network interface with one worker so the per-process agent-run
+limit retains its documented meaning.
 
-Add an `app` service to Compose alongside `db`. Preserve the existing project
-identity, database configuration, volume, and host port mapping. Publish the
-application on a loopback host address by default. Inside Compose, use
-`db:5432` for database access; the host development and migration workflow
-uses the existing loopback mapping instead. Supply the restricted application
-connection and provider configuration at runtime, without copying the host
-environment file into the image or supplying migration credentials to `app`.
+The isolated fixture's `experiments/integration-poc/compose.yaml` defines `app`
+beside `db` behind the `app` profile. The app uses `db:5432` and publishes
+`127.0.0.1:8080` by default; host development and maintenance use fixture port
+5443. Runtime settings supply reader/provider credentials without copying host
+environment files or passing owner credentials to `app`. Root `compose.yaml`
+still defines only the normal Steam database. Full production database/app
+integration remains future work and must preserve its database identity,
+volume, and configured port.
 
 Reuse the database health check for Compose's startup readiness condition.
 It establishes server readiness, not schema or role readiness. Application
@@ -600,14 +585,19 @@ The built application starts through Compose after explicit database setup.
 `pnpm dev` remains the host development workflow, and `pnpm db:migrate` remains
 the explicit host uv maintenance command. No migration or seed script runs
 from the application container entry point. Replacing the application image
-must not recreate or reset the database volume. Exact ports, probe command,
-and image packaging details must be verified during implementation.
+must not recreate or reset the database volume. The
+[fixture startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker)
+own current commands and settings; the [integration design](database-access.md#verification-boundaries-and-historical-evidence)
+links dated container checks and their limits.
 
 ## Schema migrations
 
 [ADR 009](../decisions/009-use-alembic-sql-migrations.md) selects Alembic for
-handwritten SQL revisions. Place the environment and revision files in root
-`migrations/`, with root configuration and dependencies managed through uv.
+handwritten SQL revisions. The fixture environment, configuration, and two
+revisions live under `experiments/integration-poc/`; `pnpm db:migrate` targets
+only that fixture. A production migration history remains unimplemented.
+The proposed production layout uses root `migrations/` and `alembic.ini`,
+with dependencies managed through the existing root uv project.
 SQLAlchemy supplies the synchronous migration connection using Psycopg 3;
 application tools continue to use Psycopg directly.
 
@@ -618,9 +608,10 @@ against a clean database upgraded to the current revision. A separate empty
 database can validate the snapshot. The normal setup applies migrations
 before running seed inserts; it does not apply both schema creation paths.
 
-Provide an explicit `pnpm db:migrate` maintenance entry point that invokes
-Alembic through uv with the root configuration and migration paths. It remains
-uncached and independent of `dev`, `build`, and application startup. Load
+Establish an explicit production maintenance entry point that invokes Alembic
+through uv with the production configuration and migration paths. The current
+`pnpm db:migrate` must not be used to stamp or migrate production. Maintenance
+remains uncached and independent of `dev`, `build`, and application startup. Load
 migration-authorized credentials separately from the read-only application
 credentials. Run one migrator at a time for each target database, and verify
 the application role's grants after changes to permitted objects.
@@ -640,8 +631,9 @@ deleted data.
 
 ## Validation, delivery, and recovery
 
-The implementation must establish these outcomes; none is reported as passed
-by publishing this document.
+The full application must establish the outcomes below. The fixture covers a
+subset, as described in [scope and current behavior](#scope-and-current-behavior).
+Publishing this document does not establish additional passed checks.
 
 | Requirement | Verification |
 | --- | --- |
@@ -691,7 +683,7 @@ plan; reverting code alone does not revert the database. Integration
 responsibility follows the associated tasks; no individual owner or completed
 approval is inferred here.
 
-## Remaining decisions before implementation
+## Remaining production work
 
 - Final schema and adopted analytical definitions determine concrete filter
   fields, allowed relations/functions, and the capability descriptions.
@@ -699,9 +691,10 @@ approval is inferred here.
   schemas, and verify that validation covers the permitted SQL subset.
 - Under #43, implement and test the effective role grants and application
   credential setup before allowing model-generated queries.
-- Select the AI model and dependency versions, validate asynchronous
-  timeout/cancellation behavior, and adjust proposed bounds using measured
-  questions and provider constraints.
+- The fixture pins dependencies and configures an initial model and deadlines.
+  Reassess them for production questions, tool counts, and provider constraints;
+  extend timeout/cancellation checks to the production tools before changing
+  the proposed bounds.
 
 Streaming, persistent history, multiple independently released services, or
 public hosting would justify revisiting this design. Until those needs arise,
