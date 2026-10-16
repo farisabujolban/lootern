@@ -29,17 +29,12 @@ Search, analytical SQL tools, joins/aggregates, the complete original schema, co
 
 ## Repository tooling and dependencies
 
-Follow [ADR 008](../decisions/008-use-pnpm-uv-turborepo.md) with `apps/api/` and `apps/web/`, root `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, and `turbo.json`. Each app has a unique private package manifest, following [Turborepo's workspace structure](https://turborepo.dev/docs/crafting-your-repository/structuring-a-repository). Keep this setup limited to the two apps; no shared packages are needed.
-
-uv owns Python dependencies in the existing root `pyproject.toml` and `uv.lock`, and installs them into root `.venv`. This includes LangChain, its Gemini integration, FastAPI, the server, Psycopg, Alembic, and migration-only SQLAlchemy. Python test tools belong in the development dependency group. Commit metadata and lockfiles, not `.venv`.
-
-pnpm owns frontend dependencies and Turborepo. The API's `package.json` supplies task scripts that invoke uv with the root project and explicit API import paths; it lists no Python libraries as JavaScript dependencies. The repository manifests pin the selected tool versions.
-
-Root `pnpm dev`, `pnpm build`, `pnpm check`, and `pnpm test` commands are implemented. Turborepo dispatches the app scripts: development starts Vite and FastAPI; build produces the web assets; check verifies the generated API types and runs Python/frontend checks; test runs backend and frontend behavior tests. There is no artificial Python build task. This follows [Turborepo task configuration](https://turborepo.dev/docs/crafting-your-repository/configuring-tasks).
-
-Development tasks are persistent and uncached. Build, checks, and tests are also uncached. Live database/provider checks must execute each time. Backend settings are passed only to backend tasks and never exposed as frontend build variables. Migration and seed commands remain explicit maintenance actions outside `dev` and application startup.
-
-Verify that task scripts select root `.venv`, both development servers start and stop together, and a clean locked install can build the frontend and run the API.
+Use the [shared application workflow](chat-application.md#repository-and-development-workflow)
+and [ADR 008](../decisions/008-use-pnpm-uv-turborepo.md) for workspace structure,
+dependency ownership, task wrappers, and caching. Follow the
+[fixture README](../../experiments/integration-poc/README.md) for locked installs
+and startup commands. Fixture migration and seed tasks remain explicit
+maintenance actions outside application startup.
 
 ### Platform scope
 
@@ -84,21 +79,14 @@ Register only this tool in LangChain. For the demonstrated schema question, requ
 
 ## Typed API and real request flow
 
-Use the existing [chat design's](chat-application.md) `POST /api/chat` boundary. The minimal request is:
-
-```json
-{"message": "What tables and columns are available?", "history": []}
-```
-
-Pydantic request and response models require a nonblank message of at most
-4000 characters, reject unknown fields, and accept only empty history for
-this stateless experiment. Success returns `request_id`, `answer`, and `limitations`. Errors use a consistent typed envelope.
-
-FastAPI validates these models and generates OpenAPI, Swagger UI at `/docs`, and `/openapi.json`. Validation, provider, database, timeout, and admission errors use the typed
-error envelope. React consumes committed OpenAPI-generated request/response
-types and retains runtime JSON validation. A generated client SDK remains
-deferred. The [type generation design](chat-application.md#generated-frontend-types-and-validation)
-defines ownership and drift checks.
+The fixture implements the empty-history, plain-text subset of the
+[chat contract](chat-application.md#proposed-chat-contract-and-conversation-state).
+The [implemented type contract](chat-application.md#generated-frontend-types-and-validation)
+defines request validation and generated request/response types; the frontend
+retains runtime JSON validation. The
+[admission design](chat-application.md#implemented-chat-request-admission)
+defines request rejection and resource limits. For a runnable schema request,
+use the [fixture README](../../experiments/integration-poc/README.md#start-and-try-the-pipeline).
 
 The complete request follows this path:
 
@@ -113,8 +101,6 @@ flowchart LR
 ```
 
 The agent requests schema metadata, the tool reads it, and the agent explains the returned structure. The answer includes the fixture limitation. React displays a pending state, then the answer or a useful error, with a visible synthetic-data label. No row-search feature or persistent conversation is required.
-
-Use Vite for local frontend development and FastAPI for built assets. Run both development processes through the minimal Turborepo workflow above. Keep migrations and seed loading explicit and separate from application startup.
 
 ## Minimum acceptance checks and handoff
 
@@ -139,11 +125,18 @@ Preserve production SQL, March inputs, and existing database volumes. When teamm
 
 ## Container delivery for the same experiment
 
-[ADR 010](../decisions/010-containerize-built-application.md) is implemented by the root multi-stage Dockerfile and the `app` profile in the isolated experiment's Compose file. The image builds React with locked pnpm dependencies and prepares locked Python runtime dependencies with uv. Its final process is non-root Uvicorn serving the page, assets, and API from one origin, with no Node server.
+The fixture applies the [shared container design](chat-application.md#container-delivery)
+under [ADR 010](../decisions/010-containerize-built-application.md), using the
+isolated Compose file's `app` profile. Follow the
+[container startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker)
+for networking, runtime settings, and explicit fixture preparation.
 
-The app uses `POC_DB_HOST=db` and port 5432 on the Compose network. Host development retains loopback and port 5443. Application settings require only the reader credential; maintenance calls require the owner credential separately. Container startup requires built assets and configured application settings. The `/health` probe checks these without calling the AI provider or PostgreSQL.
-
-Follow the [container startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker). Fixture setup, migrations, and seeding remain explicit host actions. The normal project's Compose file, credentials, and volumes remain unchanged. Validate page/assets/OpenAPI, a live schema-tool request, non-root execution, absence of maintenance credentials and host data from the image, and preserved database identity/data after app replacement. Containerizing this fixture does not implement real catalog queries or production database delivery.
+The fixture-specific acceptance check replaces only the app, then verifies the
+same database identity, revision, synthetic row, and reader permissions. Check
+page/assets/OpenAPI and a live schema-tool request, non-root execution, and
+absence of maintenance credentials and host data from the image. Preserve the
+normal project's Compose configuration, credentials, and volumes. This delivers
+the synthetic fixture without implementing production catalog queries.
 
 ## Verification boundaries and historical evidence
 

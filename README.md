@@ -258,7 +258,7 @@ The separate synthetic integration application is described above.
 
 The integration application uses Pydantic Settings with explicit repository paths.
 It loads root `.env`, then `experiments/integration-poc/.env`, then the process
-environment. Later values replace earlier ones, including empty values.
+environment. Later values replace earlier ones, including empty or valueless entries.
 Only the existing uppercase configuration names are read. Unrelated database
 and Compose variables do not configure the application.
 
@@ -278,13 +278,10 @@ and missing frontend assets. Settings hide credentials in representations and
 omit input values from validation error text. Do not log raw connection options
 or structured validation error inputs.
 
-Run `uv run --locked pytest tests/test_settings.py` for the configuration tests.
-The existing pre-push suite includes them through backend tests and also checks
-production-image startup, rate-limit responses, ignored untrusted forwarding
-headers, and credential-safe failure logs. Backend unit tests
-remain in the existing single CI job. See the
-[fixture setup](experiments/integration-poc/README.md) and
-[verification boundaries](docs/design/database-access.md#verification-boundaries-and-historical-evidence).
+Run `uv run --locked pytest tests/test_settings.py` for configuration tests
+without a database or live provider. See the [fixture setup](experiments/integration-poc/README.md)
+and [verification workflow](#git-hooks-and-commit-messages) for startup and
+required checks.
 
 ## Chat admission and deployment
 
@@ -305,14 +302,11 @@ development. The API development task receives shell overrides; the Compose
 `app` service passes these four settings at runtime. Preserve existing `.env`
 values when adding the examples.
 
-Every attempted chat POST counts before JSON parsing, including malformed
-input and concurrent-capacity rejections. Rate exhaustion returns 429
-`rate_limited` and integer `Retry-After` seconds. Active-run exhaustion returns
-429 `concurrency_limit` immediately, without a waiting queue or estimated
-recovery time. A full client table returns 503 `admission_capacity` for new
-keys. All use the existing request-ID error envelope and `Cache-Control:
-no-store`. The UI retains the question and permits manual retry without
-replaying automatically. Failed runs still count against the quota.
+Every attempted chat POST counts, including malformed input and failed runs.
+Rate or concurrent-run exhaustion returns 429; new clients receive 503 when
+the client table is full. The UI retains the question for manual retry. The
+[admission design](docs/design/chat-application.md#implemented-chat-request-admission)
+owns exact error codes, headers, bounded state, cleanup, and provider deadlines.
 
 Run exactly one backend worker and one application instance. Limits are
 process-local and reset on restart; additional workers/instances need shared
@@ -329,61 +323,36 @@ Do not use a wildcard trust list. Re-test forwarded-header spoofing before
 changing deployment. A missing client address uses one conservative shared
 key. No anonymous client header or cookie overrides the server address.
 
-The existing 4000-character message limit is validated after JSON parsing.
-No request-body byte limit is verified in this repository. A separate
-follow-up must reject oversized bodies with 413 before full buffering and
-parsing. Request admission does not replace body/connection limits or upstream
-DoS/DDoS filtering. See the [admission design](docs/design/chat-application.md#implemented-chat-request-admission)
-for bounded state, cleanup, and provider deadlines.
+The 4000-character message limit runs after JSON parsing. There is no verified
+request-body byte limit; the [admission design](docs/design/chat-application.md#client-identity-and-deployment-boundary)
+tracks the required pre-parsing rejection and remaining resource limits.
 
 ## Generated API types
 
-From a clean checkout, install the locked Python and JavaScript dependencies.
-Use Python 3.12 via uv, Node 22.22.0, and pnpm 10.29.2:
+After the [locked Python and JavaScript installs](#git-hooks-and-commit-messages),
+run from the repository root when changing the HTTP contract:
 
 ```sh
-uv sync --locked
-pnpm install --frozen-lockfile
 pnpm api:types:generate
 pnpm api:types:check
 pnpm check
 pnpm api:types:verify
 ```
 
-Export and generation require neither a running app nor PostgreSQL or an AI provider,
-credentials, frontend assets, or external limiter storage. The commands use
-FastAPI's generated schema without entering application lifespan. Keep
-OpenAPI JSON temporary; commit `apps/web/src/generated/api.d.ts` with related
-backend/frontend changes. Regenerate rather than editing declarations.
+Commit `apps/web/src/generated/api.d.ts` with related backend/frontend changes;
+regenerate rather than editing declarations. Keep OpenAPI JSON temporary.
+Generation requires both toolchains but no running application, database,
+provider, credentials, or built assets.
 
-`openapi-typescript` 7.13.0 uses `arrayLength: true` and
-`defaultNonNullable: false` through its Node API, then the web formatter.
-The generated request has `history?: []`; the frontend still sends `[]`.
-The root pins TypeScript 5.9.3 to satisfy the generator's compiler peer, while
-the frontend retains its existing TypeScript 6 toolchain. The selected options
-are shared by generate and check.
-
-Checking fails for missing or stale output and never refreshes it. Recover
-by running `pnpm api:types:generate`, reviewing the diff, adapting request
+Checking fails for missing or stale output without refreshing it. Recover by
+running `pnpm api:types:generate`, reviewing the diff, adapting request
 construction/runtime parsing if necessary, then rerunning `pnpm check`.
-The wrapper also removes its temporary files if export/generation fails.
-Root `pnpm check` requires both toolchains and verifies drift before package
-checks. Direct frontend checks use committed types without comparing them
-to Python. Frontend production builds and application startup do not generate
-types, so the Docker web stage needs no Python.
+The verification command exercises the generation workflow and contract changes.
+See [the verification workflow](#git-hooks-and-commit-messages) for hook coverage.
 
-Generated types describe structure; Pydantic still enforces length bounds,
-nonblank messages, and other runtime rules. The frontend validates received
-JSON before constructing its generated response type. Generation comparison,
-static type checking, and runtime validation cover different failures. The
-[chat design](docs/design/chat-application.md#generated-frontend-types-and-validation)
-explains these boundaries and the generator CLI check's formatting limitation.
-
-`api:types:verify` tests deterministic output, missing/stale/nonmutation and
-cleanup behavior, and disposable required-field changes at outgoing-request
-and response-parser boundaries. The pre-push suite runs these probes and
-inherits drift comparison through `pnpm check`, with caching disabled. These
-are local checks; CI and mandatory remote merge gates remain unchanged.
+The [type-generation design](docs/design/chat-application.md#generated-frontend-types-and-validation)
+owns generator versions/options, formatting and comparison mechanics, and the
+boundaries between generated structure, Pydantic rules, and runtime JSON validation.
 
 ## Python environment and quality checks
 
@@ -550,7 +519,8 @@ pnpm audit:python
 
 Gitleaks 8.30.0 uses the upstream default rules through `.gitleaks.toml`.
 The installer supports macOS and Linux on x64 and ARM64 and verifies the
-release archive against a committed SHA-256 value before writing its binary.
+release archive against a committed SHA-256 value before writing its binary
+to the ignored `.tools/` directory.
 Every scan requires this pinned version and redacts secret values. The staged
 command is also the shared pre-commit hook. The verification command creates a
 disposable Git repository, detects a synthetic token in staged changes, then

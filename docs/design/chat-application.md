@@ -214,14 +214,10 @@ boundaries, including text without spaces, and reject blank input. Omitted
 history defaults to empty; nonempty history remains invalid. No word-count
 policy, generated runtime validators, or generated policy constants are added.
 
-The workflow runs from the repository root:
-
-| Command | Behavior |
-| --- | --- |
-| `pnpm api:types:generate` | Explicitly replaces committed types with fresh, formatted output. Regenerate instead of editing this file. |
-| `pnpm api:types:check` | Exports and generates into an invocation-specific temporary directory, compares final formatted bytes, and fails for missing or stale output without writing the committed file. |
-| `pnpm check` | Runs generation comparison first, then existing uncached package checks. Requires Python/uv as well as Node/pnpm. |
-| `pnpm api:types:verify` | Runs isolated stale/missing/formatting/export-failure probes and required request/response field probes. Also runs before pushing. |
+The root README owns [generation and check commands](../../README.md#generated-api-types).
+The check path generates into an invocation-specific temporary directory and
+compares final formatted bytes. Missing or stale output fails without modifying
+the committed file. Root checks run this comparison before package checks.
 
 `scripts/export_openapi.py` calls `create_app().openapi()` without entering
 lifespan, starting a server, contacting PostgreSQL or an AI provider, or requiring
@@ -250,9 +246,9 @@ leave committed output unchanged and clean its temporary directory. These
 probes do not detect every validation change; some schema constraints have
 plain string/number types, and custom validators can leave OpenAPI unchanged.
 
-The existing pre-push suite inherits comparison through `pnpm check` and also
-runs the disposable workflow probes. All checks remain local and uncached.
-CI and mandatory remote merge enforcement are unchanged under #44.
+Generation comparison and workflow probes remain uncached. The root README's
+[verification workflow](../../README.md#git-hooks-and-commit-messages) defines
+where they run and distinguishes local hooks from CI and remote enforcement.
 
 ## Implemented chat request admission
 
@@ -262,10 +258,10 @@ malformed input, service failures, and requests later denied a run slot.
 Attempts are never refunded. Rate rejections do not refresh their lockout.
 Health, assets, the page, and documentation remain outside the policy.
 
-These positive integer settings are independent of credential-dependent
-agent/database settings. They use root `.env`, then fixture `.env`, then
-process overrides. Invalid values fail application construction/startup
-clearly, including in development; export needs no secrets or limiter store.
+Admission settings are independent of credential-dependent agent/database
+settings. The root README owns their [names, defaults, and runtime configuration](../../README.md#chat-admission-and-deployment).
+Invalid values fail application construction/startup, including in development;
+export needs no secrets or limiter store.
 Tests inject settings and a monotonic clock into fresh application state.
 Direct ASGI HTTP tests cover rolling boundaries, atomic attempts, independent
 and missing client keys, bounded expiration, malformed input, all rejection
@@ -274,17 +270,10 @@ events hold runs open without provider calls. Production-image checks exercise
 rate rejection over the published HTTP port with spoofed forwarding headers,
 and verify invalid admission settings fail required startup.
 
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `CHAT_RATE_LIMIT_REQUESTS` | 10 | Counted attempts per client in any rolling window. |
-| `CHAT_RATE_LIMIT_WINDOW_SECONDS` | 60 | Rolling window in seconds. |
-| `CHAT_MAX_CONCURRENT_RUNS` | 2 | Active service invocations per process, with no waiting queue. |
-| `CHAT_RATE_LIMIT_MAX_CLIENTS` | 10000 | Maximum retained client keys. |
-
-These are starting policies, not measured production capacity. The controlled
-demo tests admit two overlapping schema requests and reject a third, then
-admit new work after completion. Provider throughput and real multiuser demo
-traffic still need measurement before changing these defaults.
+The defaults are starting policies, not measured production capacity. The
+controlled demo tests admit two overlapping schema requests and reject a third,
+then admit new work after completion. Provider throughput and real multiuser
+demo traffic still need measurement before changing the configured defaults.
 
 Each key holds at most the configured number of monotonic timestamps.
 Timestamps expire at the exact window boundary. An ordered table tracks last
@@ -324,20 +313,11 @@ automatically.
 
 The client key is the server-provided address, with one shared `unknown` key
 when the address is missing. The application never reads `X-Forwarded-For`
-itself. The Docker command and host dev/start commands explicitly set
-`--forwarded-allow-ips ""`, disabling Uvicorn proxy-header trust for direct
-access. Vite forwards through loopback, so local browser users share the
-proxy's quota. Behind a real reverse proxy, replace this launch option with
-an explicit trusted peer IP/network allowlist and restrict direct backend
-access to those peers. Never trust all senders or enable a client-selected
-identity override. Re-test spoofed forwarding headers after deployment changes.
-
-One worker and one instance are required for the current process-local
-budgets. Docker explicitly runs one worker; host wrappers use the one-worker
-default. Restarting resets state. Multiple workers/instances would each have
-a budget and require shared enforcement or an enforcing gateway first. NAT
-users can share a quota; distributed sources can each obtain one. Authenticated
-quotas and network-level DDoS filtering remain separate future work.
+itself or accepts a client-selected identity override. Limits use process-local
+state that resets on restart. Follow the root README's
+[one-worker and trusted-proxy deployment restrictions](../../README.md#chat-admission-and-deployment)
+when running or changing deployment. Authenticated quotas and network-level
+DDoS filtering remain separate future work.
 
 There is no verified HTTP request-body byte limit in the current repository.
 The 4000-character field bound runs after receiving and parsing JSON and does
@@ -413,7 +393,7 @@ Backend enforcement is authoritative; frontend restrictions improve feedback.
 | Tool result | At most 50 rows and 64 KiB serialized data. |
 | Final answer | At most 16,000 characters, plus at most 10 limitations of 512 characters each. |
 | Agent request | 60-second backend deadline; 70-second browser timeout. |
-| Concurrent agent runs | Implemented default of 2 per process; configurable as described above. |
+| Concurrent agent runs | Use the implemented admission policy described above. |
 
 Use the remaining request deadline for provider waits and tool execution.
 Meter calls before dispatch; a framework recursion setting alone does not
@@ -436,7 +416,9 @@ limitations. A second shared UI package is unnecessary for one frontend.
 The proof of concept now uses these four controls for submission, question
 input, bounded answer scrolling, and failure/limitation messages. Shared source
 is in `components/ui/`; `components/chat/` owns the question form and schema
-answer layout. Limitations use a note role; failures retain the alert role.
+answer layout. Short answers take their natural height; long answers scroll
+within half the viewport, capped at 24 rem. Errors preserve the question for
+resubmission. Limitations use a note role; failures retain the alert role.
 The existing native textarea Enter/newline behavior and single-request state
 are preserved. The expanded Enter-to-send, reset, retry, and history behavior
 below remains future work.
@@ -451,6 +433,24 @@ Render Markdown without raw HTML. Restrict link schemes and do not load
 model-supplied remote images automatically. This prevents generated content
 from introducing script execution or unexpected external requests. Keep
 database and provider diagnostics out of the visible chat.
+
+### Component source and maintenance
+
+Tailwind CSS runs through its Vite plugin. `apps/web/components.json` configures
+shadcn/ui, and `@/` resolves to `apps/web/src/` in TypeScript and Vite. Component
+source starts from the official shadcn/ui
+[New York Tailwind 4 registry](https://ui.shadcn.com/r/styles/new-york-v4/button.json),
+with local `cn()` imports, focused Radix packages, and canonical Tailwind classes.
+`src/lib/utils.ts` combines conditional classes with `clsx` and resolves utility
+overrides with `tailwind-merge`. Semantic colors in `apps/web/src/index.css`
+define charcoal backgrounds, grey panels, off-white text, and Lootern's gold
+accents; components use utility classes for layout and interactions.
+
+To add a selected component, follow the
+[Vite project instructions](https://ui.shadcn.com/docs/installation/vite) and run
+`pnpm dlx shadcn@latest add <component> --cwd apps/web` from the repository root.
+Review generated source, theme changes, and dependency/lockfile updates together;
+keep only components the interface needs.
 
 ## Repository and development workflow
 
@@ -528,27 +528,20 @@ uncached. Remote caching is not part of this delivery.
 
 ### Backend configuration and validation
 
-Backend configuration uses separate application database credentials and a
-provider key. The fixture implementation uses Pydantic Settings with explicit
-repository paths. It merges root `.env`, fixture `.env`, then process environment,
-including empty overrides, before choosing a nonempty `GOOGLE_API_KEY` ahead of
-`GEMINI_API_KEY`. This preserves Google-key priority across different sources.
-Empty host/model values use their defaults, while empty or valueless ports fail.
-The port must be an integer from 1 to 65535. Reader credentials are required;
-owner credentials remain a separate maintenance requirement. Connections retain
-the fixture database-name safety check.
+Pydantic Settings supplies credential-dependent settings from explicit
+repository paths. The root README owns [source precedence, defaults, aliases,
+and startup behavior](../../README.md#application-settings). Reader credentials
+configure application access; owner credentials remain separate maintenance
+inputs. Connections retain the fixture database-name safety check.
 
 Settings use secret fields, omit credentials from representations, and hide
 input values in validation error text. Importing the backend loads no
 credential-dependent settings; the application factory validates independent
-admission settings immediately.
-Development startup can expose API docs with unavailable chat/health when
-configuration is missing; required built startup fails for invalid settings,
-missing provider credentials, or missing assets. Settings tests and the local
-pre-push image checks verify these boundaries. The
-[setup instructions](../../README.md#application-settings) document the defaults
-and commands. Pydantic Settings is a direct runtime dependency managed through
-uv; python-dotenv remains transitive, with no direct application imports.
+admission settings immediately. Settings tests and image checks verify that
+development can keep API docs available while required built startup rejects
+missing configuration or assets. Pydantic Settings is a direct runtime dependency
+managed through uv; python-dotenv remains transitive, with no direct application
+imports.
 
 [Turborepo does not load environment files itself](https://turborepo.dev/docs/crafting-your-repository/using-environment-variables).
 Pass required shell variables only to API tasks. Never put secrets in `VITE_*`

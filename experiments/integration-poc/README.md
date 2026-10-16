@@ -30,26 +30,16 @@ For an already initialized fixture, omit the initial-revision upgrade and run `p
 
 ## Settings and credentials
 
-Pydantic Settings loads the root `.env`, this fixture's `.env`, and process
-environment in that order, independently of the working directory. Empty and
-valueless entries override lower sources. Reader credentials are required;
-owner credentials are needed only for explicit maintenance. The database name
-safety check still restricts connections to `lootern_poc` or temporary
-`lootern_poc_test_` databases.
+Keep the provider key in the ignored root `.env`. Fixture setup generates the
+reader and maintenance credentials in the ignored fixture `.env`. Follow the
+root README's [application settings](../../README.md#application-settings) for
+source precedence, key fallback, defaults, validation, and startup behavior,
+and [admission/deployment settings](../../README.md#chat-admission-and-deployment)
+for request limits and proxy configuration.
 
-After source merging, a nonempty `GOOGLE_API_KEY` wins over `GEMINI_API_KEY`.
-An empty Google key allows the `GEMINI_API_KEY` fallback. Empty `GEMINI_MODEL` uses
-`gemini-3.5-flash-lite`, and empty `POC_DB_HOST` uses `127.0.0.1`.
-`POC_DB_PORT` defaults to 5443 only when absent and must be an integer from
-1 to 65535. Empty or valueless ports are invalid. Unrelated root Compose
-variables and lowercase Python field names are ignored.
-
-Development startup can serve API docs without reader/provider credentials;
-chat and health report unavailable. Built container startup requires valid
-settings and assets. Importing backend modules never loads credentials.
-Representations hide secrets, and validation error text omits input values.
-`uv run --locked pytest tests/test_settings.py` runs isolated settings and
-startup behavior tests without a database or live provider.
+Use reader credentials for the app and owner credentials only for explicit
+maintenance. The database-name safety check permits only `lootern_poc` or
+temporary `lootern_poc_test_` databases.
 
 ## Start and try the pipeline
 
@@ -84,7 +74,7 @@ docker compose --env-file .env --env-file experiments/integration-poc/.env -f ex
 docker compose --env-file .env --env-file experiments/integration-poc/.env -f experiments/integration-poc/compose.yaml --profile app up -d --build --wait --wait-timeout 60 app
 ```
 
-Open [the containerized app](http://127.0.0.1:8080/) and ask the same schema question. Its [Swagger UI](http://127.0.0.1:8080/docs) is served by the same container. `POC_APP_PORT` can change the published port if 8080 is occupied. The default model is Gemini 3.5 Flash-Lite; `GEMINI_MODEL` can override it.
+Open [the containerized app](http://127.0.0.1:8080/) and ask the same schema question. Its [Swagger UI](http://127.0.0.1:8080/docs) is served by the same container. `POC_APP_PORT` can change the published port if 8080 is occupied. Model selection follows the [application settings](../../README.md#application-settings).
 
 The `app` profile keeps ordinary fixture setup limited to PostgreSQL. The app connects to `db:5432` inside Compose using only the restricted reader password. The database owner password and host environment files are not passed or mounted into the app. Configuration is supplied at runtime; credentials, datasets, local dependencies, and existing build output are excluded from the image build context.
 
@@ -135,31 +125,8 @@ Turborepo coordinates development and checks; uv owns the root `.venv`.
 All tasks are uncached in this MVP. Migrations and seed loading never run
 at application startup.
 
-### Frontend maintenance
-
-The frontend uses Tailwind CSS through its Vite plugin,
-following [ADR 007](../../docs/decisions/007-use-react-typescript-vite.md).
-Colors are defined in `apps/web/src/index.css`; layout and interaction styles
-use utility classes in the React components. The chat uses shadcn/ui Button,
-Textarea, ScrollArea, and Alert components. Short answers take their natural
-height; long answers scroll within half the viewport, capped at 24 rem. Error
-alerts preserve the question for resubmission, and limitations use a note role.
-
-`apps/web/components.json` configures shadcn/ui, and the `@/` alias resolves to
-`apps/web/src/` in TypeScript and Vite. Shared component source lives in
-`src/components/ui/`; the question form and answer presentation live in
-`src/components/chat/`. The source starts from the official shadcn/ui
-[New York Tailwind 4 registry](https://ui.shadcn.com/r/styles/new-york-v4/button.json),
-with local `cn()` imports, focused Radix packages, and canonical Tailwind classes.
-`src/lib/utils.ts` combines conditional classes with `clsx` and resolves utility
-overrides with `tailwind-merge`. The semantic colors in `src/index.css` use
-charcoal backgrounds, grey panels, off-white text, and Lootern's gold accents.
-
-To add another selected component, follow the
-[existing Vite project instructions](https://ui.shadcn.com/docs/installation/vite)
-and run `pnpm dlx shadcn@latest add <component> --cwd apps/web` from the root.
-Review generated source, theme changes, and dependency/lockfile updates together;
-keep only components the interface needs. No additional shared UI package is needed.
+For component source, theme, and maintenance details, see the
+[chat interface design](../../docs/design/chat-application.md#react-and-shadcnui-interface).
 
 ### Fixture test boundary
 
