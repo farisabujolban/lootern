@@ -14,6 +14,10 @@ uv run --locked --no-sync pre-commit validate-config
 pnpm check
 pnpm --filter @lootern/api check:verify
 pnpm --filter @lootern/web lint:verify
+pnpm secrets:staged
+pnpm secrets:verify
+pnpm secrets:history
+pnpm audit:python
 pnpm test:isolated
 pnpm build
 

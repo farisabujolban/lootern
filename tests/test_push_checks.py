@@ -58,8 +58,18 @@ def test_missing_docker_fails_before_running_checks(push_runner):
     assert commands == ["docker info"]
 
 
-@pytest.mark.parametrize("failure", ["pnpm check", "pnpm test:isolated"])
-def test_quality_or_test_failure_blocks_build(push_runner, failure):
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "pnpm check",
+        "pnpm secrets:staged",
+        "pnpm secrets:verify",
+        "pnpm secrets:history",
+        "pnpm audit:python",
+        "pnpm test:isolated",
+    ],
+)
+def test_quality_security_or_test_failure_blocks_build(push_runner, failure):
     result, commands = push_runner(failure)
     assert result.returncode == 23
     assert commands[-1] == failure
