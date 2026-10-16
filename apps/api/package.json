@@ -5,6 +5,7 @@
     "dev": "uv run --locked --directory ../.. --project . uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --reload --reload-dir apps/api/app",
     "start": "uv run --locked --directory ../.. --project . uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000",
     "check": "uv run --locked --directory ../.. --project . ruff check . && uv run --locked --directory ../.. --project . ruff format --check .",
-    "test": "uv run --locked --directory ../.. --project . pytest tests/test_poc.py"
+    "test": "uv run --locked --directory ../.. --project . pytest tests",
+    "test:unit": "uv run --locked --directory ../.. --project . pytest tests -m \"not integration\""
   }
 }
