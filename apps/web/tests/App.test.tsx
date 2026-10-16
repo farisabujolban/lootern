@@ -82,38 +82,54 @@ test('prevents duplicate sends while pending and renders a plain-text answer', a
     )
 })
 
-test('shows a typed server error, retains the question, and supports manual retry', async () => {
-    fetchMock.mockResolvedValueOnce(
-        Response.json(
-            {
-                request_id: 'failed-1',
-                error: {
-                    code: 'provider_busy',
-                    message: 'Gemini is temporarily busy.',
-                    retryable: true,
+test.each([
+    [503, 'provider_busy', 'Gemini is temporarily busy.'],
+    [
+        429,
+        'rate_limited',
+        'Too many requests. Please wait before trying again.',
+    ],
+    [
+        429,
+        'concurrency_limit',
+        'The service is busy. Please try again when a run finishes.',
+    ],
+])(
+    'shows %s %s, retains the question, and supports manual retry',
+    async (status, code, message) => {
+        fetchMock.mockResolvedValueOnce(
+            Response.json(
+                {
+                    request_id: 'failed-1',
+                    error: {
+                        code,
+                        message,
+                        retryable: true,
+                    },
                 },
-            },
-            { status: 503 },
-        ),
-    )
-    const user = userEvent.setup()
-    render(<App />)
-    await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Gemini is temporarily busy.',
-    )
-    expect(screen.getByRole('textbox')).toHaveValue(
-        'What tables and columns are available?',
-    )
-    expect(screen.queryByRole('region', { name: 'Schema answer' })).toBeNull()
-    fetchMock.mockResolvedValueOnce(Response.json(answer))
-    await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
-    expect(
-        await screen.findByRole('region', { name: 'Schema answer' }),
-    ).toBeVisible()
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-})
+                { status },
+            ),
+        )
+        const user = userEvent.setup()
+        render(<App />)
+        await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+        expect(await screen.findByRole('alert')).toHaveTextContent(message)
+        expect(screen.getByRole('textbox')).toHaveValue(
+            'What tables and columns are available?',
+        )
+        expect(
+            screen.queryByRole('region', { name: 'Schema answer' }),
+        ).toBeNull()
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        fetchMock.mockResolvedValueOnce(Response.json(answer))
+        await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+        expect(
+            await screen.findByRole('region', { name: 'Schema answer' }),
+        ).toBeVisible()
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+    },
+)
 
 test.each([
     null,
