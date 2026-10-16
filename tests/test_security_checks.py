@@ -2,7 +2,9 @@
 
 import hashlib
 import io
+import os
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -11,10 +13,75 @@ import pytest
 from scripts import audit_python, check_secrets
 
 
+@pytest.mark.parametrize("arguments", [("--only", "probe.txt"), ("--all",)])
+def test_commit_preserves_temporary_hook_index(tmp_path, arguments):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+
+    def git(*args):
+        result = check_secrets.run("git", *args, cwd=repo, env=environment)
+        result.check_returncode()
+        return result
+
+    git("init", "--quiet")
+    git("config", "user.email", "security-test@example.invalid")
+    git("config", "user.name", "Security test")
+    git("config", "commit.gpgsign", "false")
+    git("config", "core.hooksPath", "/dev/null")
+    fixture = repo / "probe.txt"
+    fixture.write_text("Original content.\n")
+    git("add", "probe.txt")
+    git("commit", "--quiet", "-m", "clean fixture")
+    original_head = git("rev-parse", "HEAD").stdout
+
+    hooks = repo / "hooks"
+    hooks.mkdir()
+    hook = hooks / "pre-commit"
+    # Exercise the scanner's subprocess boundary without requiring Gitleaks in CI.
+    hook.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        f"sys.path.insert(0, {str(check_secrets.ROOT)!r})\n"
+        "from scripts import check_secrets\n"
+        "result = check_secrets.run('git', 'diff', '--cached', '--exit-code', "
+        "cwd=Path.cwd())\n"
+        "if result.returncode == 1:\n"
+        "    print('Hook detected pending change')\n"
+        "raise SystemExit(result.returncode)\n"
+    )
+    hook.chmod(0o755)
+    git("config", "core.hooksPath", str(hooks))
+    fixture.write_text("The hook must inspect this pending change.\n")
+
+    result = check_secrets.run(
+        "git",
+        "commit",
+        "--quiet",
+        *arguments,
+        "-m",
+        "blocked fixture",
+        cwd=repo,
+        env=environment,
+    )
+
+    assert result.returncode != 0
+    assert "Hook detected pending change" in result.stdout + result.stderr
+    assert git("rev-parse", "HEAD").stdout == original_head
+
+
 def test_verification_isolates_git_hook_environment(monkeypatch, tmp_path):
     parent = tmp_path / "parent"
     parent.mkdir()
-    check_secrets.run("git", "init", "--quiet", cwd=parent).check_returncode()
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+    check_secrets.run(
+        "git", "init", "--quiet", cwd=parent, env=environment
+    ).check_returncode()
     git_dir = parent / ".git"
     original_config = (git_dir / "config").read_bytes()
     original_head = (git_dir / "HEAD").read_bytes()

@@ -8,6 +8,7 @@ import platform
 import subprocess
 import tarfile
 import urllib.request
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -37,14 +38,13 @@ ARCHIVES = {
 }
 
 
-def run(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
+def run(
+    *args: str, cwd: Path = ROOT, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     # Fixed Git/scanner commands, with argument lists and no shell.
-    # Hooks export repository/index settings that must not reach fixture commands.
-    environment = {
-        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
-    }
+    # Real scans must inherit the repository and index selected by the Git hook.
     return subprocess.run(  # noqa: S603
-        args, cwd=cwd, env=environment, text=True, capture_output=True, check=False
+        args, cwd=cwd, env=env, text=True, capture_output=True, check=False
     )
 
 
@@ -86,7 +86,9 @@ def require_version() -> None:
         raise RuntimeError(f"Expected Gitleaks {VERSION}; run pnpm secrets:install")
 
 
-def scan(repo: Path, *, staged: bool) -> subprocess.CompletedProcess[str]:
+def scan(
+    repo: Path, *, staged: bool, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     arguments = [
         str(BINARY),
         "git",
@@ -100,19 +102,25 @@ def scan(repo: Path, *, staged: bool) -> subprocess.CompletedProcess[str]:
     if staged:
         arguments.extend(["--pre-commit", "--staged"])
     else:
-        shallow = run("git", "rev-parse", "--is-shallow-repository", cwd=repo)
+        shallow = run("git", "rev-parse", "--is-shallow-repository", cwd=repo, env=env)
         if shallow.returncode or shallow.stdout.strip() != "false":
             raise RuntimeError(
                 "History scan requires a full Git checkout, fetch depth 0"
             )
         arguments.append("--log-opts=--all")
-    return run(*arguments, ".", cwd=repo)
+    return run(*arguments, ".", cwd=repo, env=env)
 
 
 def verify() -> None:
     """Check staged detection, redaction, and a secret deleted from current files."""
+    # Only disposable repositories must ignore the parent hook's Git settings.
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
     with TemporaryDirectory(prefix="lootern-secrets-") as temp:
         repo = Path(temp)
+        run_git = partial(run, "git", cwd=repo, env=environment)
+        scan_fixture = partial(scan, repo, env=environment)
         git_commands = [
             ("init", "--quiet"),
             ("config", "user.email", "security-test@example.invalid"),
@@ -121,35 +129,29 @@ def verify() -> None:
             ("config", "commit.gpgsign", "false"),
         ]
         for command in git_commands:
-            run("git", *command, cwd=repo).check_returncode()
+            run_git(*command).check_returncode()
         fixture = repo / "probe.txt"
         fixture.write_text("An ordinary fixture.\n")
-        run("git", "add", "probe.txt", cwd=repo).check_returncode()
-        if scan(repo, staged=True).returncode:
+        run_git("add", "probe.txt").check_returncode()
+        if scan_fixture(staged=True).returncode:
             raise RuntimeError("Gitleaks rejected a clean staged fixture")
-        run(
-            "git", "commit", "--quiet", "-m", "clean fixture", cwd=repo
-        ).check_returncode()
-        if scan(repo, staged=False).returncode:
+        run_git("commit", "--quiet", "-m", "clean fixture").check_returncode()
+        if scan_fixture(staged=False).returncode:
             raise RuntimeError("Gitleaks rejected a clean history fixture")
         # Assemble a disposable synthetic token without tracking a secret literal.
         token = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
         fixture.write_text(f"github_token = {token}\n")
-        if scan(repo, staged=True).returncode:
+        if scan_fixture(staged=True).returncode:
             raise RuntimeError("Staged scan included an unstaged change")
-        run("git", "add", "probe.txt", cwd=repo).check_returncode()
+        run_git("add", "probe.txt").check_returncode()
         fixture.write_text("An unstaged cleanup must not hide the staged token.\n")
-        require_detection(scan(repo, staged=True), token)
-        run(
-            "git", "commit", "--quiet", "-m", "synthetic fixture", cwd=repo
-        ).check_returncode()
+        require_detection(scan_fixture(staged=True), token)
+        run_git("commit", "--quiet", "-m", "synthetic fixture").check_returncode()
         fixture.write_text("The synthetic token has been removed.\n")
-        run(
-            "git", "commit", "--quiet", "-am", "remove fixture", cwd=repo
-        ).check_returncode()
-        if scan(repo, staged=True).returncode:
+        run_git("commit", "--quiet", "-am", "remove fixture").check_returncode()
+        if scan_fixture(staged=True).returncode:
             raise RuntimeError("Gitleaks rejected empty staged changes")
-        require_detection(scan(repo, staged=False), token)
+        require_detection(scan_fixture(staged=False), token)
     print(
         "Gitleaks detected staged and historical synthetic secrets with redacted output."
     )
