@@ -13,7 +13,7 @@ comparisons, recommendations, and player statistics.
 
 ## Integration proof of concept
 
-This branch includes a minimal React/FastAPI/LangChain integration using one
+The repository includes a minimal React/FastAPI/LangChain integration using one
 schema tool and an isolated PostgreSQL fixture with one synthetic row.
 Follow the [proof-of-concept setup and commands](experiments/integration-poc/README.md).
 The production game schema and March importer remain unimplemented.
@@ -247,7 +247,8 @@ The tested Compose file is identical across PRs #46, #47, and #49. Tests used
 temporary ports and disposable volumes; they did not migrate the existing
 project database. All test containers and volumes were removed, and existing
 container identities, states, mounts, and volume names were unchanged.
-Schema, data imports, queries, and application behavior remain unimplemented.
+Production game schema, data imports, and game queries remain unimplemented.
+The separate synthetic integration application is described above.
 
 ### References
 
@@ -285,7 +286,7 @@ production-image startup, rate-limit responses, ignored untrusted forwarding
 headers, and credential-safe failure logs. Backend unit tests
 remain in the existing single CI job. See the
 [fixture setup](experiments/integration-poc/README.md) and
-[verification record](experiments/integration-poc/verification.md).
+[verification boundaries](docs/design/database-access.md#verification-boundaries-and-historical-evidence).
 
 ## Chat admission and deployment
 
@@ -631,7 +632,9 @@ invalid-request errors, and `/health`. It checks non-root execution and startup
 failures for missing assets, missing credentials, and invalid ports. Only dummy
 application credentials reach the smoke-test container. Health does not establish
 database or provider availability. Live AI checks remain manual and opt-in,
-with results recorded separately in the [experiment verification record](experiments/integration-poc/verification.md).
+with results recorded in the relevant PR. The
+[integration design](docs/design/database-access.md#verification-boundaries-and-historical-evidence)
+links historical evidence and its limitations.
 
 These checks implement the existing choices in ADRs [004](docs/decisions/004-use-psycopg3.md),
 [005](docs/decisions/005-use-langchain.md), [006](docs/decisions/006-use-fastapi.md),

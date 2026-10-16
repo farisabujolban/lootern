@@ -65,7 +65,7 @@ Navigation: [source versions](#source-versions-and-provenance) · [field meaning
 
 ### Source versions and provenance
 
-[PR #46](https://github.com/farisabujolban/lootern/pull/46) proposes FronkonGames `games.json` (Kaggle version 52) as primary and Artemiloff's March 2025 cleaned CSV (version 2) as fallback. Both publishers identify the [Steam Games Scraper](https://github.com/FronkonGames/Steam-Games-Scraper) as a collection source. March additionally uses store-page scraping; its exact generator revision and cleaning implementation were not recovered.
+At the October 8 investigation, the then-current [PR #46](https://github.com/farisabujolban/lootern/pull/46) proposal used FronkonGames `games.json` (Kaggle version 52) as primary and Artemiloff's March 2025 cleaned CSV (version 2) as fallback. The final selection in [ADR 002](002-catalog-source.md) uses March alone; the comparison below remains historical evidence. Both publishers identify the [Steam Games Scraper](https://github.com/FronkonGames/Steam-Games-Scraper) as a collection source. March additionally uses store-page scraping; its exact generator revision and cleaning implementation were not recovered.
 
 The audit read every record in these specific downloaded dataset versions. “Fixed versions” here means copies identified by their contents, not technically locked files. SHA-256 fingerprints match the inputs documented in PR #46.
 

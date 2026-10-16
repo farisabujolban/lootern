@@ -24,10 +24,12 @@ point. Database tools are internal Python functions, not public endpoints.
 The [minimal integration proof of concept](database-access.md) now connects
 React, FastAPI, a LangChain AI agent, Psycopg, and an isolated PostgreSQL fixture.
 It implements schema inspection, typed requests, fixture migrations, and the
-pnpm/uv/Turborepo workflow. Its [verification report](../../experiments/integration-poc/verification.md)
-records local checks. It accepts empty history and returns plain-text answers.
+pnpm/uv/Turborepo workflow. Its [verification boundaries](database-access.md#verification-boundaries-and-historical-evidence)
+link dated checks without treating them as current test results. It accepts
+empty history and returns plain-text answers.
 The chat page uses Tailwind CSS through Vite and selected shadcn/ui Button,
-Textarea, ScrollArea, and Alert components. Its checks validate utility classes
+Textarea, ScrollArea, and Alert components with charcoal panels and gold
+accents. Its checks validate utility classes
 and formatting, including class lists in `cn()` and `cva()`.
 
 This document describes the expanded application. Search, analytical SQL,
@@ -640,8 +642,9 @@ deleted data.
 
 ## Validation, delivery, and recovery
 
-The implementation must establish these outcomes; none is reported as passed
-by publishing this document.
+The full application must establish the outcomes below. The fixture covers a
+subset, as described in [scope and current behavior](#scope-and-current-behavior).
+Publishing this document does not establish additional passed checks.
 
 | Requirement | Verification |
 | --- | --- |

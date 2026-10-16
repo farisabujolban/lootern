@@ -270,7 +270,7 @@ configuration and assets only.
 
 All routine tests use deterministic substitutes. Live AI checks remain
 manual and opt-in through the browser or Swagger after explicit fixture setup;
-record their results separately in `verification.md`.
+record their tested commit, commands, results, and limitations in the relevant PR.
 
 `build` builds only the web assets. `start` serves them with FastAPI at [the built app](http://127.0.0.1:8000/). Stop an existing development API before using `start` on the same port. Turborepo coordinates development and checks; uv owns the root `.venv`. All tasks are uncached in this MVP. Migrations and seed loading never run at application startup.
 
@@ -278,4 +278,5 @@ The reader sees only the permitted fixture relations. Schema lookup excludes oth
 
 macOS is the verified target. Windows and WSL 2 verification are deferred. The original diagram, production SQL, March inputs, and existing project volumes remain separate. Adopt the team's actual schema and its own migration history later; do not stamp production with fixture revisions.
 
-[Local verification results](verification.md) record the actual checks and platform limitations.
+[Verification boundaries and historical evidence](../../docs/design/database-access.md#verification-boundaries-and-historical-evidence)
+separate dated observations from current checks.

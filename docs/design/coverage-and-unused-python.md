@@ -101,25 +101,19 @@ history, Markdown, and production tools remain separate work.
 
 ## Verification and measured gaps
 
-On October 16, 2026, with Python 3.12.3, Node 22.22.0, pnpm 10.29.2, and
-Docker Engine 29.8.2, locked installs and `pnpm test:coverage` passed 85 backend
-tests, including seven PostgreSQL integration tests, and 12 frontend tests.
-Python reported 277/290 covered lines, 95.52%, and 32/40 branches, 80%.
-Web reported 42/43 covered lines, 97.67%, and 39/43 branches, 90.69%.
-These measurements describe deterministic tests, not live-provider coverage.
+The [PR 64 baseline](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/design/coverage-and-unused-python.md#verification-and-measured-gaps)
+records October 16, 2026 coverage measurements, the tested tool versions,
+enforcement probes, and untested paths. Those percentages and test counts
+precede the subsequent API-type and admission changes. They are historical
+observations, not a current coverage report.
 
-Use the reports to prioritize subsequent behavior tests. Python gaps include
-agent timeout/provider-busy/unusable-result paths, unavailable database/schema
-errors, and several built-serving branches. The separate production image
+Run `pnpm test:coverage` for current measurements. Review uncovered lines and
+branches in the reports before choosing additional behavior tests. Deterministic
+provider substitutes do not establish live-provider coverage. Production-image
 checks exercise built serving in another process and are outside these
-percentages. Web gaps include the browser bootstrap and alternate error/class
-branches. No source paths were excluded to raise these measurements.
+percentages. Do not exclude handwritten source to improve the reported values.
 
-The complete `pnpm verify:push` suite passed, including Vulture, checker
-enforcement probes, Knip, security scans and the locked dependency audit,
-coverage tests, the static build, and production-image serving/startup checks.
-Disposable probes confirmed that unimported Python and TypeScript application
-files appear at zero coverage, generated files stay out of both reports, and
-non-application files stay out of Python measurements. The probes and their
-reports were removed. Credential-free `create_app().openapi()` export also
-passed without starting application services.
+Record verification for each change in its PR, with the tested commit and
+commands. The [integration verification boundaries](database-access.md#verification-boundaries-and-historical-evidence)
+explain the distinction between historical live checks, deterministic tests,
+and unsupported platforms.

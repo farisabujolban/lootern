@@ -24,7 +24,7 @@ about Steam games using PostgreSQL.
 ## Run locally
 
 Use `.agents/skills/run-project/SKILL.md` when asked to start or verify this
-project. The normal Compose setup runs PostgreSQL. This branch also has a separate
+project. The normal Compose setup runs PostgreSQL. The repository also has a separate
 minimal integration proof of concept; follow
 `experiments/integration-poc/README.md` for its application and fixture setup.
 Its built app uses the `app` Compose profile and one FastAPI/React image; keep
@@ -43,7 +43,7 @@ Actual settings come from the local environment and Compose configuration.
 - Read-only analysis can include filters, joins, grouping, aggregations, and rankings against available data. The analytical tool must not perform writes, schema changes, or operations with side effects. Database INSERT/UPDATE/DELETE demonstrations are separate from this tool.
 - Base answers on retrieved results. Explain empty results, missing data, and coverage limitations rather than inventing values or claiming a complete catalog.
 - Read [design decisions](docs/design/README.md) and [catalog mappings](docs/design/catalog-import.md) and [monthly metrics](docs/design/metrics.md) before implementing queries. [Schema DDL](sql/schema.sql), [seed inserts](sql/seed.sql), and [query examples](sql/queries.sql) are currently placeholders; proposed entities are not evidence that tables exist.
-- Track tool input/output contracts, error handling, SQL validation, and execution limits in [#42](https://github.com/farisabujolban/lootern/issues/42), and record agreed outcomes in `docs/design/README.md`. Do not present assumed formats or limits as agreed requirements.
+- Track tool input/output contracts, error handling, SQL validation, and execution limits in [#42](https://github.com/farisabujolban/lootern/issues/42), and record agreed contracts in `docs/design/chat-application.md`. Do not present assumed formats or limits as agreed requirements.
 
 ### Implementation dependencies
 
