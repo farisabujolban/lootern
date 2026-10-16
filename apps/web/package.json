@@ -13,6 +13,7 @@
     "format": "prettier --write src *.config.ts eslint.config.mjs prettier.config.mjs package.json tests tsconfig*.json",
     "preview": "vite preview",
     "lint:verify": "node --test tests/eslint-config.test.mjs",
+    "react-doctor": "react-doctor . --yes --scope full --blocking none --no-telemetry --no-supply-chain --no-cache --verbose",
     "test": "vitest run"
   },
   "dependencies": {
@@ -43,6 +44,7 @@
     "jsdom": "29.0.0",
     "prettier": "3.9.10",
     "prettier-plugin-tailwindcss": "0.8.1",
+    "react-doctor": "0.9.18",
     "tailwindcss": "4.3.3",
     "typescript": "~6.0.2",
     "typescript-eslint": "8.71.2",

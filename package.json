@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.29.2",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "turbo run dev",
@@ -11,6 +11,7 @@
     "check": "turbo run check",
     "knip": "knip",
     "knip:verify": "node --test scripts/knip-config.test.mjs",
+    "react-doctor": "pnpm --filter @lootern/web react-doctor",
     "test": "turbo run test",
     "start": "pnpm --filter @lootern/api start",
     "db:setup": "uv run --locked python scripts/poc.py setup",
