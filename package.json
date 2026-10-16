@@ -15,6 +15,7 @@
     "db:migrate": "uv run --locked python scripts/poc.py migrate",
     "db:seed": "uv run --locked python scripts/poc.py seed",
     "db:check": "uv run --locked python scripts/poc.py check",
+    "verify:push": "sh scripts/check_push.sh",
     "test:unit": "pnpm --filter @lootern/api test:unit",
     "test:integration": "uv run --locked python scripts/test_database.py",
     "test:image": "uv run --locked python scripts/check_image.py",

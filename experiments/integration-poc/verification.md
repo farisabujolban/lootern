@@ -204,3 +204,22 @@ Gemini calls. They preserved developer environment files, databases, and volumes
 The settings loader remains a dataclass; its Pydantic Settings migration is
 still step 6. No browser visual review, Windows, or WSL checks were performed
 for this increment. Hosted CI results are reported separately in the draft PR.
+
+
+## Local checks and minimal CI, October 15, 2026
+
+This change is based directly on main at `655288b`, independently of the
+pending security-tooling PR. Verified on macOS ARM64 with Python 3.12.3,
+Node 22.22.0, pnpm 10.29.2, and Docker Desktop:
+
+- Locked uv and frozen pnpm installs passed without changing either lockfile.
+- `pnpm verify:push` passed Python and frontend checks, both enforcement
+  probes, all 26 pytest tests including seven PostgreSQL cases and six
+  push-runner failure/cleanup cases, all 12 Vitest tests, the frontend build,
+  and production-image build/startup checks.
+- Configuration inspection confirmed exactly one PR/manual CI job, no push
+  trigger, and one unconditional pre-push hook.
+
+The test runners removed their temporary containers and the generated image
+tag. No live provider calls or developer database changes were needed.
+Hosted execution of the reduced workflow is reported separately in the PR.

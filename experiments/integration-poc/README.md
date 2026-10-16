@@ -97,8 +97,9 @@ Run `pnpm --filter @lootern/api typecheck`, `pnpm --filter @lootern/api deps:che
 or `pnpm --filter @lootern/api check:verify` for the individual Python checks.
 The [root Python instructions](../../README.md#python-environment-and-quality-checks)
 record the initial type-checking scope, optional analysis dependencies, and
-reviewed Ruff/deptry exceptions. Shared pre-commit hooks and Python CI run the
-same configurations; CI also verifies that representative violations fail.
+reviewed Ruff/deptry exceptions. The local pre-push check runs these
+configurations and verifies that representative violations fail. CI runs only
+Ruff lint and formatting on PR updates or manual dispatch.
 The frontend uses Tailwind CSS through its Vite plugin,
 following [ADR 007](../../docs/decisions/007-use-react-typescript-vite.md).
 Colors are defined in `apps/web/src/index.css`; layout and interaction styles
@@ -147,9 +148,8 @@ shared `cn()` and `cva()` class definitions.
 Run `pnpm --filter @lootern/web check` after fixing. Class names must be complete
 strings rather than concatenated fragments so Tailwind can detect them.
 
-The installed pre-push hook runs these checks when frontend source or workspace
-dependencies change. The `Frontend quality` CI workflow also checks, tests, and builds
-the frontend from the frozen pnpm lockfile. It runs
+The installed pre-push hook runs `pnpm verify:push` on every push, including
+frontend checks, tests, builds, and enforcement probes. It runs
 `pnpm --filter @lootern/web lint:verify`, which creates disposable source and
 test fixtures, confirms the ESLint command fails for unsafe type assignments,
 conditional Hooks, missing effect dependencies, missing image descriptions, and
@@ -197,9 +197,9 @@ pinned Vite 8 and Node 22.22.0. jsdom 29 supports that Node version; jsdom 30.1.
 requires a newer Node release. Dependencies are pinned in the web manifest and
 pnpm lockfile. Tests and setup files receive the existing type-aware lint checks.
 
-`Application tests` CI has separate backend unit, PostgreSQL integration, and
-built-startup jobs. The frontend workflow runs web tests before building. To
-run the same production-image checks locally:
+The local pre-push check runs backend unit, PostgreSQL integration, frontend,
+and built-startup checks. Docker must be running. To run production-image
+checks separately:
 
 ```sh
 docker build --tag lootern-poc:ci .
