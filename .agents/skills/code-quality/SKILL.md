@@ -1,6 +1,6 @@
 ---
 name: code-quality
-description: "Audit or improve Python code quality in Lootern using existing Ruff checks and repository conventions."
+description: "Audit or improve Python code quality in Lootern using Ruff, mypy, deptry, and repository conventions."
 ---
 
 # Python Code Quality
@@ -14,12 +14,22 @@ Validate with the existing environment:
 ```sh
 uv run --locked --no-sync ruff check .
 uv run --locked --no-sync ruff format --check .
+uv run --locked --no-sync mypy
+uv run --locked --no-sync deptry .
+```
+
+Use the checked-in mypy scope and dependency configuration in pyproject.toml.
+The [README](../../../README.md#python-environment-and-quality-checks) records
+the initial scope, optional analysis dependencies, and reviewed exceptions.
+After changing check configuration, verify enforcement with:
+
+```sh
+uv run --locked --no-sync python scripts/verify_python_checks.py
 ```
 
 Fix failures in changed code without broad suppressions. Do not format unrelated
 files. Report a missing environment; do not install dependencies without approval.
 Run relevant implemented tests; inspect tests/ before claiming a suite exists.
-No Python type checker is currently configured; do not invent a passing type gate.
 
 Treat missing required configuration and broken invariants as explicit errors.
 Handle optional values intentionally; avoid silent fallback data that looks real.
