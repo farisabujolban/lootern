@@ -14,7 +14,11 @@
     "db:setup": "uv run --locked python scripts/poc.py setup",
     "db:migrate": "uv run --locked python scripts/poc.py migrate",
     "db:seed": "uv run --locked python scripts/poc.py seed",
-    "db:check": "uv run --locked python scripts/poc.py check"
+    "db:check": "uv run --locked python scripts/poc.py check",
+    "test:unit": "pnpm --filter @lootern/api test:unit",
+    "test:integration": "uv run --locked python scripts/test_database.py",
+    "test:image": "uv run --locked python scripts/check_image.py",
+    "test:isolated": "uv run --locked python scripts/test_database.py -- pnpm test"
   },
   "devDependencies": {
     "turbo": "2.11.8"

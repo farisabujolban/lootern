@@ -31,5 +31,7 @@ jobs:
         run: pnpm --filter @lootern/web check
       - name: Verify frontend lint enforcement
         run: pnpm --filter @lootern/web lint:verify
+      - name: Test frontend behavior
+        run: pnpm --filter @lootern/web test
       - name: Build frontend
         run: pnpm --filter @lootern/web build

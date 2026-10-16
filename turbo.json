@@ -34,7 +34,8 @@
       "passThroughEnv": [
         "POC_DB_PORT",
         "POC_DB_PASSWORD",
-        "POC_READER_PASSWORD"
+        "POC_READER_PASSWORD",
+        "POC_DB_HOST"
       ]
     }
   }
