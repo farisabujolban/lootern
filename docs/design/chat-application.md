@@ -323,11 +323,15 @@ Verify command working directories rather than relying on import discovery.
 Select compatible pinned Node, pnpm, and Turborepo versions during setup;
 retain the existing Python version convention.
 
-Proposed root commands are `pnpm dev`, `pnpm build`, `pnpm check`, and
+Implemented root commands are `pnpm dev`, `pnpm build`, `pnpm check`, and
 `pnpm test`. They dispatch app scripts through Turborepo. The API's check
-wrapper runs the existing root Ruff checks; its test wrapper runs backend
+wrapper runs root Ruff, mypy, and deptry checks; its test wrapper runs backend
 tests. Web scripts own TypeScript checks, frontend tests, and the Vite build.
 The Python service has no synthetic JavaScript build step.
+The [Python check instructions](../../README.md#python-environment-and-quality-checks)
+record the checked scope and exceptions. Shared hooks run these checks locally
+and in CI, where disposable fixtures also verify that the rules reject
+representative violations.
 
 Development runs Vite and FastAPI as independent persistent tasks, with
 `cache: false` and no dependency between their long-running `dev` tasks.
