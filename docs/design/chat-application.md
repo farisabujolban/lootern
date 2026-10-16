@@ -335,6 +335,16 @@ builds, and production-image startup checks. CI has one job for Ruff lint/format
 and backend unit tests on PR updates or manual dispatch, without a duplicate
 push trigger. CI tests need no PostgreSQL or live provider calls.
 
+The [security check instructions](../../README.md#security-checks) document
+the implemented Gitleaks staged hook, full-history scan, and pip-audit command.
+Pre-commit remains the sole hook coordinator. The pre-push suite runs staged
+scanning, detection/redaction probes, full-history scanning, and the locked
+Python dependency audit. The audit includes runtime dependencies, development
+groups, and optional extras for the local Python/platform markers. Audit and
+history results remain uncached. These checks require the pinned scanner, a
+full Git checkout, and network access for advisories, and remain outside
+application startup. CI retains Ruff lint/format and backend unit tests.
+
 Development runs Vite and FastAPI as independent persistent tasks, with
 `cache: false` and no dependency between their long-running `dev` tasks.
 Vite forwards `/api` to FastAPI. The developer starts PostgreSQL separately;

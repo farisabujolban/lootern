@@ -298,7 +298,7 @@ configuration targets Python 3.10-compatible syntax and
 excludes downloaded data and Markdown; SQL is outside these checks.
 
 Mypy 2.4.0 checks `apps/api/app`, fixture maintenance in `scripts/poc.py`, the
-image/database/enforcement check scripts, fixture migrations, and `tests`.
+image/database/enforcement and security check scripts, fixture migrations, and `tests`.
 It checks untyped function bodies and rejects partial annotations. Application
 functions require annotations, parameterized generics, and typed returns.
 Contracts, settings, the injectable chat service, database options, and tool
@@ -350,17 +350,19 @@ checks require Node 22.22.0 and pnpm 10.29.2, as described in the
 ```sh
 uv sync --locked
 pnpm install --frozen-lockfile
+pnpm secrets:install
 uv run --locked --no-sync pre-commit install
 ```
 
 The configuration installs pre-commit, pre-push, and commit-msg hooks.
-This branch has no pre-commit-stage checks. Keeping that hook installed prepares
-clones for the staged-secret check in [PR #60](https://github.com/farisabujolban/lootern/pull/60).
+Gitleaks scans staged changes before commits, with secrets redacted in its output.
 The pre-push hook runs `pnpm verify:push` on every push, including changes to
 tests, scripts, and configuration. It checks Python lint, formatting, types,
 and dependencies; frontend types, lint, and formatting; Python and frontend
 enforcement probes; backend and frontend tests with a disposable PostgreSQL
-server; the frontend build; and a production-image build and startup checks.
+server; staged-secret scans, secret-detection probes, full-history scans, and
+the locked Python dependency audit; the frontend build; and production-image
+build and startup checks.
 It stops at the first failure. Docker must be running. The image gets a unique
 tag that is removed after the check. Existing images, databases, and volumes
 are preserved. Tests use deterministic provider substitutes. The Docker build
@@ -372,7 +374,9 @@ Use standard types such as `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, and
 `chore`. The previous CanCrops-specific `tests`, `types`, and `nit` aliases are
 not used; use `test`, `refactor`, or `chore` as appropriate.
 
-Hooks reuse installed uv and pnpm tools. The pre-push runner disables
+Hooks reuse installed uv, pnpm, and repository-local Gitleaks tools.
+`pnpm secrets:install` downloads the checksum-pinned scanner into the ignored
+`.tools/` directory. The pre-push runner disables
 automatic uv syncing, including inside Turborepo tasks. Prepare dependencies
 with the locked install commands before pushing. Docker builds use their own
 locked dependency installs.
@@ -397,6 +401,60 @@ check. Run `pnpm --filter @lootern/web lint:verify` to verify rule
 enforcement separately. These checks implement the frontend tooling under
 [ADR 007](docs/decisions/007-use-react-typescript-vite.md) and the shared
 workflow under [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
+
+## Security checks
+
+After the locked uv and pnpm installs, install Gitleaks once per checkout and
+run these checks individually from the repository root:
+
+```sh
+pnpm secrets:install
+pnpm secrets:staged
+pnpm secrets:verify
+pnpm secrets:history
+pnpm audit:python
+```
+
+Gitleaks 8.30.0 uses the upstream default rules through `.gitleaks.toml`.
+The installer supports macOS and Linux on x64 and ARM64 and verifies the
+release archive against a committed SHA-256 value before writing its binary.
+Every scan requires this pinned version and redacts secret values. The staged
+command is also the shared pre-commit hook. The verification command creates a
+disposable Git repository, detects a synthetic token in staged changes, then
+deletes it from the current files and verifies detection in history. It also
+checks clean inputs and redaction without tracking the synthetic token.
+
+The history command scans all locally available refs and rejects shallow
+checkouts. The pre-push hook runs staged scanning, disposable detection and
+redaction probes, the full-history scan, and the locked Python dependency audit
+on every push. Install the scanner explicitly before pushing and use a full
+Git checkout. These checks run locally rather than in CI.
+No false-positive exceptions or historical baselines are currently needed.
+Review any future exception narrowly against a specific synthetic finding;
+do not exclude whole source or test directories to hide findings.
+
+The API's `audit:python` wrapper runs pip-audit 2.10.0 against a temporary,
+hashed `uv export --locked --all-extras --all-groups --no-emit-project`
+requirements file. This covers locked runtime dependencies, all development
+groups including the auditor, and optional analysis dependencies. It evaluates
+environment markers for the running Python and platform, which the command
+prints. The pre-push audit uses the local Python and platform. A single run
+does not audit versions selected only by other Python/platform markers. The export retains their pins
+for runs on those environments. It audits dependencies without installing
+the optional analysis extra, resolving new versions, or changing `uv.lock`.
+
+The audit queries PyPI advisories with strict collection and a fresh temporary
+HTTP cache on every invocation. Findings, export errors, and scanner/network
+failures return a failing status. There are no ignored vulnerabilities or
+automatic fixes. The pre-push audit requires network access. A service outage
+or collection failure blocks the push rather than counting as a clean result.
+Advisory results are never Turborepo task outputs or cached proof of a clean audit.
+
+History scans and network-dependent audits run in the pre-push hook and stay
+outside `pnpm check` and application startup. These checks implement the repository
+workflow under [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md). Installed
+hooks and passing CI do not establish remote merge enforcement, which remains
+tracked in [#44](https://github.com/farisabujolban/lootern/issues/44).
 
 ## Application tests and production startup checks
 
