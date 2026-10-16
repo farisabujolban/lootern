@@ -315,6 +315,7 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked mypy
 uv run --locked deptry .
+uv run --locked vulture
 uv run --locked python scripts/verify_python_checks.py
 ```
 
@@ -360,8 +361,8 @@ has one S603 exception for its fixed checker modules and temporary fixtures.
 
 The enforcement script verifies valid fixtures first, then requires expected
 diagnostics for invalid application types, untyped function bodies, missing
-annotations, all four dependency violation classes, naming, complexity, and
-security. It removes its temporary application files even on failure.
+annotations, all four dependency violation classes, naming, complexity, security, and
+unused Python code. It removes its temporary application files even on failure.
 These checks implement the Python contracts and workflow under ADRs
 [006](docs/decisions/006-use-fastapi.md) and
 [008](docs/decisions/008-use-pnpm-uv-turborepo.md).
@@ -389,9 +390,9 @@ The configuration installs pre-commit, pre-push, and commit-msg hooks.
 Gitleaks scans staged changes before commits, with secrets redacted in its output.
 The pre-push hook runs `pnpm verify:push` on every push, including changes to
 tests, scripts, and configuration. It checks Python lint, formatting, types,
-and dependencies; frontend types, lint, formatting, and Knip unused-code checks;
-Python and frontend enforcement probes; backend and frontend tests with a disposable PostgreSQL
-server; staged-secret scans, secret-detection probes, full-history scans, and
+dependencies, and Vulture unused-code checks; frontend types, lint, formatting,
+and Knip unused-code checks; Python and frontend enforcement probes; backend
+and frontend coverage tests with a disposable PostgreSQL server; staged-secret scans, secret-detection probes, full-history scans, and
 the locked Python dependency audit; the frontend build; and production-image
 build and startup checks.
 It stops at the first failure. Docker must be running. The image gets a unique
@@ -503,6 +504,7 @@ pnpm test:unit
 pnpm --filter @lootern/web test
 pnpm test:integration
 pnpm test:isolated
+pnpm test:coverage
 pnpm build
 docker build --tag lootern-poc:ci .
 pnpm test:image
@@ -537,6 +539,31 @@ These checks implement the existing choices in ADRs [004](docs/decisions/004-use
 [010](docs/decisions/010-containerize-built-application.md).
 See the [experiment check instructions](experiments/integration-poc/README.md#checks-and-built-serving)
 for scope and optional use of an explicitly configured test server.
+
+## Application coverage and unused Python code
+
+Run `pnpm test:coverage` to collect backend unit/integration and frontend
+coverage using the disposable PostgreSQL server. Docker must be running.
+The pre-push suite uses this command once in place of `test:isolated`.
+Python reports are in `coverage/python/html/index.html` and
+`coverage/python/coverage.xml`. Web reports are in
+`apps/web/coverage/index.html`, with LCOV and JSON summaries beside them.
+Both tools print terminal summaries and include unimported application files.
+Reports replace earlier results and remain ignored by Git. No coverage
+percentage threshold is configured.
+
+Run `uv run --locked vulture` or
+`pnpm --filter @lootern/api unused:check` for the unused Python scan.
+`pnpm check` includes it, and the existing Python enforcement command verifies
+that an unused application function fails. Framework callbacks and serialized
+fields have explicit reviewed exceptions in `vulture_allowlist.py`.
+
+The [coverage and Python analysis record](docs/design/coverage-and-unused-python.md)
+documents measured paths, exclusions, report formats, framework exceptions,
+verification results, and test gaps. It also reassesses generated TypeScript
+and retains the handwritten API module until the implemented contract stabilizes.
+Coverage and Vulture run locally before pushing. The existing CI job still runs
+Ruff and backend unit tests.
 
 ## Dependency updates and pull requests
 

@@ -102,6 +102,15 @@ settings tests and the pre-push image checks cover development availability and
 required built-startup failures. See [application settings](../README.md#application-settings)
 and [backend configuration](design/chat-application.md#backend-configuration-and-validation),
 under ADRs 006, 008, and 010.
+Application coverage reporting and Vulture now run in the local pre-push suite.
+The coverage task runs the existing backend/frontend tests once with the disposable
+PostgreSQL fixture. Reports include unimported application files and have no
+percentage threshold. Vulture checks Python application, maintenance, migration,
+and test code with reviewed explicit framework exceptions. The
+[coverage and Python analysis record](design/coverage-and-unused-python.md)
+documents scope, reports, findings, and measured gaps. Generated TypeScript
+remains deferred while the implemented chat contract expands beyond the current
+empty-history schema endpoint. CI retains Ruff and backend unit tests.
 Production tool policy and grants remain #42/#43; the original submitted data-scope questions remain independent.
 
 ## Decision tracking
