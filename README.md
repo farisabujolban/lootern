@@ -28,10 +28,12 @@ The production game schema and March importer remain unimplemented.
   [minimal integration design](docs/design/database-access.md) explains the
   narrower implemented proof of concept.
 - [Catalog decision](docs/decisions/002-catalog-source.md): March 2025 cleaned CSV
-  as the sole catalog, with [source evidence](docs/catalog-selection.md) and a
+  as the sole catalog, with [source evidence](docs/catalog-validation/README.md) and a
   [planned import design](docs/design/catalog-import.md). Fronkon JSON is excluded
   from the import and is not a fallback; no catalog loader is implemented.
-- [Dataset inspection](docs/dataset-inspection.md): inspected fields, mappings, coverage, and gaps; exact measurements are in [dataset-profile.json](docs/dataset-profile.json).
+- [Monthly metrics](docs/design/metrics.md#monthly-player-source-evidence): source
+  findings and mappings; [dataset-profile.json](docs/dataset-profile.json) preserves
+  the historical 2019 catalog/monthly inspection.
 - [Midterm report](docs/midterm-report.md): implementation and verification template.
 - [AI instructions](AGENTS.md): project context and working conventions.
 
@@ -64,7 +66,7 @@ lootern/
 Dataset files in `data/raw/` and `data/cleaned/` are excluded from Git.
 Keep original inputs unchanged and write cleaning outputs separately. The
 selected `games_march2025_cleaned.csv` belongs in `data/raw/`, with the pinned
-fingerprint in [catalog evidence](docs/catalog-selection.md). Its availability
+fingerprint in [catalog evidence](docs/catalog-validation/README.md). Its availability
 on disk does not establish a database import.
 
 Cleaning, table mapping, insert generation, and application tools must follow

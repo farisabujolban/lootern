@@ -7,7 +7,9 @@ about Steam games using PostgreSQL.
 
 - Read `docs/proposal.md` for the submitted scope and tools.
 - Read `docs/design/README.md` for agreed decisions and links to pending decision issues.
-- Dataset inspection, when present, is in `docs/dataset-inspection.md` and `docs/dataset-profile.json`.
+- Read `docs/catalog-validation/README.md` for selected-source evidence and
+  reproduction, and `docs/design/metrics.md` for monthly-player mappings.
+  `docs/dataset-profile.json` preserves the historical 2019/monthly inspection.
 - Use the March 2025 cleaned catalog, Kaggle version 2, as the sole game source
   under [ADR 002](docs/decisions/002-catalog-source.md). Fronkon JSON is excluded
   from the import and is not a fallback. Read the [catalog import design](docs/design/catalog-import.md)
@@ -40,7 +42,7 @@ Actual settings come from the local environment and Compose configuration.
 - Use parameterized queries for structured search inputs. Validate generated analytical SQL as read-only before execution; a statement beginning with SELECT alone is not sufficient validation. Use a restricted database role for the analytical tool.
 - Read-only analysis can include filters, joins, grouping, aggregations, and rankings against available data. The analytical tool must not perform writes, schema changes, or operations with side effects. Database INSERT/UPDATE/DELETE demonstrations are separate from this tool.
 - Base answers on retrieved results. Explain empty results, missing data, and coverage limitations rather than inventing values or claiming a complete catalog.
-- Read [design decisions](docs/design/README.md) and [dataset mappings](docs/dataset-inspection.md) before implementing queries. [Schema DDL](sql/schema.sql), [seed inserts](sql/seed.sql), and [query examples](sql/queries.sql) are currently placeholders; proposed entities are not evidence that tables exist.
+- Read [design decisions](docs/design/README.md) and [catalog mappings](docs/design/catalog-import.md) and [monthly metrics](docs/design/metrics.md) before implementing queries. [Schema DDL](sql/schema.sql), [seed inserts](sql/seed.sql), and [query examples](sql/queries.sql) are currently placeholders; proposed entities are not evidence that tables exist.
 - Track tool input/output contracts, error handling, SQL validation, and execution limits in [#42](https://github.com/farisabujolban/lootern/issues/42), and record agreed outcomes in `docs/design/README.md`. Do not present assumed formats or limits as agreed requirements.
 
 ### Implementation dependencies

@@ -14,14 +14,14 @@ monthly-player data by AppID. Fronkon JSON, automatic source fallback, and
 cross-catalog reconciliation are outside this import.
 
 PostgreSQL runs, but `sql/schema.sql`, `sql/seed.sql`, and `sql/queries.sql`
-are placeholders. The earlier [dataset inspection](../dataset-inspection.md)
+are placeholders. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
 describes the 2019 source; its semicolon mappings and GBP price provenance do
 not apply to March. The [validator](../../scripts/validate_catalogs.py) profiles
 CSV data and writes evidence; it is not a database loader.
 
 ## Input and normalization
 
-Use the pinned input and hash in [catalog research](../catalog-selection.md#reproduce-the-selected-source-validation).
+Use the pinned input and hash in [catalog research](../catalog-validation/README.md#reproduce-the-selected-source-validation).
 Parse into a separate cleaning copy, preserving the raw CSV. A relevant field
 subset is sufficient; final field selection and relational mappings remain
 schema work under #23/#27. Do not import all 47 columns solely because they exist.

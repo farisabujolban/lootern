@@ -69,7 +69,10 @@ appropriate tables, keys, and constraints. The executable DDL belongs in
 
 These descriptions reflect the submitted proposal. Subsequent inspection
 results, including verified coverage and remaining limitations, are recorded
-in [Dataset inspection](dataset-inspection.md).
+in the [monthly-source evidence](design/metrics.md#monthly-player-source-evidence)
+and [selected-catalog validation](catalog-validation/README.md). The
+[original inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
+preserves the earlier 2019 catalog findings.
 
 ## Agent and database operations
 
