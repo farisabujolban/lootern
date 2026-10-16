@@ -83,8 +83,9 @@ fixture maintenance, verification scripts, migrations, and tests. Deptry checks 
 dependency ownership, including optional catalog-analysis imports. Ruff adds
 naming, complexity, and security checks with a limit of 10 and reviewed narrow
 exceptions. Root task wrappers and the pre-push check use the same
-configuration and verify representative failures locally. CI has one Ruff
-lint/format job, triggered by PR updates or manual dispatch. See the
+configuration and verify representative failures locally. CI has one job for
+Ruff lint/format and backend unit tests, triggered by PR updates or manual
+dispatch. It uses provider substitutes and needs no PostgreSQL or Docker. See the
 [Python check scope and commands](../README.md#python-environment-and-quality-checks).
 React Doctor remains follow-up work.
 Production tool policy and grants remain #42/#43; the original submitted data-scope questions remain independent.

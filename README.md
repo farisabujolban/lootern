@@ -265,8 +265,7 @@ uv sync --locked
 
 uv creates and manages the ignored `.venv` automatically; manual creation
 or activation is unnecessary. `.python-version` selects Python 3.12 for
-local setup, and uv can download it if needed. CI uses the runner's Python only
-to execute Ruff, without installing the application. Dependencies are
+local setup and CI, and uv can download it if needed. Dependencies are
 listed in `pyproject.toml`, with resolved versions committed in `uv.lock`.
 The application framework and runtime dependency decision is tracked in
 [#41](https://github.com/farisabujolban/lootern/issues/41).
@@ -289,9 +288,10 @@ uv run --locked python scripts/verify_python_checks.py
 ```
 
 The pre-push check validates the hook configuration and runs Python checks
-and enforcement probes locally. The single GitHub job runs only Ruff lint and
-formatting on pull requests targeting `main`, or on manual dispatch. It installs
-only pinned Ruff, without application dependencies, Node, or Docker. There is
+and enforcement probes locally. The single GitHub job runs Ruff lint,
+formatting, and backend unit tests on pull requests targeting `main`, or on
+manual dispatch. It installs locked Python dependencies and uses deterministic
+provider substitutes, without PostgreSQL, Node, or Docker. There is
 no push trigger, so an update to an open PR starts only one job. Superseded
 runs are cancelled and each job has a three-minute timeout. The Ruff
 configuration targets Python 3.10-compatible syntax and
@@ -386,7 +386,8 @@ the current working tree, so commit the intended changes and keep the tree
 clean before pushing. Each clone needs its own hook installation. Hooks can
 be bypassed and do not run for edits made in GitHub or dependency-bot branches.
 For those PRs, check out the branch and run `pnpm verify:push` before merging.
-Passing the single Ruff CI job does not establish that tests or builds pass.
+CI covers Ruff and backend unit tests. Frontend checks, PostgreSQL integration,
+and production builds still require the local pre-push check.
 Commit messages are checked locally; remote merge enforcement remains separate.
 
 Frontend tests, builds, and lint-enforcement probes run in the local pre-push
@@ -422,7 +423,8 @@ Tests use deterministic provider substitutes and make no Gemini calls.
 
 The local pre-push check runs backend and frontend tests, PostgreSQL
 integration tests, the frontend build, and production-image startup checks.
-These checks no longer consume GitHub Actions minutes. The image
+Backend unit tests also run in the single CI job; frontend, database, and
+production-image checks run locally. The image
 check verifies the page and referenced assets, OpenAPI and interactive docs,
 invalid-request errors, and `/health`. It checks non-root execution and startup
 failures for missing assets, missing credentials, and invalid ports. Only dummy
@@ -442,7 +444,7 @@ for scope and optional use of an explicitly configured test server.
 
 Dependabot proposes weekly updates for uv-managed Python dependencies and
 GitHub Actions. Review these pull requests, run `pnpm verify:push` locally
-on the PR branch, and wait for `lint-and-format` to pass before merging.
+on the PR branch, and wait for `lint-and-test` to pass before merging.
 Bots do not run your local hooks. Dependency versions come from `pyproject.toml` and
 `uv.lock`, so Ruff configuration does not duplicate a version constraint.
 

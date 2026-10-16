@@ -223,3 +223,12 @@ Node 22.22.0, pnpm 10.29.2, and Docker Desktop:
 The test runners removed their temporary containers and the generated image
 tag. No live provider calls or developer database changes were needed.
 Hosted execution of the reduced workflow is reported separately in the PR.
+
+
+The single CI job also runs backend unit tests with locked Python dependencies.
+The CI command `uv run --locked --no-sync pytest -m "not integration" tests`
+passed all 19 selected tests locally, with seven database integration tests
+excluded by the marker. Ruff lint/format and Python enforcement probes passed.
+Configuration inspection confirmed one Linux job, no duplicate push trigger,
+and no Node, PostgreSQL, Docker, or live-provider step. Hosted timing for this
+expanded job is recorded in the PR.

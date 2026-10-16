@@ -331,8 +331,9 @@ The Python service has no synthetic JavaScript build step.
 The [Python check instructions](../../README.md#python-environment-and-quality-checks)
 record the checked scope and exceptions. The local pre-push check runs
 these checks and disposable enforcement fixtures, application tests, frontend
-builds, and production-image startup checks. CI has only one Ruff lint/format
-job on PR updates or manual dispatch, without a duplicate push trigger.
+builds, and production-image startup checks. CI has one job for Ruff lint/format
+and backend unit tests on PR updates or manual dispatch, without a duplicate
+push trigger. CI tests need no PostgreSQL or live provider calls.
 
 Development runs Vite and FastAPI as independent persistent tasks, with
 `cache: false` and no dependency between their long-running `dev` tasks.

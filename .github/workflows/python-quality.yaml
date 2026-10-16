@@ -13,19 +13,28 @@ permissions:
   contents: read
 
 jobs:
-  lint-and-format:
+  lint-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    env:
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version-file: .python-version
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           version: "0.12.23"
           enable-cache: false
-      # Install only Ruff. Use the runner's Python, without syncing the app.
+      - name: Install locked Python dependencies
+        run: uv sync --locked
       - name: Ruff lint and formatting
         run: |
-          uvx --python /usr/bin/python3 --from ruff==0.17.0 ruff check .
-          uvx --python /usr/bin/python3 --from ruff==0.17.0 ruff format --check .
+          uv run --locked --no-sync ruff check .
+          uv run --locked --no-sync ruff format --check .
+      - name: Backend unit tests without PostgreSQL or live AI calls
+        run: uv run --locked --no-sync pytest -m "not integration" tests

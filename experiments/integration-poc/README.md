@@ -98,8 +98,9 @@ or `pnpm --filter @lootern/api check:verify` for the individual Python checks.
 The [root Python instructions](../../README.md#python-environment-and-quality-checks)
 record the initial type-checking scope, optional analysis dependencies, and
 reviewed Ruff/deptry exceptions. The local pre-push check runs these
-configurations and verifies that representative violations fail. CI runs only
-Ruff lint and formatting on PR updates or manual dispatch.
+configurations and verifies that representative violations fail. One CI job
+runs Ruff lint/format and backend unit tests on PR updates or manual dispatch.
+CI tests use provider substitutes and need no PostgreSQL or Docker.
 The frontend uses Tailwind CSS through its Vite plugin,
 following [ADR 007](../../docs/decisions/007-use-react-typescript-vite.md).
 Colors are defined in `apps/web/src/index.css`; layout and interaction styles
