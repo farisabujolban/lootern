@@ -119,3 +119,20 @@ because the selected catalog has `dlc_count` but no verified parent–DLC mappin
 Second, the current comparison scope uses snapshot prices and review percentages rather than historical price or review trends, 
 as documented in the [comparison design](design/price-review-comparison.md). 
 Monthly player-count analysis remains supported by the separate time-series dataset.
+
+### Entity Table Implementation and Verification
+
+The entity tables were implemented in `sql/schema.sql` using PostgreSQL, following the relational mapping established in Issue #23.
+
+Seven entity tables were created: `game`, `developer`, `publisher`, `genre`, `tag`, `review`, and `player_stats`. 
+Each table defines its attributes, PostgreSQL data types, primary keys, and applicable `NOT NULL`, `UNIQUE`, and `CHECK` constraints.
+
+The schema was executed against a fresh PostgreSQL test database (`lootern_test`). 
+PostgreSQL successfully created all seven tables, and the table definitions were inspected using `psql` commands (`\dt` and `\d`).
+
+The `review` table uses `appid` as its primary key, while `player_stats` uses the composite primary key `(appid, month_year)` to distinguish monthly observations.
+
+Foreign-key constraints and many-to-many junction tables will be implemented separately under Issue #27.
+
+This verification confirms that the entity-table definitions can be created successfully. 
+Dataset loading and foreign-key integration remain outside the scope of this verification.
