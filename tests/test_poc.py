@@ -12,6 +12,8 @@ from tests.fakes import SchemaModel
 
 
 def test_api_openapi_and_custom_validation_errors() -> None:
+    # Catch malformed requests reaching the agent, losing the typed error envelope, or
+    # disagreeing with OpenAPI.
     class NoCalls:
         async def answer(self, message: str) -> str:
             raise AssertionError("Invalid input must not reach the agent.")
@@ -58,6 +60,8 @@ def test_api_openapi_and_custom_validation_errors() -> None:
 def test_api_reports_typed_failure_without_an_invented_answer(
     code: str, status: int
 ) -> None:
+    # Catch database, provider, or timeout failures returning success text, the wrong
+    # status, or mismatched request IDs.
     class Unavailable:
         async def answer(self, message: str) -> str:
             raise AppError(code, "Service unavailable.", status)
@@ -75,6 +79,8 @@ def test_api_reports_typed_failure_without_an_invented_answer(
 
 
 def test_api_success_uses_injected_service_and_trimmed_message() -> None:
+    # Catch whitespace reaching the service or successful responses dropping limitations
+    # and request identifiers.
     class Service:
         calls: list[str] = []
 
@@ -98,6 +104,8 @@ def test_api_success_uses_injected_service_and_trimmed_message() -> None:
 async def test_agent_invokes_injected_schema_tool_before_answering(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Catch answers bypassing the injected schema tool or losing the settings and
+    # limitations passed through the agent.
     import app.agent as module
 
     calls: list[Settings] = []
@@ -122,6 +130,8 @@ async def test_agent_invokes_injected_schema_tool_before_answering(
 async def test_database_tool_failure_remains_a_typed_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Catch schema lookup failures being swallowed or converted into an answer instead
+    # of a typed database error.
     import app.agent as module
     from pydantic import SecretStr
 
@@ -141,6 +151,8 @@ def test_container_settings_use_service_network_and_no_maintenance_password(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    # Catch container connections using host defaults or owner credentials, or
+    # maintenance proceeding without an owner password.
     import app.settings as module
 
     monkeypatch.setattr(module, "ROOT", tmp_path)
@@ -161,6 +173,7 @@ def test_container_settings_use_service_network_and_no_maintenance_password(
 
 
 def test_container_startup_requires_built_assets(tmp_path: Path) -> None:
+    # Catch required built startup succeeding when the frontend build is absent.
     with pytest.raises(RuntimeError, match="Built frontend assets"):
         with TestClient(create_app(web_dist=tmp_path, require_web_assets=True)):
             pass
@@ -169,6 +182,8 @@ def test_container_startup_requires_built_assets(tmp_path: Path) -> None:
 def test_health_checks_configuration_and_assets_without_calling_provider(
     tmp_path: Path,
 ) -> None:
+    # Catch health reporting ready without both configuration and assets, or calling the
+    # provider to check readiness.
     class NoCalls:
         async def answer(self, _message: str) -> str:
             raise AssertionError("Health must not invoke the model.")
