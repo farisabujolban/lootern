@@ -75,3 +75,47 @@ screenshots that substantiate the observed results.
 ## Contributions
 
 List each member's responsibilities and completed contributions.
+
+## ER diagram and relational model
+
+The relational model follows the submitted Phase 1 ER diagram, 
+updated for the selected March 2025 Steam catalog (`games_march2025_cleaned.csv`, Kaggle version 2;
+[ADR 002](decisions/002-catalog-source.md)).
+`Game` is the central entity, identified by Steam's unique `appid`. 
+[ER_Diagram](diagrams/Steam_ER_diagram.png)
+
+The proposed schema contains eleven tables:
+`game`, `developer`, `publisher`, `genre`, `tag`, `review`, `player_stats`, 
+and four association tables (`game_developer`, `game_publisher`, `game_genre`, `game_tag`). 
+Developer, publisher, genre, and tag relationships with Game are many-to-many and therefore use junction tables with composite primary keys containing the two foreign keys. 
+Each junction-table record references exactly one game and one related entity. 
+Empty source collections result in no association rows, so participation by Game in these relationships is optional.
+
+`review` represents one aggregate catalog review snapshot per game, not individual reviews. 
+Its `appid` is both its primary key and a foreign key to `game(appid)`, 
+implementing a one-to-zero-or-one relationship from Game. 
+It stores positive and negative counts alongside separately reported total count and positive percentage. 
+These source measurements are not required to agree: catalog validation found widespread differences between `positive + negative` and `num_reviews_total`. 
+No historical review series is inferred from these fields.
+
+`player_stats` represents monthly observations from the separate Steam player dataset. 
+It uses the proposed composite primary key (`appid`, `month_year`) and a foreign key to `game(appid)`; 
+each game may have zero or many monthly observations. The import must verify uniqueness per game/month and normalize the month representation. 
+Source validation matched 4,738 of 5,271 monthly observations to 87 of 98 AppIDs in the selected catalog. 
+The remaining 533 observations require the separate unmatched-record handling decision in Issue #36; 
+these figures describe source coverage, not loaded database counts.
+
+The `game` table retains the Steam AppID, title, release date, price, age requirement, 
+three platform flags, DLC count, estimated ownership, lifetime playtime metrics, 
+and catalog peak concurrent players. The proposed SQL types include `INTEGER` for AppIDs and counts, 
+`TEXT` for names and estimated-owner ranges, `DATE` for dates, `BOOLEAN` for platforms, and `NUMERIC(10,2)` for price. 
+Primary keys, foreign keys, nonnegative checks, and nullable fields are specified in the detailed [schema mapping](schema-design.md), 
+subject to final source validation and coordination with the DDL implementers.
+
+The model intentionally differs from the proposal in two respects. First, 
+the recursive parent-game/DLC relationship and developer DLC rankings are deferred under 
+[ADR 003](decisions/003-defer-dlc.md) and the [DLC scope design](design/dlc-scope.md), 
+because the selected catalog has `dlc_count` but no verified parent–DLC mapping. 
+Second, the current comparison scope uses snapshot prices and review percentages rather than historical price or review trends, 
+as documented in the [comparison design](design/price-review-comparison.md). 
+Monthly player-count analysis remains supported by the separate time-series dataset.
