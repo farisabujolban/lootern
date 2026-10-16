@@ -65,8 +65,7 @@ setup and check commands.
 ## Decision tracking
 
 Issues contain discussion and follow-up work; consult their current state on
-GitHub. A recorded choice does not establish implementation. ADRs own rationale
-and decision history; designs own detailed behavior and validation.
+GitHub. A recorded choice does not establish implementation.
 
 | Decision | Issue |
 | --- | --- |
@@ -88,8 +87,5 @@ do not block independent database work.
 
 ## Documentation ownership
 
-ADRs preserve decisions and their rationale. Designs describe detailed behavior,
-implementation boundaries, source evidence, and validation. READMEs provide
-navigation and setup. Keep task plans and routine verification in issues or PRs.
-[Documentation conventions](../../README.md#documentation-conventions) define
-allowed Markdown locations.
+Follow the root README's [documentation conventions](../../README.md#documentation-conventions)
+for document ownership, allowed Markdown locations, and preservation of history.

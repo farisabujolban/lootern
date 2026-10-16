@@ -58,7 +58,8 @@ games and DLC are represented as games, linked through the HasDLC relationship.
 
 The relational implementation must translate these relationships into
 appropriate tables, keys, and constraints. The executable DDL belongs in
-`../sql/schema.sql`; implementation decisions belong in `design/README.md`.
+`../sql/schema.sql`. Record implementation decisions in ADRs, detailed behavior
+in designs, and links in the [design index](design/README.md).
 
 ## Planned data sources
 
@@ -112,4 +113,5 @@ Implementation decisions are tracked in
 [Project Design](design/README.md#decision-tracking) and its linked GitHub issues.
 They are questions identified while reviewing the proposal, rather than
 additional submitted requirements. This document preserves the submitted
-scope; record agreed implementation decisions in `design/README.md`.
+scope. Record agreed implementation decisions in ADRs, detailed behavior in
+designs, and links in the [design index](design/README.md).

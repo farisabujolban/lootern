@@ -525,6 +525,8 @@ the current working tree, so commit the intended changes and keep the tree
 clean before pushing. Each clone needs its own hook installation. Hooks can
 be bypassed and do not run for edits made in GitHub or dependency-bot branches.
 For those PRs, check out the branch and run `pnpm verify:push` before merging.
+If checks must be bypassed, document the skipped checks, reason, and alternative
+verification in the PR description.
 CI covers Ruff and backend unit tests. Frontend checks, PostgreSQL integration,
 and production builds still require the local pre-push check.
 Commit messages are checked locally; remote merge enforcement remains separate.
@@ -695,7 +697,9 @@ Markdown is allowed in:
 - `docs/templates/` for reusable templates.
 - Files named `AGENTS.md`, `README.md`, `proposal.md`, or `midterm-report.md`.
 
-READMEs should explain or navigate their directory. Keep the architecture
+AGENTS.md owns instructions for coding assistants; application-agent requirements
+belong in the proposal and application design. READMEs should explain or navigate
+their directory. Keep the architecture
 index in [docs/design/README.md](docs/design/README.md) and setup commands in
 the relevant README. Link to the owning document instead of repeating it.
 Keep task plans and routine verification logs in issues or PRs; the templates
