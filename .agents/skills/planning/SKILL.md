@@ -5,7 +5,8 @@ description: "Prepare a feature or implementation plan grounded in the Steam rep
 
 # Plan Work
 
-Read AGENTS.md, docs/proposal.md, docs/design.md, and relevant implementation.
+Read AGENTS.md, docs/proposal.md, [the design index](../../../docs/design/README.md),
+and relevant implementation.
 Distinguish proposed choices from agreed requirements. Inspect dependencies
 before asking questions that the repository can answer.
 

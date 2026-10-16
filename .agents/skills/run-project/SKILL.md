@@ -8,7 +8,7 @@ description: Start or verify Lootern's local development environment when asked 
 Run from this repository's root, identified by `compose.yaml` and
 `docs/proposal.md`. Read `compose.yaml`, `.env.example`, and
 [the README setup instructions](../../../README.md#run-the-database) to use the current
-configuration. The normal Compose setup runs PostgreSQL. This branch also includes a minimal
+configuration. The normal Compose setup runs PostgreSQL. The repository also includes a minimal
 integration application with its own isolated fixture database. See
 [proof-of-concept setup](../../../experiments/integration-poc/README.md).
 For that application, use the documented fixture setup when explicitly requested,
@@ -88,5 +88,6 @@ issue, and follow the user's next instruction rather than repeatedly retrying.
 
 The README documents manual SQL loading. Run it only when requested,
 after checking that the SQL files contain the intended implementation.
-As the application is implemented, update this skill with its verified
-startup command; do not invent one now.
+Use `pnpm dev` for the implemented synthetic application or the experiment's
+documented Compose command for its built image. Update this skill when the
+production application gains its own verified startup workflow.

@@ -1,6 +1,6 @@
 ---
 name: code-quality
-description: "Audit or improve Python code quality in Lootern using Ruff, mypy, deptry, and repository conventions."
+description: "Audit or improve Python code quality in Lootern using Ruff, mypy, deptry, Vulture, and repository conventions."
 ---
 
 # Python Code Quality
@@ -16,6 +16,7 @@ uv run --locked --no-sync ruff check .
 uv run --locked --no-sync ruff format --check .
 uv run --locked --no-sync mypy
 uv run --locked --no-sync deptry .
+uv run --locked --no-sync vulture
 ```
 
 Use the checked-in mypy scope and dependency configuration in pyproject.toml.
@@ -35,4 +36,5 @@ Treat missing required configuration and broken invariants as explicit errors.
 Handle optional values intentionally; avoid silent fallback data that looks real.
 For SQL and agent work, enforce parameterized inputs, validated read-only analytics,
 restricted database permissions, and answers grounded in retrieved results.
-Check docs/design.md before assuming a framework, schema, or tool contract exists.
+Check [the design index](../../../docs/design/README.md) before assuming a
+framework, schema, or tool contract exists.
