@@ -76,7 +76,9 @@ free-text/HTML content was not semantically validated.
 
 Parsing does not verify currency, observation freshness, March-specific
 playtime units/windows, or ambiguous-zero meanings. Fronkon-specific source
-verification is not evidence for March. Final metric semantics remain #37.
+verification is not evidence for March. [ADR 001](../decisions/001-metrics-model.md)
+records the metrics model resolved under #37; March-specific source definitions
+still need verification before import.
 
 ## Outliers and domain flags
 

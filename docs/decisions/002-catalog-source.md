@@ -74,8 +74,10 @@ between those measurement families or divide by a zero denominator.
 Currency, price semantics, per-record observation dates, application type,
 and ambiguous metric zeros remain unresolved. The older catalog's GBP
 provenance and Fronkon-specific verification do not establish March's semantics.
-Metrics (#37), historical price/review data (#39), DLC relationships (#38),
-and ranking rules (#40) remain separate decisions.
+The metrics model is recorded in [ADR 001](001-metrics-model.md), DLC deferral
+in [ADR 003](003-defer-dlc.md), and the price/review snapshot scope in
+[its design](../design/price-review-comparison.md). Ranking rules remain
+unresolved under #40. Catalog selection does not implement those contracts.
 
 This decision does not implement a loader or finalize the relational schema.
 Preserve raw data, verify mappings, and validate the first import under
