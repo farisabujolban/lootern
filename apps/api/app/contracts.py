@@ -17,11 +17,11 @@ class ChatRequest(BaseModel):
         },
     )
     message: str = Field(min_length=1, max_length=4000)
-    history: list[dict] = Field(default_factory=list, max_length=0)
+    history: list[dict[str, object]] = Field(default_factory=list, max_length=0)
 
     @field_validator("message")
     @classmethod
-    def nonblank(cls, value):
+    def nonblank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("Message must contain text.")
         return value.strip()
@@ -50,9 +50,12 @@ class Column(BaseModel):
     nullable: bool
 
 
+ConstraintKind = Literal["primary_key", "foreign_key", "check"]
+
+
 class Constraint(BaseModel):
     name: str
-    kind: Literal["primary_key", "foreign_key", "check"]
+    kind: ConstraintKind
     definition: str
 
 
@@ -68,7 +71,9 @@ class SchemaResult(BaseModel):
 
 
 class AppError(Exception):
-    def __init__(self, code, message, status=503, retryable=True):
+    def __init__(
+        self, code: str, message: str, status: int = 503, retryable: bool = True
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message

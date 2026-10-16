@@ -67,3 +67,7 @@ Commit both when changing dependencies through `uv add` or `uv add --dev`;
 do not edit the lockfile manually. `.python-version` selects Python 3.12.
 After changing Python code, run `uv run --locked ruff check .` and
 `uv run --locked ruff format --check .`. See the README for setup and fixes.
+Run `uv run --locked mypy` and `uv run --locked deptry .` as well. The README
+records the initial mypy scope, optional analysis extra, and narrow lint and
+dependency exceptions. After changing check configuration, run
+`uv run --locked python scripts/verify_python_checks.py` to verify enforcement.

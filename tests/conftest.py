@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from dataclasses import replace
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from scripts.poc import migrate, seed
 
 
 @pytest.fixture
-def database():
+def database() -> Iterator[Settings]:
     settings = Settings.load()
     name = f"lootern_poc_test_{uuid4().hex[:12]}"
     with psycopg.connect(

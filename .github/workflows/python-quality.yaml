@@ -34,3 +34,5 @@ jobs:
         run: uv run --locked --no-sync pre-commit validate-config
       - name: Run shared quality hooks
         run: uv run --locked --no-sync pre-commit run --all-files --show-diff-on-failure
+      - name: Verify Python check enforcement
+        run: uv run --locked --no-sync python scripts/verify_python_checks.py

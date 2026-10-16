@@ -282,12 +282,53 @@ Review the resulting changes. To check without modifying files:
 ```sh
 uv run --locked ruff check .
 uv run --locked ruff format --check .
+uv run --locked mypy
+uv run --locked deptry .
+uv run --locked python scripts/verify_python_checks.py
 ```
 
 GitHub validates the pre-commit configuration and runs the same shared
-quality hooks on pushes and pull requests targeting `main`. The Ruff
+quality hooks and Python enforcement probes on pushes and pull requests targeting `main`. The Ruff
 configuration targets Python 3.10-compatible syntax and
 excludes downloaded data and Markdown; SQL is outside these checks.
+
+Mypy 2.4.0 checks `apps/api/app`, fixture maintenance in `scripts/poc.py`, the
+image/database/enforcement check scripts, fixture migrations, and `tests`.
+It checks untyped function bodies and rejects partial annotations. Application
+functions require annotations, parameterized generics, and typed returns.
+Contracts, settings, the injectable chat service, database options, and tool
+boundaries have explicit types. There are no missing-import or error
+suppressions. LangChain middleware states and Psycopg/JSON values still use
+localized `Any` types where library interfaces allow dynamic content.
+The older `inspect_datasets.py` and `validate_catalogs.py` analysis scripts
+remain outside this initial mypy scope.
+
+Deptry 0.25.1 scans application, maintenance, migration, and analysis imports.
+Its default test exclusion permits development-only test imports. `app` and
+`scripts` are first-party modules. Pydantic and langchain-core are direct
+runtime dependencies; uvicorn has a DEP002 exception because the package
+scripts and Docker CMD invoke its CLI. The catalog validator's NumPy and
+Matplotlib dependencies belong to the optional `analysis` extra. Install them
+with `uv sync --locked --extra analysis` when running that script. Normal
+installs and the application image omit this extra.
+
+Ruff retains its existing rules and formatter and adds naming, McCabe
+complexity, and security rules through `N`, `C90`, and `S`. The complexity
+limit is 10. Startup and error-handler registration are separate functions so
+the app factory meets that limit. The catalog audit's `validate` function has
+one C901 exception pending a separate parsing/reporting refactor. S101 is
+allowed only under `tests/`. Inline S603/S607 exceptions cover reviewed Docker
+and explicit developer-command argument lists without a shell; S310 exceptions
+cover the built-image check's loopback HTTP calls. The enforcement script also
+has one S603 exception for its fixed checker modules and temporary fixtures.
+
+The enforcement script verifies valid fixtures first, then requires expected
+diagnostics for invalid application types, untyped function bodies, missing
+annotations, all four dependency violation classes, naming, complexity, and
+security. It removes its temporary application files even on failure.
+These checks implement the Python contracts and workflow under ADRs
+[006](docs/decisions/006-use-fastapi.md) and
+[008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
 To add an agreed dependency, use `uv add package-name`; use
 `uv add --dev package-name` for development tools. Commit the updated
@@ -309,6 +350,7 @@ uv run --locked --no-sync pre-commit install
 
 The configuration installs pre-commit, pre-push, and commit-msg hooks.
 Ruff checks the repository before commits and pushes without rewriting files.
+The same stages run mypy and deptry using the checked-in scope above.
 For frontend or workspace dependency changes, the pre-push hook also runs
 TypeScript, type-aware ESLint, React Hooks, JSX accessibility, Tailwind class,
 and frontend formatting checks. See the

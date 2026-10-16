@@ -1,5 +1,6 @@
-from .contracts import AppError, Column, Constraint, SchemaResult, Table
+from .contracts import AppError, Column, Constraint, ConstraintKind, SchemaResult, Table
 from .database import read_session
+from .settings import Settings
 
 COLUMNS_SQL = """
 SELECT c.relname AS table_name, a.attname AS column_name,
@@ -26,7 +27,7 @@ ORDER BY c.relname, k.conname
 """
 
 
-async def get_database_schema(settings) -> SchemaResult:
+async def get_database_schema(settings: Settings) -> SchemaResult:
     parameters = ("poc", ["game", "has_dlc"])
     async with read_session(settings) as connection:
         async with connection.cursor() as cursor:
@@ -34,7 +35,7 @@ async def get_database_schema(settings) -> SchemaResult:
             columns = await cursor.fetchall()
             await cursor.execute(CONSTRAINTS_SQL, parameters)
             constraints = await cursor.fetchall()
-    tables = {}
+    tables: dict[str, Table] = {}
     for row in columns:
         name = row["table_name"]
         table = tables.setdefault(name, Table(name=name, columns=[], constraints=[]))
@@ -47,7 +48,11 @@ async def get_database_schema(settings) -> SchemaResult:
         )
     if "game" not in tables:
         raise AppError("schema_unavailable", "Run the fixture migrations first.")
-    kinds = {"p": "primary_key", "f": "foreign_key", "c": "check"}
+    kinds: dict[str, ConstraintKind] = {
+        "p": "primary_key",
+        "f": "foreign_key",
+        "c": "check",
+    }
     for row in constraints:
         tables[row["table_name"]].constraints.append(
             Constraint(

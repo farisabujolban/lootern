@@ -78,7 +78,14 @@ checks page/assets, API documentation, validation, health, and required-startup
 failures with dummy application credentials. These checks make no live provider
 calls. See the [test commands](../README.md#application-tests-and-production-startup-checks)
 and [verification record](../experiments/integration-poc/verification.md).
-React Doctor and Python static type checking remain follow-up work.
+Python mypy checks cover application contracts, settings, API/tool boundaries,
+fixture maintenance, CI scripts, migrations, and tests. Deptry checks direct
+dependency ownership, including optional catalog-analysis imports. Ruff adds
+naming, complexity, and security checks with a limit of 10 and reviewed narrow
+exceptions. Root task wrappers, shared hooks, and Python CI use the same
+configuration; CI also verifies representative failures. See the
+[Python check scope and commands](../README.md#python-environment-and-quality-checks).
+React Doctor remains follow-up work.
 Production tool policy and grants remain #42/#43; the original submitted data-scope questions remain independent.
 
 ## Decision tracking

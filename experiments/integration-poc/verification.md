@@ -166,3 +166,41 @@ These hosted results supplement the local macOS and Linux/ARM64 checks above.
 No live Gemini calls, browser visual review, Windows, or WSL checks were performed
 for this increment. The earlier live-provider verification above remains separate
 from these deterministic results.
+
+## Python types and dependencies, October 15, 2026
+
+Step 3 started from `892e145`, the merge of application-test step 2. It implements
+checks under ADRs 006 and 008 using mypy 2.4.0, deptry 0.25.1, and the existing
+Ruff 0.17.0. The [root Python instructions](../../README.md#python-environment-and-quality-checks)
+record the checked scope and exceptions. The two older dataset-analysis scripts
+remain outside the initial mypy scope; deptry includes their imports. NumPy and
+Matplotlib are optional analysis dependencies and stay out of normal app installs.
+
+Verified locally on macOS with Python 3.12.3, uv 0.12.23, Node 22.22.0,
+pnpm 10.29.2, and Docker Desktop:
+
+- Locked uv and frozen pnpm installs passed.
+- Root `pnpm check` passed, including mypy on 19 source files, deptry on 16
+  application/maintenance/analysis files, Ruff lint/format, and frontend checks.
+- Hook configuration validation and both pre-commit and pre-push hook stages
+  passed with the new Python checks and existing frontend checks.
+- `pnpm --filter @lootern/api check:verify` passed. Valid fixtures passed first.
+  Wrong contract arguments, invalid assignments in untyped bodies, and missing
+  application annotations failed mypy. Missing, unused, transitive-only, and
+  development-only imports failed the corresponding deptry checks. Invalid
+  naming, complexity over 10, application assertions, and `eval` failed Ruff.
+  Temporary fixture files were removed.
+- `pnpm test:isolated` passed all 20 pytest and 12 Vitest tests. A separate
+  backend integration run also passed all seven PostgreSQL cases. Both runs
+  created and removed their own temporary database servers.
+- `docker build --tag lootern-poc:python-quality-step3 .` built the Linux/ARM64
+  image with frozen pnpm and locked runtime-only uv dependencies.
+- `uv run --locked python scripts/check_image.py lootern-poc:python-quality-step3`
+  passed HTTP serving, referenced assets, API documentation, validation, health,
+  non-root execution, and missing-asset/credential/invalid-port startup checks.
+
+These checks used synthetic data and dummy provider credentials, with no live
+Gemini calls. They preserved developer environment files, databases, and volumes.
+The settings loader remains a dataclass; its Pydantic Settings migration is
+still step 6. No browser visual review, Windows, or WSL checks were performed
+for this increment. Hosted CI results are reported separately in the draft PR.

@@ -90,9 +90,15 @@ pnpm build
 pnpm start
 ```
 
-`check` runs root Ruff checks and frontend TypeScript, type-aware ESLint,
+`check` runs root Ruff, mypy, and deptry checks plus frontend TypeScript, type-aware ESLint,
 React Hooks, JSX accessibility, Tailwind class, and formatting checks. Both
 application and Vite TypeScript configurations explicitly enable `strict`.
+Run `pnpm --filter @lootern/api typecheck`, `pnpm --filter @lootern/api deps:check`,
+or `pnpm --filter @lootern/api check:verify` for the individual Python checks.
+The [root Python instructions](../../README.md#python-environment-and-quality-checks)
+record the initial type-checking scope, optional analysis dependencies, and
+reviewed Ruff/deptry exceptions. Shared pre-commit hooks and Python CI run the
+same configurations; CI also verifies that representative violations fail.
 The frontend uses Tailwind CSS through its Vite plugin,
 following [ADR 007](../../docs/decisions/007-use-react-typescript-vite.md).
 Colors are defined in `apps/web/src/index.css`; layout and interaction styles
