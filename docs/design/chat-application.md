@@ -177,7 +177,13 @@ A [generated TypeScript client](https://fastapi.tiangolo.com/advanced/generate-c
 could reduce duplicated API types. Initially retain the small frontend API
 module, with contract checks. Revisit generation once the implemented schema
 is stable; choosing a generator, pinning it, and wiring regeneration into
-Turborepo would add a separate build obligation.
+Turborepo would add a separate build obligation. The
+[step 7 reassessment](coverage-and-unused-python.md#generated-typescript-reassessment)
+compares types-only generation, a generated SDK, and the current module. It
+retains the module while implemented history and error behavior still differ
+from this expanded design. Any future generator needs reproducible schema
+export, task ordering, and drift checks in the local pre-push suite, with
+runtime response validation preserved.
 
 ## Tool contracts and database boundary
 

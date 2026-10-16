@@ -4,12 +4,14 @@
   "scripts": {
     "dev": "uv run --locked --directory ../.. --project . uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --reload --reload-dir apps/api/app",
     "start": "uv run --locked --directory ../.. --project . uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000",
-    "check": "uv run --locked --directory ../.. --project . ruff check . && uv run --locked --directory ../.. --project . ruff format --check . && pnpm typecheck && pnpm deps:check",
+    "check": "uv run --locked --directory ../.. --project . ruff check . && uv run --locked --directory ../.. --project . ruff format --check . && pnpm typecheck && pnpm deps:check && pnpm unused:check",
     "typecheck": "uv run --locked --directory ../.. --project . mypy",
     "deps:check": "uv run --locked --directory ../.. --project . deptry .",
     "check:verify": "uv run --locked --directory ../.. --project . python scripts/verify_python_checks.py",
     "test": "uv run --locked --directory ../.. --project . pytest tests",
     "test:unit": "uv run --locked --directory ../.. --project . pytest tests -m \"not integration\"",
-    "audit:python": "uv run --locked --directory ../.. --project . python scripts/audit_python.py"
+    "audit:python": "uv run --locked --directory ../.. --project . python scripts/audit_python.py",
+    "unused:check": "uv run --locked --directory ../.. --project . vulture",
+    "test:coverage": "uv run --locked --directory ../.. --project . pytest tests --cov --cov-config=pyproject.toml --cov-report=term-missing --cov-report=html --cov-report=xml"
   }
 }

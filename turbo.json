@@ -42,6 +42,18 @@
         "POC_READER_PASSWORD",
         "POC_DB_HOST"
       ]
+    },
+    "test:coverage": {
+      "cache": false
+    },
+    "@lootern/api#test:coverage": {
+      "cache": false,
+      "passThroughEnv": [
+        "POC_DB_PORT",
+        "POC_DB_PASSWORD",
+        "POC_READER_PASSWORD",
+        "POC_DB_HOST"
+      ]
     }
   }
 }

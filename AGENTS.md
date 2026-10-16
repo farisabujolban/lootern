@@ -74,7 +74,8 @@ Commit both when changing dependencies through `uv add` or `uv add --dev`;
 do not edit the lockfile manually. `.python-version` selects Python 3.12.
 After changing Python code, run `uv run --locked ruff check .` and
 `uv run --locked ruff format --check .`. See the README for setup and fixes.
-Run `uv run --locked mypy` and `uv run --locked deptry .` as well. The README
+Run `uv run --locked mypy`, `uv run --locked deptry .`, and
+`uv run --locked vulture` as well. The README
 records the initial mypy scope, optional analysis extra, and narrow lint and
 dependency exceptions. After changing check configuration, run
 `uv run --locked python scripts/verify_python_checks.py` to verify enforcement.
@@ -95,3 +96,10 @@ changing frontend entries, dependencies, or Knip configuration. Use
 alongside Hooks/accessibility lint and behavior tests before removing code or
 adding exceptions. See `docs/design/frontend-analysis.md` for the reviewed
 scope and current findings; React Doctor is outside the blocking hook and CI.
+
+`pnpm test:coverage` runs backend unit/integration and frontend coverage tests
+with a disposable PostgreSQL server. The pre-push suite uses it once in place
+of `test:isolated`. Coverage tasks are uncached and have no percentage threshold.
+See `docs/design/coverage-and-unused-python.md` for report paths, measured scope,
+explicit Vulture exceptions, and the generated TypeScript reassessment. Keep
+coverage and Vulture in the local workflow; CI retains Ruff and backend unit tests.

@@ -109,12 +109,13 @@ The fixture database and data remain available. `pnpm dev` remains the local edi
 ```sh
 pnpm check
 pnpm test:isolated
+pnpm test:coverage
 pnpm build
 pnpm start
 ```
 
-`check` runs root Ruff, mypy, and deptry checks plus frontend TypeScript, type-aware ESLint,
-React Hooks, JSX accessibility, Tailwind class, and formatting checks. Both
+`check` runs root Ruff, mypy, deptry, and Vulture checks plus frontend TypeScript,
+type-aware ESLint, React Hooks, JSX accessibility, Tailwind class, and formatting checks. Both
 application and Vite TypeScript configurations explicitly enable `strict`.
 Run `pnpm --filter @lootern/api typecheck`, `pnpm --filter @lootern/api deps:check`,
 or `pnpm --filter @lootern/api check:verify` for the individual Python checks.
@@ -128,6 +129,16 @@ Run `pnpm secrets:install` before installing commit hooks. The pre-push suite
 also runs staged-secret scans, detection/redaction probes, full-history scans,
 and the locked Python dependency audit. See the
 [security check instructions](../../README.md#security-checks) for setup and scope.
+
+`pnpm test:coverage` runs the backend and frontend tests with the same disposable
+PostgreSQL server as `test:isolated`. The pre-push suite uses coverage instead
+of repeating the non-coverage run. Python HTML/XML reports go to root
+`coverage/python/`; web HTML/LCOV/JSON reports go to `apps/web/coverage/`.
+There is no coverage threshold. The
+[coverage and unused Python record](../../docs/design/coverage-and-unused-python.md)
+lists measured paths, exclusions, Vulture exceptions, and current test gaps.
+Run `pnpm --filter @lootern/api unused:check` for Vulture separately.
+
 The frontend uses Tailwind CSS through its Vite plugin,
 following [ADR 007](../../docs/decisions/007-use-react-typescript-vite.md).
 Colors are defined in `apps/web/src/index.css`; layout and interaction styles

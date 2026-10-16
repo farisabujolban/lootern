@@ -32,7 +32,9 @@ dev = [
     "pre-commit>=4.6.2",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
+    "pytest-cov==7.1.0",
     "ruff==0.17.0",
+    "vulture==2.16",
 ]
 
 [tool.uv]
@@ -45,6 +47,25 @@ package_module_name_map = { numpy = ["numpy"], matplotlib = ["matplotlib"] }
 [tool.deptry.per_rule_ignores]
 # Invoked by package scripts and the container CMD, not imported by Python.
 DEP002 = ["uvicorn"]
+
+[tool.vulture]
+paths = ["apps/api/app", "scripts", "experiments/integration-poc/migrations", "tests", "vulture_allowlist.py"]
+min_confidence = 60
+
+[tool.coverage.run]
+branch = true
+source = ["apps/api/app"]
+data_file = "coverage/python/.coverage"
+omit = ["apps/api/app/generated/*"]
+
+[tool.coverage.report]
+show_missing = true
+
+[tool.coverage.html]
+directory = "coverage/python/html"
+
+[tool.coverage.xml]
+output = "coverage/python/coverage.xml"
 
 [tool.mypy]
 python_version = "3.10"

@@ -69,6 +69,11 @@ def main() -> None:
             run_tool("deptry", str(fixture.parent), "--no-ansi"), 1, ("DEP002",)
         )
 
+        fixture.write_text("print('used probe')\n")
+        require_result(run_tool("vulture"), 0)
+        fixture.write_text("def unused_vulture_probe():\n    return 1\n")
+        require_result(run_tool("vulture"), 3, ("unused_vulture_probe",))
+
         fixture.write_text(
             "def BadName(value):\n"
             "    assert value\n"
@@ -85,7 +90,7 @@ def main() -> None:
         if not {"N802", "C901", "S101", "S307"} <= codes:
             raise RuntimeError(f"Missing Ruff diagnostics: {codes}")
     print(
-        "Python checks rejected type, dependency, naming, complexity, and security violations."
+        "Python checks rejected type, dependency, naming, complexity, security, and unused-code violations."
     )
 
 

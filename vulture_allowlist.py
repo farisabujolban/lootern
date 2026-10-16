@@ -1,0 +1,56 @@
+"""Reviewed dynamic names for Vulture. Static input only, never execute this file.
+
+Vulture matches names across its scanned files, even for qualified attributes.
+Keep each exception explicit; see docs/design/coverage-and-unused-python.md.
+"""
+
+from typing import Any
+
+dynamic: Any = None
+
+_ = (
+    # FastAPI registers these nested callbacks in app/main.py.
+    dynamic.invalid_request,
+    dynamic.app_error,
+    dynamic.unexpected_error,
+    dynamic.request_context,
+    dynamic.chat,
+    dynamic.health,
+    # Pydantic reads configuration, serializes fields, and calls validators by name.
+    # contracts.py defines the API/schema fields; settings.py defines the source hook.
+    dynamic.model_config,
+    dynamic.history,
+    dynamic.data_type,
+    dynamic.nullable,
+    dynamic.definition,
+    dynamic.nonblank,
+    dynamic.settings_customise_sources,
+    dynamic.env_settings,
+    dynamic.dotenv_settings,
+    dynamic.file_secret_settings,
+    dynamic.require_reader,
+    dynamic.default_blank_values,
+    dynamic.parse_port,
+    # ConnectionOptions keys are unpacked into Psycopg connection keyword arguments.
+    dynamic.dbname,
+    dynamic.user,
+    dynamic.password,
+    dynamic.connect_timeout,
+    dynamic.application_name,
+    # Alembic discovers revision metadata and rollback callbacks in both revisions.
+    dynamic.down_revision,
+    dynamic.branch_labels,
+    dynamic.depends_on,
+    dynamic.downgrade,
+    # HTMLParser.feed dispatches this override in scripts/check_image.py.
+    dynamic.handle_starttag,
+    # LangChain calls the fake model overrides in tests/fakes.py and test_integration.py.
+    # The unused parameters preserve its model protocol, including keyword callers.
+    dynamic._llm_type,
+    dynamic.bind_tools,
+    dynamic._generate,
+    dynamic.stop,
+    dynamic.run_manager,
+    # Pytest reads the module-level integration marker in tests/test_integration.py.
+    dynamic.pytestmark,
+)
