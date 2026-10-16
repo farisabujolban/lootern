@@ -353,7 +353,9 @@ pnpm install --frozen-lockfile
 uv run --locked --no-sync pre-commit install
 ```
 
-The configuration installs pre-push and commit-msg hooks.
+The configuration installs pre-commit, pre-push, and commit-msg hooks.
+This branch has no pre-commit-stage checks. Keeping that hook installed prepares
+clones for the staged-secret check in [PR #60](https://github.com/farisabujolban/lootern/pull/60).
 The pre-push hook runs `pnpm verify:push` on every push, including changes to
 tests, scripts, and configuration. It checks Python lint, formatting, types,
 and dependencies; frontend types, lint, and formatting; Python and frontend
