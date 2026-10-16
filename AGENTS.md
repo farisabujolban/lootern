@@ -1,7 +1,7 @@
 # Lootern
 
-A Python web interface and LLM agent will answer questions
-about Steam games using PostgreSQL.
+A React interface, Python LLM agent, and PostgreSQL are connected in a synthetic
+schema-inspection proof of concept. Steam game search and analysis remain planned.
 
 ## Project context
 

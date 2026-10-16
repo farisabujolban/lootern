@@ -4,10 +4,8 @@
 
 Lootern is a planned AI-powered Steam game explorer for discovering hidden gems,
 comparing games, and exploring player statistics through natural-language queries.
-
-A planned Python web application uses an LLM agent
-and PostgreSQL to explore Steam games through natural-language search,
-comparisons, recommendations, and player statistics.
+Its integration proof of concept connects a React interface to a Python LLM agent
+and PostgreSQL; game search and analysis remain future work.
 
 **Contributors:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
 
@@ -400,8 +398,9 @@ uv creates and manages the ignored `.venv` automatically; manual creation
 or activation is unnecessary. `.python-version` selects Python 3.12 for
 local setup and CI, and uv can download it if needed. Dependencies are
 listed in `pyproject.toml`, with resolved versions committed in `uv.lock`.
-The application framework and runtime dependency decision is tracked in
-[#41](https://github.com/farisabujolban/lootern/issues/41).
+The framework choices from [#41](https://github.com/farisabujolban/lootern/issues/41)
+are recorded in [ADRs 004 through 008](docs/design/README.md#architecture-decisions)
+and implemented in the synthetic integration proof of concept.
 
 Use Ruff for Python formatting, import sorting, and common error checks:
 
@@ -664,8 +663,10 @@ fields have explicit reviewed exceptions in `vulture_allowlist.py`.
 
 The [coverage and Python analysis record](docs/design/coverage-and-unused-python.md)
 documents measured paths, exclusions, report formats, framework exceptions,
-verification results, and test gaps. It also reassesses generated TypeScript
-and retains the handwritten API module until the implemented contract stabilizes.
+historical measurements, and test gaps. It preserves the earlier generator
+assessment; [generated API types](#generated-api-types) now replace duplicated
+static types while the fetch function and runtime response validation remain
+handwritten.
 Coverage and Vulture run locally before pushing. The existing CI job still runs
 Ruff and backend unit tests.
 
@@ -677,12 +678,12 @@ on the PR branch, and wait for `lint-and-test` to pass before merging.
 Bots do not run your local hooks. Dependency versions come from `pyproject.toml` and
 `uv.lock`, so Ruff configuration does not duplicate a version constraint.
 
-GitHub currently does not support enforced branch protection for this
-private repository on the account's plan. Pull requests and passing checks
-are a group convention until a plan supporting private-repository branch
-protection is enabled. The enforcement decision and follow-up are tracked in
-[#44](https://github.com/farisabujolban/lootern/issues/44); this restriction
-is not active yet.
+The recorded branch-protection check found enforcement unavailable for this
+private repository on the account's plan. [#44](https://github.com/farisabujolban/lootern/issues/44)
+tracks reconfirming support and configuring required reviews and checks.
+Until enforcement is configured and verified, use pull requests and passing
+checks as the team review procedure; installed local hooks do not enforce
+remote merges.
 
 ## Documentation conventions
 

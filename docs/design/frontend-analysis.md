@@ -1,6 +1,6 @@
 # Frontend unused-code and React review
 
-Step 5 extends the frontend and repository tooling under
+The frontend analysis tools extend the repository workflow under
 [ADR 007](../decisions/007-use-react-typescript-vite.md) and
 [ADR 008](../decisions/008-use-pnpm-uv-turborepo.md). Knip runs in the local
 pre-push suite. React Doctor is an explicit advisory scan. CI keeps its existing
@@ -46,10 +46,15 @@ The initial scan against `main` at `ea033eb` found:
 | Exported `buttonVariants` | Keep the variant function inside the Button module and remove its unused export. |
 | Exported `ScrollBar` | Keep the internal component used by ScrollArea and remove its unused export. |
 
-No dependencies or component files needed removal. The only scanner exception
-is `ignoreBinaries: ["uv"]` in the root and API workspaces. uv is installed
-outside pnpm and owns Python dependencies; its callers remain checked by the
-Python checks. There are no ignored JavaScript dependencies or export findings.
+No dependencies or component files needed removal in that cleanup. Current
+binary exceptions are `uv` in the root and API workspaces and `prettier` at
+the root. uv is installed outside pnpm and owns Python dependencies; its
+callers remain checked by the Python checks. The root generator invokes the
+web-owned Prettier binary from `apps/web/`. Knip excludes generated declarations
+in `src/generated/` and includes `tests/**/*.typecheck.ts` as compile-only
+entries. The [type-generation design](chat-application.md#generated-frontend-types-and-validation)
+defines their drift and type checks. There are no ignored JavaScript
+dependencies or export findings.
 
 The clean scan has no findings or configuration hints. The enforcement probe
 creates disposable files in the real web workspace and checks that a helper

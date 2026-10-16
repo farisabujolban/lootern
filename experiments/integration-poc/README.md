@@ -4,7 +4,7 @@ This experiment connects React, typed FastAPI requests, a LangChain AI agent, on
 
 The [integration design](../../docs/design/database-access.md) explains this
 experiment; the [full chat design](../../docs/design/chat-application.md)
-describes the later application. The [container browser screenshot](../../docs/assets/poc-container-proof.jpg)
+distinguishes implemented behavior from the expanded application. The [container browser screenshot](../../docs/assets/poc-container-proof.jpg)
 shows the successful October 14 live request after app replacement.
 
 ## First-time setup
@@ -114,7 +114,8 @@ pnpm build
 pnpm start
 ```
 
-`check` runs root Ruff, mypy, deptry, and Vulture checks plus frontend TypeScript,
+`check` first verifies committed OpenAPI-generated types, then runs root Ruff,
+mypy, deptry, and Vulture checks plus frontend TypeScript,
 type-aware ESLint, React Hooks, JSX accessibility, Tailwind class, and formatting checks. Both
 application and Vite TypeScript configurations explicitly enable `strict`.
 Run `pnpm --filter @lootern/api typecheck`, `pnpm --filter @lootern/api deps:check`,
@@ -198,7 +199,7 @@ command locally after changing lint configuration. These checks need no provider
 key or database. Static accessibility rules supplement keyboard and browser
 checks; they do not establish that customized components are accessible.
 
-Step 5 adds `pnpm knip` and `pnpm knip:verify` to the local pre-push suite.
+The local pre-push suite runs `pnpm knip` and `pnpm knip:verify`.
 Knip 6.41.0 checks workspace dependencies, files, exports, and imports, including
 application, test, and tooling entries. The probe confirms that unused code and
 broken imports fail and removes its disposable fixtures. `pnpm react-doctor`
@@ -272,7 +273,15 @@ All routine tests use deterministic substitutes. Live AI checks remain
 manual and opt-in through the browser or Swagger after explicit fixture setup;
 record their tested commit, commands, results, and limitations in the relevant PR.
 
-`build` builds only the web assets. `start` serves them with FastAPI at [the built app](http://127.0.0.1:8000/). Stop an existing development API before using `start` on the same port. Turborepo coordinates development and checks; uv owns the root `.venv`. All tasks are uncached in this MVP. Migrations and seed loading never run at application startup.
+`build` builds only the web assets. `start` serves them with FastAPI at
+[the built app](http://127.0.0.1:8000/). Stop an existing development API before
+using `start` on the same port. The host `start` wrapper permits missing
+credentials or assets so API docs remain accessible; `/` or `/health` can
+report unavailable. The Docker image sets `LOOTERN_REQUIRE_WEB_BUILD=1` to
+require both valid application settings and built assets at startup.
+Turborepo coordinates development and checks; uv owns the root `.venv`.
+All tasks are uncached in this MVP. Migrations and seed loading never run
+at application startup.
 
 The reader sees only the permitted fixture relations. Schema lookup excludes other namespaces, row values, and Alembic's version table. Logs include request identifiers, timing, safe error codes/types, and tool counts rather than keys, prompts, or raw provider exceptions.
 

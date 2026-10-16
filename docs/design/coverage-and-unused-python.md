@@ -101,7 +101,7 @@ history, Markdown, and production tools remain separate work.
 
 ## Verification and measured gaps
 
-The [PR 64 baseline](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/design/coverage-and-unused-python.md#verification-and-measured-gaps)
+The [PR 64 baseline](https://github.com/farisabujolban/lootern/blob/2f9b43b9c1e93357ba595078d1478505e9609470/docs/design/coverage-and-unused-python.md#verification-and-measured-gaps)
 records October 16, 2026 coverage measurements, the tested tool versions,
 enforcement probes, and untested paths. Those percentages and test counts
 precede the subsequent API-type and admission changes. They are historical
