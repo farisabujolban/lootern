@@ -24,7 +24,7 @@ Both configurations measure application code. Tests, maintenance and analysis
 scripts, migrations, dependencies, build output, and tooling configuration are
 outside that scope. Frontend CSS, images, and declaration files are also outside
 the TypeScript measurements. Explicit exclusions reserve `apps/api/app/generated/`
-and `apps/web/src/generated/` for generated artifacts; neither exists today.
+and `apps/web/src/generated/` for generated artifacts; the web directory now contains OpenAPI declarations.
 Handwritten shadcn/ui components and the untested browser entry point remain
 included. Coverage output is ignored by Git and excluded from the Docker build
 context. Each run replaces its application's previous report, without appending
@@ -69,13 +69,14 @@ describes this exception mechanism and its static-analysis limits.
 
 ## Generated TypeScript reassessment
 
-Keep `apps/web/src/api.ts` for this increment. The implemented API accepts
-only empty history and returns plain-text schema answers. The
+At PR 64, the assessment retained `apps/web/src/api.ts`. The implemented API
+accepted only empty history and returned plain-text schema answers. The
 [expanded chat contract](chat-application.md#proposed-chat-contract-and-conversation-state)
-still calls for typed conversation turns, Markdown answers, and a concurrency
-429 response. Its production tool behavior also remains unfinished. The existing
-OpenAPI tests verify the operation identifier and custom error envelope; web
-behavior tests verify success/error handling and malformed response rejection.
+called for typed conversation turns, Markdown answers, and a concurrency
+429 response that the baseline did not yet enforce. Production tool behavior
+was also unfinished. Existing OpenAPI tests verified the operation identifier
+and custom error envelope; web tests verified success/error handling and
+malformed response rejection.
 
 | Option | Effect on this application |
 | --- | --- |
@@ -83,14 +84,20 @@ behavior tests verify success/error handling and malformed response rejection.
 | [openapi-typescript](https://openapi-ts.dev/introduction), types only | Could replace duplicate static types while keeping the existing fetch and runtime checks. Adds a pinned generation command, schema export, task ordering, output ownership, and drift verification. |
 | [Hey API generated SDK](https://heyapi.dev/docs/openapi/typescript/get-started) | Could replace types and request functions and configure a client. For the current single endpoint, adapting its transport and error behavior would add work beyond the duplicated types. Runtime response validation would still need to be retained or explicitly generated and tested. |
 
-This assessment defers adoption until the implemented request/success/error
-contract stabilizes. No generator or generated files are added. FastAPI's
-`create_app().openapi()` can already export the schema without starting its
-lifespan or contacting PostgreSQL/Gemini. If generation is adopted, pin the
-generator, decide whether output is committed, order export before generation
-and frontend checking, and verify reproducible regeneration and schema drift
-in the local pre-push suite. Update the chat design with those obligations;
-assess any remote enforcement separately under #44.
+PR 64 deferred adoption until the implemented request/success/error
+contract stabilized. That increment added no generator or generated files.
+It established that `create_app().openapi()` could export the schema without
+starting lifespan or contacting PostgreSQL/Gemini. Subsequent adoption needed
+a pinned generator, output ownership, export/generation/check ordering, and
+reproducible drift checks in the local pre-push suite. Remote enforcement
+remained separate under #44.
+
+The subsequent types-only adoption and request-admission implementation are
+specified in the [current chat design](chat-application.md#generated-frontend-types-and-validation).
+They retain the fetch function and runtime validation while replacing static
+request/response definitions with committed generated declarations. The
+comparison above preserves the earlier assessment's reasoning; expanded
+history, Markdown, and production tools remain separate work.
 
 ## Verification and measured gaps
 

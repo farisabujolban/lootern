@@ -71,8 +71,9 @@ A representative comparison request proceeds as follows:
 
 1. The user submits a question. React preserves the text, shows a pending
    state, and disables another send until this request finishes.
-2. FastAPI validates the message and history, assigns a request identifier,
-   and starts a new agent run with the configured limits.
+2. FastAPI assigns a request identifier and checks the client rate before
+   parsing the body. After validating message and history, it admits the run
+   only if a process slot is available.
 3. The agent obtains the approved schema and uses search or analytical SQL
    to retrieve the relevant game data. Multiple tool calls may contribute
    to one answer.
@@ -120,9 +121,9 @@ mapping is:
 | HTTP status | Application condition |
 | --- | --- |
 | 422 | Invalid message, history, or input bounds. |
-| 429 | The application has reached its configured concurrent-run limit. |
+| 429 | The client rate or application concurrent-run limit is exhausted. |
 | 502 | Model-provider failure or unusable final response. |
-| 503 | Database or required service unavailable. |
+| 503 | Database, required service, or admission key-table capacity unavailable. |
 | 504 | Request deadline reached. |
 | 500 | Unexpected application failure, with a generic user message. |
 
@@ -173,17 +174,176 @@ schema beside the implementation. OpenAPI describes the HTTP boundary; SQL
 permissions, agent grounding, and other behavioral rules still require tests.
 Serve the documentation routes independently of frontend static-file handling.
 
-A [generated TypeScript client](https://fastapi.tiangolo.com/advanced/generate-clients/)
-could reduce duplicated API types. Initially retain the small frontend API
-module, with contract checks. Revisit generation once the implemented schema
-is stable; choosing a generator, pinning it, and wiring regeneration into
-Turborepo would add a separate build obligation. The
-[step 7 reassessment](coverage-and-unused-python.md#generated-typescript-reassessment)
-compares types-only generation, a generated SDK, and the current module. It
-retains the module while implemented history and error behavior still differ
-from this expanded design. Any future generator needs reproducible schema
-export, task ordering, and drift checks in the local pre-push suite, with
-runtime response validation preserved.
+### Generated frontend types and validation
+
+The implemented empty-history endpoint now uses types-only generation under
+ADRs 006 through 008. FastAPI and Pydantic own the HTTP contract. The existing
+fetch function and runtime parser remain handwritten; an SDK would add a
+transport migration without a second endpoint to justify it. The
+[PR 64 assessment](coverage-and-unused-python.md#generated-typescript-reassessment)
+records why adoption was deferred at that time.
+
+`openapi-typescript` 7.13.0 generates committed
+`apps/web/src/generated/api.d.ts`. Its Node API uses `arrayLength: true` and
+`defaultNonNullable: false`, equivalent to `--array-length` and
+`--default-non-nullable false`. Other options retain their defaults. The root
+pins TypeScript 5.9.3 for the generator's supported compiler peer; the web
+package retains TypeScript 6. Generated output is formatted with the web
+Prettier configuration and the target's `.editorconfig` settings.
+
+`history?: []` preserves both omitted history and the supplied-empty-array
+constraint. The frontend continues sending `history: []`. The compile-only
+`apps/web/tests/api-types.typecheck.ts` accepts empty and omitted history and
+uses `@ts-expect-error` to reject nonempty history. No outgoing-type fallback
+is needed for this pinned generator.
+
+The request, HTTP 200 response, and error types are aliases of operation
+`chat`. Error responses 422, 429, 500, 502, 503, and 504 reference `ApiError`;
+429 declares optional integer `Retry-After`. Received JSON remains `unknown`
+until runtime checks validate each used field. The success parser constructs
+an object checked against the generated response type, with no whole-response
+assertion. A new required response field therefore requires a parser change.
+
+Static types do not reproduce runtime rules. Pydantic enforces the message's
+1 to 4000 character bounds and strips nonblank input. Whitespace-only input
+fails its custom validator even though it meets the schema's length bounds.
+A generated `string` enforces neither rule. Backend tests fix the 4000/4001
+boundaries, including text without spaces, and reject blank input. Omitted
+history defaults to empty; nonempty history remains invalid. No word-count
+policy, generated runtime validators, or generated policy constants are added.
+
+The workflow runs from the repository root:
+
+| Command | Behavior |
+| --- | --- |
+| `pnpm api:types:generate` | Explicitly replaces committed types with fresh, formatted output. Regenerate instead of editing this file. |
+| `pnpm api:types:check` | Exports and generates into an invocation-specific temporary directory, compares final formatted bytes, and fails for missing or stale output without writing the committed file. |
+| `pnpm check` | Runs generation comparison first, then existing uncached package checks. Requires Python/uv as well as Node/pnpm. |
+| `pnpm api:types:verify` | Runs isolated stale/missing/formatting/export-failure probes and required request/response field probes. Also runs before pushing. |
+
+`scripts/export_openapi.py` calls `create_app().openapi()` without entering
+lifespan, starting a server, contacting PostgreSQL/Gemini, or requiring
+credentials or built frontend assets. JSON uses sorted keys and fixed
+indentation. Both commands share one generator and formatter implementation
+in `scripts/api-types.mjs`, and remove temporary files on success and failure.
+The pinned CLI's built-in `--check` compares raw printer output, which differs
+from repository Prettier output, so the wrapper compares formatted output.
+Export, generation, and formatting failures propagate as command failures.
+
+The output is committed so the frontend Docker stage needs no Python. Neither
+frontend production builds nor application startup generate types. A direct
+web-package check consumes committed types but does not verify backend drift.
+ESLint, Knip, and coverage exclude only generated source; Prettier and
+TypeScript still consume the declarations. Knip treats the compile-only check
+as an entry and recognizes the generator import. Its root Prettier binary
+exception refers to the web-owned formatter invoked from that directory.
+
+`api:types:verify` uses disposable copies to demonstrate that a required
+request field first fails comparison, then fails outgoing request typing
+after regeneration until supplied. A required response field fails at the
+parser's return object after regeneration until the parser validates and
+supplies it. Repeated generation must be identical; failed comparison must
+leave committed output unchanged and clean its temporary directory. These
+probes do not detect every validation change; some schema constraints have
+plain string/number types, and custom validators can leave OpenAPI unchanged.
+
+The existing pre-push suite inherits comparison through `pnpm check` and also
+runs the disposable workflow probes. All checks remain local and uncached.
+CI and mandatory remote merge enforcement are unchanged under #44.
+
+## Implemented chat request admission
+
+Every `POST /api/chat` attempt receives an application request ID and a rate
+check before body parsing, provider calls, or database calls. This includes
+malformed input, service failures, and requests later denied a run slot.
+Attempts are never refunded. Rate rejections do not refresh their lockout.
+Health, assets, the page, and documentation remain outside the policy.
+
+These positive integer settings are independent of credential-dependent
+agent/database settings. They use root `.env`, then fixture `.env`, then
+process overrides. Invalid values fail application construction/startup
+clearly, including in development; export needs no secrets or limiter store.
+Tests inject settings and a monotonic clock into fresh application state.
+Direct ASGI HTTP tests cover rolling boundaries, atomic attempts, independent
+and missing client keys, bounded expiration, malformed input, all rejection
+envelopes, and cleanup while cancellation is pending. Controlled synchronization
+events hold runs open without provider calls. Production-image checks exercise
+rate rejection over the published HTTP port with spoofed forwarding headers,
+and verify invalid admission settings fail required startup.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `CHAT_RATE_LIMIT_REQUESTS` | 10 | Counted attempts per client in any rolling window. |
+| `CHAT_RATE_LIMIT_WINDOW_SECONDS` | 60 | Rolling window in seconds. |
+| `CHAT_MAX_CONCURRENT_RUNS` | 2 | Active service invocations per process, with no waiting queue. |
+| `CHAT_RATE_LIMIT_MAX_CLIENTS` | 10000 | Maximum retained client keys. |
+
+These are starting policies, not measured production capacity. The controlled
+demo tests admit two overlapping schema requests and reject a third, then
+admit new work after completion. Provider throughput and real multiuser demo
+traffic still need measurement before changing these defaults.
+
+Each key holds at most the configured number of monotonic timestamps.
+Timestamps expire at the exact window boundary. An ordered table tracks last
+counted attempts; each rate check removes at most 64 expired keys, then trims
+the current key's expired timestamps. This bounds per-request maintenance by
+64 keys plus the configured per-key budget. A full table rejects new keys
+rather than evicting an active quota. Expiration happens before insertion, so
+an expired key makes room even if further expired keys await maintenance.
+A lock protects all rate and run-count updates without holding it across I/O.
+
+After body validation and service availability checks, a run acquires a slot
+immediately or returns 429. A `finally` block releases the slot only after the
+awaited service invocation exits, including success, exceptions, timeouts,
+and cancellation cleanup. ASGI middleware avoids introducing a separate task
+cancellation scope around that invocation. The service's existing 30-second
+agent deadline, 25-second provider timeout, zero provider retries, two model
+calls, and one schema-tool call remain unchanged. A disconnected browser
+need not cancel server work immediately; continuing work retains its slot
+until service completion or its deadline. Remote provider cancellation is
+not guaranteed.
+
+| Condition | HTTP status and code | Response details |
+| --- | --- | --- |
+| Client quota exhausted | 429 `rate_limited` | `retryable: true`; `Retry-After` is seconds until the oldest counted attempt expires, rounded up and at least 1. |
+| Active runs at capacity | 429 `concurrency_limit` | `retryable: true`; busy message without an exact recovery estimate or retry header. |
+| New key cannot fit | 503 `admission_capacity` | `retryable: true`; generic temporary-capacity message without a retry header. |
+
+All admission failures use `ApiError`, matching envelope/header request IDs,
+and `Cache-Control: no-store`. Middleware returns its own error response using
+the route handlers' shared envelope constructor; it does not raise an error
+and assume an inner handler will catch it. Logs contain request IDs and
+rejection codes, without submitted text or credentials. The frontend displays
+the server message, retains input, re-enables submission, and never retries
+automatically.
+
+### Client identity and deployment boundary
+
+The client key is the server-provided address, with one shared `unknown` key
+when the address is missing. The application never reads `X-Forwarded-For`
+itself. The Docker command and host dev/start commands explicitly set
+`--forwarded-allow-ips ""`, disabling Uvicorn proxy-header trust for direct
+access. Vite forwards through loopback, so local browser users share the
+proxy's quota. Behind a real reverse proxy, replace this launch option with
+an explicit trusted peer IP/network allowlist and restrict direct backend
+access to those peers. Never trust all senders or enable a client-selected
+identity override. Re-test spoofed forwarding headers after deployment changes.
+
+One worker and one instance are required for the current process-local
+budgets. Docker explicitly runs one worker; host wrappers use the one-worker
+default. Restarting resets state. Multiple workers/instances would each have
+a budget and require shared enforcement or an enforcing gateway first. NAT
+users can share a quota; distributed sources can each obtain one. Authenticated
+quotas and network-level DDoS filtering remain separate future work.
+
+There is no verified HTTP request-body byte limit in the current repository.
+The 4000-character field bound runs after receiving and parsing JSON and does
+not bound those resources. A separate follow-up must enforce a byte limit
+before full buffering/parsing and reject oversized bodies with HTTP 413.
+The 64 KiB body proposal below remains unimplemented. Connection limits and
+upstream filtering are also separate controls. Rate and concurrency limits
+reduce request flooding/resource exhaustion but do not establish complete
+DoS or distributed DoS protection.
 
 ## Tool contracts and database boundary
 
@@ -250,7 +410,7 @@ Backend enforcement is authoritative; frontend restrictions improve feedback.
 | Tool result | At most 50 rows and 64 KiB serialized data. |
 | Final answer | At most 16,000 characters, plus at most 10 limitations of 512 characters each. |
 | Agent request | 60-second backend deadline; 70-second browser timeout. |
-| Concurrent agent runs | 2 per backend process, with immediate rejection above capacity. |
+| Concurrent agent runs | Implemented default of 2 per process; configurable as described above. |
 
 Use the remaining request deadline for provider waits and tool execution.
 Meter calls before dispatch; a framework recursion setting alone does not
@@ -330,7 +490,8 @@ Select compatible pinned Node, pnpm, and Turborepo versions during setup;
 retain the existing Python version convention.
 
 Implemented root commands are `pnpm dev`, `pnpm build`, `pnpm check`, and
-`pnpm test`. They dispatch app scripts through Turborepo. The API's check
+`pnpm test`. Root `check` verifies generated types before dispatching app
+scripts through Turborepo; the other commands dispatch directly. The API's check
 wrapper runs root Ruff, mypy, and deptry checks; its test wrapper runs backend
 tests. Web scripts own TypeScript checks, frontend tests, and the Vite build.
 The Python service has no synthetic JavaScript build step.
@@ -386,7 +547,9 @@ owner credentials remain a separate maintenance requirement. Connections retain
 the fixture database-name safety check.
 
 Settings use secret fields, omit credentials from representations, and hide
-input values in validation error text. Importing the backend loads no settings.
+input values in validation error text. Importing the backend loads no
+credential-dependent settings; the application factory validates independent
+admission settings immediately.
 Development startup can expose API docs with unavailable chat/health when
 configuration is missing; required built startup fails for invalid settings,
 missing provider credentials, or missing assets. Settings tests and the local

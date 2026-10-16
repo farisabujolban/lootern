@@ -108,9 +108,15 @@ PostgreSQL fixture. Reports include unimported application files and have no
 percentage threshold. Vulture checks Python application, maintenance, migration,
 and test code with reviewed explicit framework exceptions. The
 [coverage and Python analysis record](design/coverage-and-unused-python.md)
-documents scope, reports, findings, and measured gaps. Generated TypeScript
-remains deferred while the implemented chat contract expands beyond the current
-empty-history schema endpoint. CI retains Ruff and backend unit tests.
+documents scope, reports, findings, and measured gaps. The frontend now consumes
+committed OpenAPI types from openapi-typescript 7.13.0, with credential-free
+export and drift checking before package checks. Runtime JSON validation
+remains in the fetch module. The backend enforces a rolling per-IP chat quota,
+a bounded client table, and two concurrent runs per process by default.
+The [chat design](design/chat-application.md#generated-frontend-types-and-validation)
+defines generation, rejection responses, proxy trust, single-instance limits,
+and the separate missing request-body byte-limit follow-up. CI retains Ruff
+and backend unit tests.
 Production tool policy and grants remain #42/#43; the original submitted data-scope questions remain independent.
 
 ## Decision tracking
