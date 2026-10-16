@@ -1,0 +1,125 @@
+"""Check that security tooling fails closed without changing application state."""
+
+import hashlib
+import io
+import subprocess
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from scripts import audit_python, check_secrets
+
+
+@pytest.mark.parametrize("status", [1, 2])
+def test_export_failure_stops_before_audit(monkeypatch, capsys, status):
+    runner = Mock(return_value=status)
+    monkeypatch.setattr(audit_python, "run", runner)
+
+    assert audit_python.main() == status
+    runner.assert_called_once()
+    assert "no audit was completed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("status", [0, 1, 2])
+def test_audit_preserves_status_and_uses_fresh_locked_export(
+    monkeypatch, capsys, status
+):
+    exports = []
+    caches = []
+
+    def run(arguments):
+        if "export" in arguments:
+            assert {"--locked", "--all-extras", "--all-groups"} <= set(arguments)
+            assert "--no-hashes" not in arguments
+            exports.append(Path(arguments[arguments.index("--output-file") + 1]))
+            return 0
+        assert {"--strict", "--require-hashes", "--disable-pip"} <= set(arguments)
+        assert "--vulnerability-service=pypi" in arguments
+        assert "--ignore-vuln" not in arguments
+        assert Path(arguments[arguments.index("--requirement") + 1]) == exports[-1]
+        cache = Path(arguments[arguments.index("--cache-dir") + 1])
+        assert not cache.exists()
+        cache.mkdir()
+        caches.append(cache)
+        return status
+
+    monkeypatch.setattr(audit_python, "run", run)
+    assert audit_python.main() == status
+    assert audit_python.main() == status
+    assert len(set(caches)) == 2
+    assert all(not path.parent.exists() for path in exports + caches)
+    output = capsys.readouterr()
+    assert "all dependency groups" in output.out
+    assert ("not a clean result" in output.err) == (status != 0)
+
+
+def test_audit_runner_preserves_subprocess_failure(monkeypatch):
+    runner = Mock(return_value=subprocess.CompletedProcess([], 7))
+    monkeypatch.setattr(audit_python.subprocess, "run", runner)
+    assert audit_python.run(["uv", "export", "--locked"]) == 7
+    assert runner.call_args.kwargs == {"cwd": audit_python.ROOT, "check": False}
+
+
+def test_history_rejects_shallow_checkout(monkeypatch, tmp_path):
+    runner = Mock(return_value=subprocess.CompletedProcess([], 0, "true\n", ""))
+    monkeypatch.setattr(check_secrets, "run", runner)
+    with pytest.raises(RuntimeError, match="full Git checkout"):
+        check_secrets.scan(tmp_path, staged=False)
+    runner.assert_called_once()
+
+
+def test_wrong_scanner_version_stops_scanning(monkeypatch, tmp_path):
+    binary = tmp_path / "gitleaks"
+    binary.touch()
+    monkeypatch.setattr(check_secrets, "BINARY", binary)
+    monkeypatch.setattr(
+        check_secrets,
+        "run",
+        Mock(return_value=subprocess.CompletedProcess([], 0, "0.0.0\n", "")),
+    )
+    with pytest.raises(RuntimeError, match="Expected Gitleaks"):
+        check_secrets.require_version()
+
+
+def test_installer_rejects_checksum_mismatch_before_replacing_binary(
+    monkeypatch, tmp_path
+):
+    binary = tmp_path / "gitleaks"
+    binary.write_bytes(b"original binary")
+    monkeypatch.setattr(check_secrets, "BINARY", binary)
+    monkeypatch.setattr(check_secrets.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(check_secrets.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(
+        check_secrets.urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: io.BytesIO(b"bad"),
+    )
+    assert (
+        hashlib.sha256(b"bad").hexdigest()
+        != check_secrets.ARCHIVES[("Linux", "x86_64")][1]
+    )
+    with pytest.raises(RuntimeError, match="checksum mismatch"):
+        check_secrets.install()
+    assert binary.read_bytes() == b"original binary"
+
+
+@pytest.mark.parametrize("status", [0, 1, 2])
+def test_scanner_errors_cannot_count_as_successful_detection(status):
+    with pytest.raises(RuntimeError, match="verification failed"):
+        check_secrets.require_detection(
+            subprocess.CompletedProcess([], status, "github-pat REDACTED", ""), "probe"
+        )
+
+
+def test_failed_redaction_does_not_echo_secret(capsys):
+    marker = "synthetic probe"
+    with pytest.raises(RuntimeError, match="verification failed") as error:
+        check_secrets.require_detection(
+            subprocess.CompletedProcess(
+                [], check_secrets.LEAK_STATUS, f"github-pat REDACTED {marker}", ""
+            ),
+            marker,
+        )
+    assert marker not in str(error.value)
+    assert marker not in str(capsys.readouterr())

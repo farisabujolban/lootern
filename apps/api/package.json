@@ -9,6 +9,7 @@
     "deps:check": "uv run --locked --directory ../.. --project . deptry .",
     "check:verify": "uv run --locked --directory ../.. --project . python scripts/verify_python_checks.py",
     "test": "uv run --locked --directory ../.. --project . pytest tests",
-    "test:unit": "uv run --locked --directory ../.. --project . pytest tests -m \"not integration\""
+    "test:unit": "uv run --locked --directory ../.. --project . pytest tests -m \"not integration\"",
+    "audit:python": "uv run --locked --directory ../.. --project . python scripts/audit_python.py"
   }
 }
