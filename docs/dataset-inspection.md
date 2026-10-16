@@ -80,7 +80,7 @@ The main catalog CSV has no observation timestamp, price history, or review hist
 
 The findings above remain reference evidence. Track resolution in the linked
 issues rather than maintaining a second checklist here. The full decision
-index is in [Project Design](design.md#decision-tracking).
+index is in [Project Design](design/README.md#decision-tracking).
 Relational mappings, including junction tables and platforms, are tracked in
 [#23](https://github.com/farisabujolban/lootern/issues/23) and
 [#27](https://github.com/farisabujolban/lootern/issues/27).

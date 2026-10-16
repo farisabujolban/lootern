@@ -1,6 +1,6 @@
 # Price and review snapshot comparison
 
-Project overview: [Design index](../design.md).
+Project overview: [Design index](README.md).
 Scope issue: [#39](https://github.com/farisabujolban/lootern/issues/39).
 
 Status: Initial development baseline for #39. Proceed with implementation

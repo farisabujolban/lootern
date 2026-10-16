@@ -5,7 +5,7 @@ page. This design connects the React interface, FastAPI endpoint, LangChain
 agent, and PostgreSQL tools. It also defines how shadcn/ui, pnpm, uv, and
 Turborepo fit into development and delivery.
 
-Project overview: [Design index](../design.md).
+Project overview: [Design index](README.md).
 Technology rationale: [Psycopg 3](../decisions/004-use-psycopg3.md),
 [LangChain](../decisions/005-use-langchain.md),
 [FastAPI](../decisions/006-use-fastapi.md),

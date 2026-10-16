@@ -21,7 +21,7 @@ The production game schema and March importer remain unimplemented.
 ## Project documents
 
 - [Proposal](docs/proposal.md): submitted application scope, entities, data sources, and agent tools.
-- [Design](docs/design.md): repository-contained navigation for all architecture
+- [Design](docs/design/README.md): repository-contained navigation for all architecture
   records, data designs, implementation status, and decision issues.
 - [Full chat design](docs/design/chat-application.md): conversation, tools,
   limits, interface, and container delivery. The
@@ -55,9 +55,8 @@ lootern/
 ├── sql/                          Production schema/seed/queries, still placeholders
 ├── tests/test_poc.py              Focused backend proof-of-concept tests
 └── docs/
-    ├── design.md                 Design and implementation navigation
     ├── decisions/                Catalog and application ADRs
-    ├── design/                   Application and data designs
+    ├── design/                   Design index, application and data designs
     ├── diagrams/                 Original conceptual model
     └── midterm-report.md          Demonstration report template
 ```

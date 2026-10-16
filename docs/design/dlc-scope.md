@@ -133,7 +133,7 @@ Integrate the ADR, this design, and the revised proposed model. Record the devia
 | --- | --- |
 | `docs/decisions/003-defer-dlc.md` | Record the decision and rationale. |
 | `docs/design/dlc-scope.md` | Record model, behavior, and acceptance criteria. |
-| `docs/design.md` | Identify DLC as deferred and link the ADR/design. |
+| `docs/design/README.md` | Identify DLC as deferred and link the ADR/design. |
 | Proposed ER source/comparison | Remove `HasDLC`; explain deferral independently of #37. |
 | `docs/dataset-inspection.md` | Remove DLC links as a prerequisite for the active model; record the scope boundary. |
 | `docs/midterm-report.md` | Explain the submitted-scope deviation and omit the active DLC promise. |

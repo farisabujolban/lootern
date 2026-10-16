@@ -6,7 +6,7 @@ Status: [Proposed / Approved / In progress / Complete]
 ## Scope and decisions
 
 [Problem, desired behavior, agreed choices, and unresolved choices.]
-Check AGENTS.md, docs/proposal.md, and docs/design.md against current implementation.
+Check AGENTS.md, docs/proposal.md, and docs/design/README.md against current implementation.
 
 ## Task order
 

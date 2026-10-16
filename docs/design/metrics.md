@@ -1,7 +1,7 @@
 # Metrics Design
 
 Decision and rationale: [ADR 001](../decisions/001-metrics-model.md).
-Project overview: [Project Design](../design.md).
+Project overview: [Project Design](README.md).
 
 ## Problem, goals, and scope
 
