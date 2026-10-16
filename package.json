@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
-    "check": "turbo run check",
+    "check": "pnpm api:types:check && turbo run check",
     "knip": "knip",
     "knip:verify": "node --test scripts/knip-config.test.mjs",
     "react-doctor": "pnpm --filter @lootern/web react-doctor",
@@ -28,10 +28,14 @@
     "secrets:staged": "uv run --locked python scripts/check_secrets.py staged",
     "secrets:history": "uv run --locked python scripts/check_secrets.py history",
     "secrets:verify": "uv run --locked python scripts/check_secrets.py verify",
-    "test:coverage": "uv run --locked python scripts/test_database.py -- pnpm exec turbo run test:coverage"
+    "test:coverage": "uv run --locked python scripts/test_database.py -- pnpm exec turbo run test:coverage",
+    "api:types:generate": "node scripts/api-types.mjs generate",
+    "api:types:check": "node scripts/api-types.mjs check"
   },
   "devDependencies": {
     "knip": "6.41.0",
-    "turbo": "2.11.8"
+    "openapi-typescript": "7.13.0",
+    "turbo": "2.11.8",
+    "typescript": "5.9.3"
   }
 }

@@ -5,7 +5,8 @@
       "entry": ["scripts/*.{js,mjs,cjs}"],
       "project": ["scripts/**/*.{js,mjs,cjs}"],
       // Python tools belong to uv, outside the JavaScript dependency graph.
-      "ignoreBinaries": ["uv"]
+      // The generator invokes Prettier from apps/web, which owns that dependency.
+      "ignoreBinaries": ["uv", "prettier"]
     },
     "apps/api": {
       "entry": [],
@@ -13,7 +14,8 @@
       "ignoreBinaries": ["uv"]
     },
     "apps/web": {
-      "entry": ["tests/**/*.test.mjs"],
+      "entry": ["tests/**/*.test.mjs", "tests/**/*.typecheck.ts"],
+      "ignore": ["src/generated/**"],
       "project": ["src/**/*.{ts,tsx,css}", "tests/**/*.{ts,tsx,mjs}", "*.{ts,mjs}"],
       // Vite discovers index.html -> src/main.tsx and the @/ alias. Vitest
       // discovers behavior tests and setup.ts; ESLint/Prettier discover tooling.
