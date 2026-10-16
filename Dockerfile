@@ -25,4 +25,4 @@ COPY apps/api/app/ apps/api/app/
 COPY --from=web-build /app/apps/web/dist/ apps/web/dist/
 USER 10001:10001
 EXPOSE 8000
-CMD ["python", "-m", "uvicorn", "app.main:app", "--app-dir", "apps/api", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["python", "-m", "uvicorn", "app.main:app", "--app-dir", "apps/api", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--forwarded-allow-ips", ""]

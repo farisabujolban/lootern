@@ -42,10 +42,13 @@ def test_api_openapi_and_custom_validation_errors() -> None:
         schema = client.get("/openapi.json").json()
         operation = schema["paths"]["/api/chat"]["post"]
         assert operation["operationId"] == "chat"
-        for status in ("422", "502", "503", "504"):
+        for status in ("422", "429", "500", "502", "503", "504"):
             assert operation["responses"][status]["content"]["application/json"][
                 "schema"
             ]["$ref"].endswith("/ApiError")
+        retry_header = operation["responses"]["429"]["headers"]["Retry-After"]
+        assert retry_header["schema"] == {"type": "integer", "minimum": 1}
+        assert not retry_header.get("required", False)
         assert client.get("/docs").status_code == 200
 
 

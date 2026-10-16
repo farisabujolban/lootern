@@ -1,7 +1,7 @@
 import logging
 import os
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
@@ -12,7 +12,10 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .admission import Admission, AdmissionError, AdmissionSettings
 from .agent import ChatService
 from .contracts import (
     LIMITATION,
@@ -51,16 +54,23 @@ async def lifespan(
     yield
 
 
-def register_error_handlers(app: FastAPI) -> None:
-    def error_response(request: Request, error: AppError) -> JSONResponse:
-        body = ApiError(
-            request_id=request.state.request_id,
-            error=ErrorDetail(
-                code=error.code, message=error.message, retryable=error.retryable
-            ),
-        )
-        return JSONResponse(body.model_dump(), status_code=error.status)
+def error_response(request: Request, error: AppError) -> JSONResponse:
+    body = ApiError(
+        request_id=request.state.request_id,
+        error=ErrorDetail(
+            code=error.code, message=error.message, retryable=error.retryable
+        ),
+    )
+    headers = {"X-Request-ID": request.state.request_id}
+    if isinstance(error, AdmissionError):
+        headers["Cache-Control"] = "no-store"
+        if error.retry_after is not None:
+            headers["Retry-After"] = str(error.retry_after)
+        logger.info("admission_rejected id=%s code=%s", body.request_id, error.code)
+    return JSONResponse(body.model_dump(), status_code=error.status, headers=headers)
 
+
+def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def invalid_request(
         request: Request, _exc: RequestValidationError
@@ -87,11 +97,48 @@ def register_error_handlers(app: FastAPI) -> None:
         )
 
 
+class RequestContext:
+    def __init__(self, app: ASGIApp, admission: Admission) -> None:
+        self.app = app
+        self.admission = admission
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        request.state.request_id = str(uuid4())
+        started = time.monotonic()
+
+        async def send_response(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["X-Request-ID"] = request.state.request_id
+                logger.info(
+                    "request id=%s status=%d duration_ms=%d",
+                    request.state.request_id,
+                    message["status"],
+                    (time.monotonic() - started) * 1000,
+                )
+            await send(message)
+
+        try:
+            if request.method == "POST" and request.url.path == "/api/chat":
+                self.admission.check_rate(
+                    request.client.host if request.client else "unknown"
+                )
+        except AdmissionError as exc:
+            await error_response(request, exc)(scope, receive, send_response)
+        else:
+            await self.app(scope, receive, send_response)
+
+
 def create_app(
     *,
     service: AnswerService | None = None,
     web_dist: Path | None = None,
     require_web_assets: bool = False,
+    admission_settings: AdmissionSettings | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
     dist = web_dist or ROOT / "apps" / "web" / "dist"
 
@@ -100,22 +147,10 @@ def create_app(
         lifespan=partial(lifespan, dist=dist, require_web_assets=require_web_assets),
     )
     app.state.service = service
+    admission = Admission(admission_settings or AdmissionSettings(), clock)
+    app.state.admission = admission
 
-    @app.middleware("http")
-    async def request_context(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        request.state.request_id = str(uuid4())
-        started = time.monotonic()
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request.state.request_id
-        logger.info(
-            "request id=%s status=%d duration_ms=%d",
-            request.state.request_id,
-            response.status_code,
-            (time.monotonic() - started) * 1000,
-        )
-        return response
+    app.add_middleware(RequestContext, admission=admission)
 
     register_error_handlers(app)
 
@@ -123,7 +158,20 @@ def create_app(
         "/api/chat",
         response_model=ChatResponse,
         operation_id="chat",
-        responses={status: {"model": ApiError} for status in (422, 500, 502, 503, 504)},
+        responses={
+            **{status: {"model": ApiError} for status in (422, 500, 502, 503, 504)},
+            429: {
+                "model": ApiError,
+                "description": "Client rate or concurrent-run limit exhausted.",
+                "headers": {
+                    "Retry-After": {
+                        "description": "Optional seconds until rate budget is available; "
+                        "absent for concurrency rejections.",
+                        "schema": {"type": "integer", "minimum": 1},
+                    }
+                },
+            },
+        },
     )
     async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         service = cast(AnswerService | None, request.app.state.service)
@@ -134,7 +182,8 @@ def create_app(
                 503,
                 False,
             )
-        answer = await service.answer(body.message)
+        with admission.run_slot():
+            answer = await service.answer(body.message)
         return ChatResponse(
             request_id=request.state.request_id, answer=answer, limitations=[LIMITATION]
         )

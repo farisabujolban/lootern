@@ -37,9 +37,7 @@ export function QuestionForm({
                 required
             />
             <div className="mt-4.5 flex items-center justify-between gap-3.75">
-                <span className="text-xs text-provider">
-                    LangChain + Gemini
-                </span>
+                <span className="text-xs text-provider">LangChain + AI</span>
                 <Button
                     className="h-auto cursor-pointer rounded-[9px] px-4.5 py-3 text-[13px] font-[650]"
                     disabled={pending || !message.trim()}

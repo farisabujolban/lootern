@@ -13,7 +13,6 @@ _ = (
     dynamic.invalid_request,
     dynamic.app_error,
     dynamic.unexpected_error,
-    dynamic.request_context,
     dynamic.chat,
     dynamic.health,
     # Pydantic reads configuration, serializes fields, and calls validators by name.

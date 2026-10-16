@@ -1,6 +1,6 @@
 # Minimal integration proof of concept
 
-This experiment connects React, typed FastAPI requests, a LangChain agent using Gemini, one schema lookup tool, Psycopg 3, and PostgreSQL. It contains one synthetic Game row. It imports no March catalog data and does not define the team's production schema.
+This experiment connects React, typed FastAPI requests, a LangChain AI agent, one schema lookup tool, Psycopg 3, and PostgreSQL. It contains one synthetic Game row. It imports no March catalog data and does not define the team's production schema.
 
 The [integration design](../../docs/design/database-access.md) explains this
 experiment; the [full chat design](../../docs/design/chat-application.md)
@@ -38,7 +38,7 @@ safety check still restricts connections to `lootern_poc` or temporary
 `lootern_poc_test_` databases.
 
 After source merging, a nonempty `GOOGLE_API_KEY` wins over `GEMINI_API_KEY`.
-An empty Google key allows the Gemini fallback. Empty `GEMINI_MODEL` uses
+An empty Google key allows the `GEMINI_API_KEY` fallback. Empty `GEMINI_MODEL` uses
 `gemini-3.5-flash-lite`, and empty `POC_DB_HOST` uses `127.0.0.1`.
 `POC_DB_PORT` defaults to 5443 only when absent and must be an integer from
 1 to 65535. Empty or valueless ports are invalid. Unrelated root Compose
@@ -71,7 +71,7 @@ History must be empty. Messages must be nonblank strings of at most 4000 charact
 
 Each request permits one tool call and at most two model calls, with a 30-second deadline, a 1024-token model output setting, low reasoning effort, and no automatic retries. Connection and SQL statement timeouts are 5 seconds. These controls bound individual requests, not the project's total bill. Use Google AI Studio's project spend controls separately.
 
-Gemini can temporarily reject requests under high demand. The page retains the question for manual retry and returns an error instead of a fabricated answer. Only schema inspection is supported in this experiment.
+The AI provider can temporarily reject requests under high demand. The page retains the question for manual retry and returns an error instead of a fabricated answer. Only schema inspection is supported in this experiment.
 
 ## Run the built application in Docker
 
@@ -268,7 +268,7 @@ Only dummy application credentials are supplied. No valid chat request or
 provider/database connection is needed by this startup check. Health checks
 configuration and assets only.
 
-All routine tests use deterministic substitutes. Live Gemini checks remain
+All routine tests use deterministic substitutes. Live AI checks remain
 manual and opt-in through the browser or Swagger after explicit fixture setup;
 record their results separately in `verification.md`.
 

@@ -62,6 +62,7 @@ def test_missing_docker_fails_before_running_checks(push_runner):
     "failure",
     [
         "pnpm check",
+        "pnpm api:types:verify",
         "pnpm knip",
         "pnpm knip:verify",
         "pnpm secrets:staged",
@@ -95,6 +96,7 @@ def test_success_cleans_generated_image(push_runner):
     result, commands = push_runner("does-not-match")
     assert result.returncode == 0, result.stderr
     assert "pnpm test:coverage" in commands
+    assert "pnpm api:types:verify" in commands
     assert "pnpm knip" in commands
     assert "pnpm knip:verify" in commands
     assert not any("react-doctor" in command for command in commands)
