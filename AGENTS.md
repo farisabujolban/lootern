@@ -61,6 +61,13 @@ agent details do not block the database work or independent research.
 
 ## Python environment and quality checks
 
+Run all pre-push checks before pushing. The pre-push hook runs the full local
+suite through `pnpm verify:push`; Docker must be running. CI runs Ruff lint,
+formatting, and backend unit tests, so it does not replace the full local suite.
+If you must bypass the pre-push checks, document which checks you skipped,
+why, and how you verified the change in your PR description. See the
+[Git hook instructions](README.md#git-hooks-and-commit-messages) for setup.
+
 Use uv to manage the ignored `.venv`; run `uv sync --locked` for setup.
 Dependencies are in `pyproject.toml` and resolved versions in `uv.lock`.
 Commit both when changing dependencies through `uv add` or `uv add --dev`;

@@ -1,5 +1,10 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
+  "globalPassThroughEnv": [
+    "UV_NO_SYNC",
+    "LANGSMITH_TRACING",
+    "LANGCHAIN_TRACING_V2"
+  ],
   "tasks": {
     "dev": {
       "persistent": true,

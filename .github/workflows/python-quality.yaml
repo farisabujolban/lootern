@@ -1,9 +1,9 @@
 name: Python quality
 
 on:
-  push:
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: python-quality-${{ github.workflow }}-${{ github.ref }}
@@ -13,9 +13,12 @@ permissions:
   contents: read
 
 jobs:
-  lint-and-format:
+  lint-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 3
+    env:
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,16 +26,15 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version-file: .python-version
-      - name: Set up uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           version: "0.12.23"
-          enable-cache: true
-      - name: Install locked dependencies
+          enable-cache: false
+      - name: Install locked Python dependencies
         run: uv sync --locked
-      - name: Validate hook configuration
-        run: uv run --locked --no-sync pre-commit validate-config
-      - name: Run shared quality hooks
-        run: uv run --locked --no-sync pre-commit run --all-files --show-diff-on-failure
-      - name: Verify Python check enforcement
-        run: uv run --locked --no-sync python scripts/verify_python_checks.py
+      - name: Ruff lint and formatting
+        run: |
+          uv run --locked --no-sync ruff check .
+          uv run --locked --no-sync ruff format --check .
+      - name: Backend unit tests without PostgreSQL or live AI calls
+        run: uv run --locked --no-sync pytest -m "not integration" tests

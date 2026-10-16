@@ -67,23 +67,25 @@ lint/format checks are implemented. TypeScript strict checking is explicit in
 the application and Vite configurations. Type-aware ESLint, React Hooks, and
 JSX accessibility rules cover application and test files; tooling files have
 separate Node.js handling. The chat uses shadcn/ui Button, Textarea,
-ScrollArea, and Alert components with the existing green palette. The frontend
-CI job checks types, lint, and formatting, verifies representative lint failures,
-then builds the static assets. Tailwind checks and Prettier class sorting remain
-enabled. Backend unit and PostgreSQL integration tests have separate CI jobs.
+ScrollArea, and Alert components with the existing green palette. The local
+pre-push check runs frontend types, lint, and formatting checks, verifies
+representative lint failures, then builds the static assets. Tailwind checks and Prettier class sorting remain
+enabled. Backend unit and PostgreSQL integration tests run before pushing.
 The integration runner creates an isolated temporary server with generated
 credentials and separate maintenance/reader roles. Vitest tests the current
-empty-history/plain-text UI behavior. CI also builds the production image and
+empty-history/plain-text UI behavior. The pre-push check also builds the production image and
 checks page/assets, API documentation, validation, health, and required-startup
 failures with dummy application credentials. These checks make no live provider
 calls. See the [test commands](../README.md#application-tests-and-production-startup-checks)
 and [verification record](../experiments/integration-poc/verification.md).
 Python mypy checks cover application contracts, settings, API/tool boundaries,
-fixture maintenance, CI scripts, migrations, and tests. Deptry checks direct
+fixture maintenance, verification scripts, migrations, and tests. Deptry checks direct
 dependency ownership, including optional catalog-analysis imports. Ruff adds
 naming, complexity, and security checks with a limit of 10 and reviewed narrow
-exceptions. Root task wrappers, shared hooks, and Python CI use the same
-configuration; CI also verifies representative failures. See the
+exceptions. Root task wrappers and the pre-push check use the same
+configuration and verify representative failures locally. CI has one job for
+Ruff lint/format and backend unit tests, triggered by PR updates or manual
+dispatch. It uses provider substitutes and needs no PostgreSQL or Docker. See the
 [Python check scope and commands](../README.md#python-environment-and-quality-checks).
 React Doctor remains follow-up work.
 Production tool policy and grants remain #42/#43; the original submitted data-scope questions remain independent.

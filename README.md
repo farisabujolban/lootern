@@ -287,8 +287,13 @@ uv run --locked deptry .
 uv run --locked python scripts/verify_python_checks.py
 ```
 
-GitHub validates the pre-commit configuration and runs the same shared
-quality hooks and Python enforcement probes on pushes and pull requests targeting `main`. The Ruff
+The pre-push check validates the hook configuration and runs Python checks
+and enforcement probes locally. The single GitHub job runs Ruff lint,
+formatting, and backend unit tests on pull requests targeting `main`, or on
+manual dispatch. It installs locked Python dependencies and uses deterministic
+provider substitutes, without PostgreSQL, Node, or Docker. There is
+no push trigger, so an update to an open PR starts only one job. Superseded
+runs are cancelled and each job has a three-minute timeout. The Ruff
 configuration targets Python 3.10-compatible syntax and
 excludes downloaded data and Markdown; SQL is outside these checks.
 
@@ -349,34 +354,47 @@ uv run --locked --no-sync pre-commit install
 ```
 
 The configuration installs pre-commit, pre-push, and commit-msg hooks.
-Ruff checks the repository before commits and pushes without rewriting files.
-The same stages run mypy and deptry using the checked-in scope above.
-For frontend or workspace dependency changes, the pre-push hook also runs
-TypeScript, type-aware ESLint, React Hooks, JSX accessibility, Tailwind class,
-and frontend formatting checks. See the
+This branch has no pre-commit-stage checks. Keeping that hook installed prepares
+clones for the staged-secret check in [PR #60](https://github.com/farisabujolban/lootern/pull/60).
+The pre-push hook runs `pnpm verify:push` on every push, including changes to
+tests, scripts, and configuration. It checks Python lint, formatting, types,
+and dependencies; frontend types, lint, and formatting; Python and frontend
+enforcement probes; backend and frontend tests with a disposable PostgreSQL
+server; the frontend build; and a production-image build and startup checks.
+It stops at the first failure. Docker must be running. The image gets a unique
+tag that is removed after the check. Existing images, databases, and volumes
+are preserved. Tests use deterministic provider substitutes. The Docker build
+can download base images and locked dependencies when they are absent from
+the local build cache. See the
 [frontend check and fix commands](experiments/integration-poc/README.md#checks-and-built-serving).
 Commitizen checks commit messages, for example `feat(search): add genre filters`.
 Use standard types such as `feat`, `fix`, `docs`, `test`, `refactor`, `ci`, and
 `chore`. The previous CanCrops-specific `tests`, `types`, and `nit` aliases are
 not used; use `test`, `refactor`, or `chore` as appropriate.
 
-Hooks use the installed uv and pnpm tools and do not install packages.
+Hooks reuse installed uv and pnpm tools. The pre-push runner disables
+automatic uv syncing, including inside Turborepo tasks. Prepare dependencies
+with the locked install commands before pushing. Docker builds use their own
+locked dependency installs.
 Refresh them with the locked install commands above when dependencies change. Each clone needs
 its own one-time `pre-commit install`. To run the same quality checks manually:
 
 ```sh
-uv run --locked --no-sync pre-commit run --all-files
 uv run --locked --no-sync pre-commit run --all-files --hook-stage pre-push
 ```
 
-GitHub validates the hook configuration and runs the pre-commit-stage hooks.
-Commit messages are checked locally. Local hooks are developer feedback; they
-do not enforce remote branch protection or run application tests.
+Run `pnpm verify:push` directly for the same complete local check. It checks
+the current working tree, so commit the intended changes and keep the tree
+clean before pushing. Each clone needs its own hook installation. Hooks can
+be bypassed and do not run for edits made in GitHub or dependency-bot branches.
+For those PRs, check out the branch and run `pnpm verify:push` before merging.
+CI covers Ruff and backend unit tests. Frontend checks, PostgreSQL integration,
+and production builds still require the local pre-push check.
+Commit messages are checked locally; remote merge enforcement remains separate.
 
-The `Frontend quality` workflow runs the same frontend checks, verifies that
-representative lint violations fail, runs Vitest behavior tests, and builds the
-frontend with locked dependencies. Run `pnpm --filter @lootern/web lint:verify` to verify rule
-enforcement locally. These checks implement the frontend tooling under
+Frontend tests, builds, and lint-enforcement probes run in the local pre-push
+check. Run `pnpm --filter @lootern/web lint:verify` to verify rule
+enforcement separately. These checks implement the frontend tooling under
 [ADR 007](docs/decisions/007-use-react-typescript-vite.md) and the shared
 workflow under [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
@@ -405,9 +423,10 @@ fails the command. `test:isolated` provisions the same server and runs root
 `pnpm test`, which dispatches both apps through Turborepo without caching.
 Tests use deterministic provider substitutes and make no Gemini calls.
 
-The `Application tests` workflow runs backend unit tests, database integration
-tests, and production-image startup checks as separate jobs. The existing
-`Frontend quality` workflow runs web tests and the static build. The image
+The local pre-push check runs backend and frontend tests, PostgreSQL
+integration tests, the frontend build, and production-image startup checks.
+Backend unit tests also run in the single CI job; frontend, database, and
+production-image checks run locally. The image
 check verifies the page and referenced assets, OpenAPI and interactive docs,
 invalid-request errors, and `/health`. It checks non-root execution and startup
 failures for missing assets, missing credentials, and invalid ports. Only dummy
@@ -426,8 +445,9 @@ for scope and optional use of an explicitly configured test server.
 ## Dependency updates and pull requests
 
 Dependabot proposes weekly updates for uv-managed Python dependencies and
-GitHub Actions. Review these pull requests and wait for `lint-and-format`
-to pass before merging. Dependency versions come from `pyproject.toml` and
+GitHub Actions. Review these pull requests, run `pnpm verify:push` locally
+on the PR branch, and wait for `lint-and-test` to pass before merging.
+Bots do not run your local hooks. Dependency versions come from `pyproject.toml` and
 `uv.lock`, so Ruff configuration does not duplicate a version constraint.
 
 GitHub currently does not support enforced branch protection for this
