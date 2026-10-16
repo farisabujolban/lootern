@@ -30,7 +30,8 @@
     "secrets:verify": "uv run --locked python scripts/check_secrets.py verify",
     "test:coverage": "uv run --locked python scripts/test_database.py -- pnpm exec turbo run test:coverage",
     "api:types:generate": "node scripts/api-types.mjs generate",
-    "api:types:check": "node scripts/api-types.mjs check"
+    "api:types:check": "node scripts/api-types.mjs check",
+    "api:types:verify": "node --test scripts/api-types.test.mjs"
   },
   "devDependencies": {
     "knip": "6.41.0",
