@@ -151,9 +151,18 @@ No developer database was used. The smoke check supplied dummy application
 credentials only and made no valid chat request or database/provider call.
 Health establishes configuration and asset availability only.
 
-The new `Application tests` workflow configures backend unit, integration, and
-built-startup jobs. `Frontend quality` now runs Vitest before building. Workflow
-YAML was parsed locally. GitHub-hosted CI and Linux/AMD64 execution have not yet
-been run for this increment. No live Gemini calls, browser visual review,
-Windows, or WSL checks were performed. The earlier live-provider verification
-above remains separate from these deterministic results.
+GitHub-hosted CI passed on October 15, 2026, America/Phoenix, for commit
+`f8ea0eb9f52a14ada5ff4a6f877360795e309470`:
+
+- [Application tests](https://github.com/farisabujolban/lootern/actions/runs/38835932113)
+  passed backend unit tests, PostgreSQL integration tests, and the production-image
+  build and HTTP/startup checks on the hosted Ubuntu runner.
+- [Frontend quality](https://github.com/farisabujolban/lootern/actions/runs/38835932257)
+  passed type, lint, formatting, lint-enforcement, Vitest, and build checks.
+- [Python quality](https://github.com/farisabujolban/lootern/actions/runs/38835932174)
+  passed hook configuration validation and the shared quality hooks.
+
+These hosted results supplement the local macOS and Linux/ARM64 checks above.
+No live Gemini calls, browser visual review, Windows, or WSL checks were performed
+for this increment. The earlier live-provider verification above remains separate
+from these deterministic results.
