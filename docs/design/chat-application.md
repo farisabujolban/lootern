@@ -328,6 +328,11 @@ Implemented root commands are `pnpm dev`, `pnpm build`, `pnpm check`, and
 wrapper runs root Ruff, mypy, and deptry checks; its test wrapper runs backend
 tests. Web scripts own TypeScript checks, frontend tests, and the Vite build.
 The Python service has no synthetic JavaScript build step.
+`pnpm knip` checks workspace dependencies and unused frontend code;
+`pnpm knip:verify` checks representative failures. Both run in the local
+pre-push suite. `pnpm react-doctor` is a separate advisory scan. The
+[frontend analysis record](frontend-analysis.md) defines their scope, reviewed
+findings, and upgrade checks under ADRs 007 and 008.
 The [Python check instructions](../../README.md#python-environment-and-quality-checks)
 record the checked scope and exceptions. The local pre-push check runs
 these checks and disposable enforcement fixtures, application tests, frontend

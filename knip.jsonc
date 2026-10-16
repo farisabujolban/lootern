@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/knip@6.41.0/schema-jsonc.json",
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.{js,mjs,cjs}"],
+      "project": ["scripts/**/*.{js,mjs,cjs}"],
+      // Python tools belong to uv, outside the JavaScript dependency graph.
+      "ignoreBinaries": ["uv"]
+    },
+    "apps/api": {
+      "entry": [],
+      "project": [],
+      "ignoreBinaries": ["uv"]
+    },
+    "apps/web": {
+      "entry": ["tests/**/*.test.mjs"],
+      "project": ["src/**/*.{ts,tsx,css}", "tests/**/*.{ts,tsx,mjs}", "*.{ts,mjs}"],
+      // Vite discovers index.html -> src/main.tsx and the @/ alias. Vitest
+      // discovers behavior tests and setup.ts; ESLint/Prettier discover tooling.
+      "vite": true,
+      "vitest": true,
+      "eslint": true,
+      "prettier": true
+    }
+  }
+}

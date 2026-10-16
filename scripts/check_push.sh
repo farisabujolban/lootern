@@ -12,6 +12,8 @@ export UV_NO_SYNC=1 LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false
 
 uv run --locked --no-sync pre-commit validate-config
 pnpm check
+pnpm knip
+pnpm knip:verify
 pnpm --filter @lootern/api check:verify
 pnpm --filter @lootern/web lint:verify
 pnpm secrets:staged

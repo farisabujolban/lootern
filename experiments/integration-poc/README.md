@@ -164,6 +164,17 @@ command locally after changing lint configuration. These checks need no provider
 key or database. Static accessibility rules supplement keyboard and browser
 checks; they do not establish that customized components are accessible.
 
+Step 5 adds `pnpm knip` and `pnpm knip:verify` to the local pre-push suite.
+Knip 6.41.0 checks workspace dependencies, files, exports, and imports, including
+application, test, and tooling entries. The probe confirms that unused code and
+broken imports fail and removes its disposable fixtures. `pnpm react-doctor`
+runs React Doctor 0.9.18 as a separate full-source advisory scan, with telemetry,
+remote scoring, and the separate dependency service disabled. Findings do not
+block pushes or CI. The
+[frontend analysis record](../../docs/design/frontend-analysis.md) documents
+entry points, retained exceptions, reviewed findings, overlap with ESLint,
+and upgrade obligations.
+
 `pnpm test:isolated` requires running Docker and provisions a uniquely named
 PostgreSQL 17.11 container using the pinned image digest in
 `scripts/test_database.py`, temporary memory-backed storage, and a random

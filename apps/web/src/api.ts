@@ -1,14 +1,9 @@
-export type ChatRequest = { message: string; history: [] }
+type ChatRequest = { message: string; history: [] }
 export type ChatResponse = {
     request_id: string
     answer: string
     limitations: string[]
 }
-export type ApiError = {
-    request_id: string
-    error: { code: string; message: string; retryable: boolean }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null
 }

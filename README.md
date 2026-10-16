@@ -358,8 +358,8 @@ The configuration installs pre-commit, pre-push, and commit-msg hooks.
 Gitleaks scans staged changes before commits, with secrets redacted in its output.
 The pre-push hook runs `pnpm verify:push` on every push, including changes to
 tests, scripts, and configuration. It checks Python lint, formatting, types,
-and dependencies; frontend types, lint, and formatting; Python and frontend
-enforcement probes; backend and frontend tests with a disposable PostgreSQL
+and dependencies; frontend types, lint, formatting, and Knip unused-code checks;
+Python and frontend enforcement probes; backend and frontend tests with a disposable PostgreSQL
 server; staged-secret scans, secret-detection probes, full-history scans, and
 the locked Python dependency audit; the frontend build; and production-image
 build and startup checks.
@@ -398,7 +398,14 @@ Commit messages are checked locally; remote merge enforcement remains separate.
 
 Frontend tests, builds, and lint-enforcement probes run in the local pre-push
 check. Run `pnpm --filter @lootern/web lint:verify` to verify rule
-enforcement separately. These checks implement the frontend tooling under
+enforcement separately. `pnpm knip` scans workspace dependencies, unused files,
+and exports; `pnpm knip:verify` verifies unused-code and broken-import failures.
+Both run before pushing. Run `pnpm react-doctor` for the separate pinned,
+advisory React review. It keeps diagnostics visible without blocking on them
+and runs outside the hook and CI. See the
+[frontend analysis scope and reviewed findings](docs/design/frontend-analysis.md)
+for entry points, the uv exception, React Doctor overlap, and upgrade checks.
+These checks implement the frontend tooling under
 [ADR 007](docs/decisions/007-use-react-typescript-vite.md) and the shared
 workflow under [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
