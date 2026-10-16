@@ -216,7 +216,7 @@ test('generation is deterministic, checks never write, and contract changes fail
         )
         assert.equal(
             manifest.scripts.check,
-            'pnpm docs:check && pnpm api:types:check && turbo run check',
+            'pnpm api:types:check && turbo run check',
         )
     } finally {
         await rm(temporary, { recursive: true, force: true })

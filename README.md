@@ -686,12 +686,6 @@ is not active yet.
 
 ## Documentation conventions
 
-Run `pnpm docs:check` after adding or moving Markdown. `pnpm check` runs it
-before API-type and package checks, so the local pre-push suite enforces it.
-The check includes tracked and untracked files that Git does not ignore.
-It checks locations, not factual accuracy or whether a document is useful.
-CI retains its existing Ruff and backend unit-test scope.
-
 Markdown is allowed in:
 
 - `.agents/skills/`, including supporting skill references.

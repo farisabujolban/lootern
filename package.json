@@ -8,8 +8,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
-    "check": "pnpm docs:check && pnpm api:types:check && turbo run check",
-    "docs:check": "uv run --locked python scripts/check_docs.py",
+    "check": "pnpm api:types:check && turbo run check",
     "knip": "knip",
     "knip:verify": "node --test scripts/knip-config.test.mjs",
     "react-doctor": "pnpm --filter @lootern/web react-doctor",

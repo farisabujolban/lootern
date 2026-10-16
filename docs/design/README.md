@@ -92,4 +92,4 @@ ADRs preserve decisions and their rationale. Designs describe detailed behavior,
 implementation boundaries, source evidence, and validation. READMEs provide
 navigation and setup. Keep task plans and routine verification in issues or PRs.
 [Documentation conventions](../../README.md#documentation-conventions) define
-allowed Markdown locations and the `pnpm docs:check` command.
+allowed Markdown locations.

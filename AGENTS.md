@@ -60,8 +60,7 @@ agent details do not block the database work or independent research.
 - Markdown belongs only in `.agents/skills/`, `docs/decisions/`, `docs/design/`,
   `docs/templates/`, or files named `AGENTS.md`, `README.md`, `proposal.md`, or
   `midterm-report.md`. Keep task plans and verification logs in issues or PRs.
-  A new README needs a directory-level purpose. Run `pnpm docs:check` after
-  adding or moving documentation; `pnpm check` includes it.
+  A new README needs a directory-level purpose.
 - Check claims against code and configuration before consolidating documentation.
   Remove obsolete guidance and duplication; preserve dated evidence and submitted
   scope, with fixed historical links where the detail is no longer current.
