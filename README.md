@@ -684,6 +684,36 @@ protection is enabled. The enforcement decision and follow-up are tracked in
 [#44](https://github.com/farisabujolban/lootern/issues/44); this restriction
 is not active yet.
 
+## Documentation conventions
+
+Run `pnpm docs:check` after adding or moving Markdown. `pnpm check` runs it
+before API-type and package checks, so the local pre-push suite enforces it.
+The check includes tracked and untracked files that Git does not ignore.
+It checks locations, not factual accuracy or whether a document is useful.
+CI retains its existing Ruff and backend unit-test scope.
+
+Markdown is allowed in:
+
+- `.agents/skills/`, including supporting skill references.
+- `docs/decisions/` for ADR rationale, alternatives, consequences, and history.
+- `docs/design/` for implementation contracts, source evidence, and validation.
+- `docs/templates/` for reusable templates.
+- Files named `AGENTS.md`, `README.md`, `proposal.md`, or `midterm-report.md`.
+
+READMEs should explain or navigate their directory. Keep the architecture
+index in [docs/design/README.md](docs/design/README.md) and setup commands in
+the relevant README. Link to the owning document instead of repeating it.
+Keep task plans and routine verification logs in issues or PRs; the templates
+can be copied there. Add verification evidence with its tested commit,
+commands, platform, and limits.
+
+Before moving content, check it against implementation and configuration.
+Correct stale current-state claims and remove duplication or obsolete guidance.
+Keep historical observations dated, preserve submitted scope and decision
+rationale, and link to a fixed commit when retiring detailed evidence.
+Changing an architectural choice requires a successor ADR rather than silently
+rewriting the earlier decision.
+
 ## Contributor workflow
 
 1. Agree on database names and data mappings before finalizing SQL work.

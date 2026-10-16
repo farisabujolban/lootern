@@ -17,7 +17,7 @@ about Steam games using PostgreSQL.
 - Python and PostgreSQL are specified. Application ADRs 004–010 and the
   [full chat design](docs/design/chat-application.md) are available in this
   repository. The synthetic proof of concept implements the core stack;
-  the full behavior remains unfinished. Track unresolved decisions in #41–#43
+  the full behavior remains unfinished. Track remaining production-tool and database-role work in #42/#43
   and do not infer approval from an imported design or an open issue.
 - The database demonstration planned for October 23 includes DDL, SQL INSERT data, SELECT and INSERT/UPDATE/DELETE examples, a report, and a PostgreSQL console demonstration.
 
@@ -54,7 +54,17 @@ agent details do not block the database work or independent research.
 
 ## Working conventions
 
-- Put detailed design content under `docs/design/` and link it from `docs/design/README.md`. Keep the overview, implementation status, and decision index in `docs/design/README.md`.
+- Keep the architecture overview and document index in `docs/design/README.md`.
+  ADRs own decision rationale and history; designs own behavior and validation.
+  READMEs own directory navigation and setup instructions.
+- Markdown belongs only in `.agents/skills/`, `docs/decisions/`, `docs/design/`,
+  `docs/templates/`, or files named `AGENTS.md`, `README.md`, `proposal.md`, or
+  `midterm-report.md`. Keep task plans and verification logs in issues or PRs.
+  A new README needs a directory-level purpose. Run `pnpm docs:check` after
+  adding or moving documentation; `pnpm check` includes it.
+- Check claims against code and configuration before consolidating documentation.
+  Remove obsolete guidance and duplication; preserve dated evidence and submitted
+  scope, with fixed historical links where the detail is no longer current.
 - Keep proposed schema, dataset, and framework choices distinguishable from group decisions. Progress on independent work without treating pending decisions as blanket approval requirements.
 - Preserve existing `.env` settings and database volumes. Startup should not reset the database or load schema/seed scripts automatically.
 - Keep credentials and dataset files in `data/raw/` and `data/cleaned/` out of Git. Preserve raw inputs when writing cleaned outputs. Do not print passwords or connection strings containing them.

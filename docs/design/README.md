@@ -85,3 +85,11 @@ The [database implementation milestone](https://github.com/farisabujolban/looter
 tracks schema, data, and query work for the October 23 demonstration. Finalize
 March mappings and keys before loading real data. Later agent/tool decisions
 do not block independent database work.
+
+## Documentation ownership
+
+ADRs preserve decisions and their rationale. Designs describe detailed behavior,
+implementation boundaries, source evidence, and validation. READMEs provide
+navigation and setup. Keep task plans and routine verification in issues or PRs.
+[Documentation conventions](../../README.md#documentation-conventions) define
+allowed Markdown locations and the `pnpm docs:check` command.

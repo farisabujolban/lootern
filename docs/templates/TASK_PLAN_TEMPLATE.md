@@ -1,5 +1,8 @@
 # Task [ID]: [Outcome]
 
+Copy this template into the relevant issue or PR. Keep completed task plans
+out of the repository; update the owning design for durable contracts.
+
 ## Goal and scope
 
 [Problem, desired behavior, explicit limits, and reason for the change.]

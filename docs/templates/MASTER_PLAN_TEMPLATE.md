@@ -1,5 +1,8 @@
 # Implementation Plan: [Feature]
 
+Copy this template into the relevant issue or PR. Keep completed task plans
+out of the repository; update the owning design for durable contracts.
+
 Date: [Date]
 Status: [Proposed / Approved / In progress / Complete]
 
