@@ -1,10 +1,15 @@
-import os
-from dataclasses import dataclass, field
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TypedDict
+from typing import TypedDict, cast
 
-from dotenv import dotenv_values
-from pydantic import SecretStr
+from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+from pydantic_settings.sources import EnvSettingsSource
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / "experiments" / "integration-poc"
@@ -21,39 +26,92 @@ class ConnectionOptions(TypedDict):
     application_name: str
 
 
-@dataclass(frozen=True)
-class Settings:
-    owner_password: SecretStr = field(repr=False)
-    reader_password: SecretStr = field(repr=False)
-    api_key: SecretStr = field(default_factory=lambda: SecretStr(""), repr=False)
-    host: str = "127.0.0.1"
-    port: int = 5443
+class _ApplicationSource(DotEnvSettingsSource):
+    def _load_env_vars(self) -> Mapping[str, str | None]:
+        # Merge sources before AliasChoices resolves the provider key. Otherwise a
+        # process GEMINI_API_KEY would incorrectly outrank a dotenv GOOGLE_API_KEY.
+        values = {
+            **super()._load_env_vars(),
+            **EnvSettingsSource(self.settings_cls, case_sensitive=True).env_vars,
+        }
+        # A bare dotenv entry overrides lower sources just like an empty value.
+        # Keep the existing uppercase-only environment names. Python field names
+        # remain available to explicit constructors, not to dotenv or the shell.
+        values = {name: value or "" for name, value in values.items() if name.isupper()}
+        if not values.get("GOOGLE_API_KEY"):
+            values.pop("GOOGLE_API_KEY", None)
+        return values
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        frozen=True,
+        extra="ignore",
+        case_sensitive=True,
+        populate_by_name=True,
+        hide_input_in_errors=True,
+        env_file_encoding="utf-8",
+    )
+
+    owner_password: SecretStr = Field(
+        default=SecretStr(""), validation_alias="POC_DB_PASSWORD", repr=False
+    )
+    reader_password: SecretStr = Field(
+        default=SecretStr(""), validation_alias="POC_READER_PASSWORD", repr=False
+    )
+    api_key: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias=AliasChoices("GOOGLE_API_KEY", "GEMINI_API_KEY"),
+        repr=False,
+    )
+    host: str = Field(default="127.0.0.1", validation_alias="POC_DB_HOST")
+    port: int = Field(default=5443, ge=1, le=65535, validation_alias="POC_DB_PORT")
     database: str = "lootern_poc"
-    model: str = DEFAULT_MODEL
+    model: str = Field(default=DEFAULT_MODEL, validation_alias="GEMINI_MODEL")
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return (
+            init_settings,
+            _ApplicationSource(
+                settings_cls,
+                env_file=(ROOT / ".env", FIXTURE / ".env"),
+            ),
+        )
+
+    @field_validator("reader_password")
+    @classmethod
+    def require_reader(cls, value: SecretStr) -> SecretStr:
+        if not value.get_secret_value():
+            raise ValueError("Missing POC_READER_PASSWORD; run pnpm db:setup first.")
+        return value
+
+    @field_validator("host", "model", mode="before")
+    @classmethod
+    def default_blank_values(cls, value: object, info: ValidationInfo) -> object:
+        if not value:
+            return "127.0.0.1" if info.field_name == "host" else DEFAULT_MODEL
+        return value
+
+    @field_validator("port", mode="before")
+    @classmethod
+    def parse_port(cls, value: object) -> int:
+        # Keep int() semantics, including whitespace, and never echo invalid input.
+        try:
+            return int(cast(str, value))
+        except (TypeError, ValueError):
+            raise ValueError("POC_DB_PORT must be an integer.") from None
 
     @classmethod
     def load(cls) -> "Settings":
-        values = {**dotenv_values(ROOT / ".env"), **dotenv_values(FIXTURE / ".env")}
-        values.update(os.environ)
-        reader_password = values.get("POC_READER_PASSWORD")
-        if not reader_password:
-            raise ValueError("Missing POC_READER_PASSWORD; run pnpm db:setup first.")
-        port_value = values.get("POC_DB_PORT", "5443")
-        if port_value is None:
-            raise ValueError("POC_DB_PORT must have a value.")
-        port = int(port_value)
-        if not 1 <= port <= 65535:
-            raise ValueError("POC_DB_PORT must be between 1 and 65535.")
-        return cls(
-            owner_password=SecretStr(values.get("POC_DB_PASSWORD") or ""),
-            reader_password=SecretStr(reader_password),
-            api_key=SecretStr(
-                values.get("GOOGLE_API_KEY") or values.get("GEMINI_API_KEY") or ""
-            ),
-            host=values.get("POC_DB_HOST") or "127.0.0.1",
-            port=port,
-            model=values.get("GEMINI_MODEL") or DEFAULT_MODEL,
-        )
+        return cls()
 
     def connection_options(self, *, maintenance: bool = False) -> ConnectionOptions:
         if self.database != "lootern_poc" and not self.database.startswith(

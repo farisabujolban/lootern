@@ -254,6 +254,37 @@ Schema, data imports, queries, and application behavior remain unimplemented.
 - [Official image tags](https://github.com/docker-library/official-images/blob/master/library/postgres)
 - [Docker Compose environment settings](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
 
+## Application settings
+
+The integration application uses Pydantic Settings with explicit repository paths.
+It loads root `.env`, then `experiments/integration-poc/.env`, then the process
+environment. Later values replace earlier ones, including empty values.
+Only the existing uppercase configuration names are read. Unrelated database
+and Compose variables do not configure the application.
+
+A nonempty `POC_READER_PASSWORD` is required. `POC_DB_HOST` defaults to
+`127.0.0.1`, `POC_DB_PORT` defaults to 5443 and must be an integer from 1 to
+65535, and the database remains `lootern_poc`. After merging sources,
+`GOOGLE_API_KEY` takes priority over `GEMINI_API_KEY`; an empty Google key
+allows the Gemini fallback. `GEMINI_MODEL` overrides `gemini-3.5-flash-lite`.
+Empty host and model values use their defaults. Empty or valueless ports fail
+validation. Maintenance commands additionally require `POC_DB_PASSWORD`;
+the app container receives only reader/provider credentials.
+
+Importing the backend requires no credentials. Development can start without
+valid configuration and reports unavailable chat/health while keeping API docs
+accessible. Required built startup rejects missing credentials, invalid settings,
+and missing frontend assets. Settings hide credentials in representations and
+omit input values from validation error text. Do not log raw connection options
+or structured validation error inputs.
+
+Run `uv run --locked pytest tests/test_settings.py` for the configuration tests.
+The existing pre-push suite includes them through backend tests and also checks
+production-image startup and credential-safe failure logs. Backend unit tests
+remain in the existing single CI job. See the
+[fixture setup](experiments/integration-poc/README.md) and
+[verification record](experiments/integration-poc/verification.md).
+
 ## Python environment and quality checks
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) once,

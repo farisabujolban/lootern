@@ -28,6 +28,29 @@ The first check reports `game, has_dlc`. The successor migration removes the emp
 
 For an already initialized fixture, omit the initial-revision upgrade and run `pnpm db:migrate`, `pnpm db:seed`, and `pnpm db:check`.
 
+## Settings and credentials
+
+Pydantic Settings loads the root `.env`, this fixture's `.env`, and process
+environment in that order, independently of the working directory. Empty and
+valueless entries override lower sources. Reader credentials are required;
+owner credentials are needed only for explicit maintenance. The database name
+safety check still restricts connections to `lootern_poc` or temporary
+`lootern_poc_test_` databases.
+
+After source merging, a nonempty `GOOGLE_API_KEY` wins over `GEMINI_API_KEY`.
+An empty Google key allows the Gemini fallback. Empty `GEMINI_MODEL` uses
+`gemini-3.5-flash-lite`, and empty `POC_DB_HOST` uses `127.0.0.1`.
+`POC_DB_PORT` defaults to 5443 only when absent and must be an integer from
+1 to 65535. Empty or valueless ports are invalid. Unrelated root Compose
+variables and lowercase Python field names are ignored.
+
+Development startup can serve API docs without reader/provider credentials;
+chat and health report unavailable. Built container startup requires valid
+settings and assets. Importing backend modules never loads credentials.
+Representations hide secrets, and validation error text omits input values.
+`uv run --locked pytest tests/test_settings.py` runs isolated settings and
+startup behavior tests without a database or live provider.
+
 ## Start and try the pipeline
 
 Keep `GOOGLE_API_KEY` in the ignored root `.env`. The default model is `gemini-3.5-flash-lite`, verified through a live schema-tool request on October 14, 2026; `GEMINI_MODEL` can override it. No key is sent to the frontend.

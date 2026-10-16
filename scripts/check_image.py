@@ -79,6 +79,7 @@ def request(
 
 
 def check_serving(image: str, environment: dict[str, str]) -> None:
+    # Catch images that start but cannot serve built assets, API docs, or typed responses.
     with container(image, environment) as name:
         port = docker("port", name, "8000/tcp").rsplit(":", 1)[1]
         base = f"http://127.0.0.1:{port}"
@@ -160,6 +161,7 @@ def check_failure(
     *,
     missing_assets: bool = False,
 ) -> None:
+    # Catch invalid startup succeeding, failing for the wrong reason, or exposing inputs.
     with container(image, environment, missing_assets=missing_assets) as name:
         deadline = time.monotonic() + 60
         while True:
@@ -167,6 +169,19 @@ def check_failure(
             if not state["Running"]:
                 require(state["ExitCode"] != 0, "Invalid startup exited successfully.")
                 logs = docker("logs", name)
+                require(
+                    not any(
+                        value and value in logs
+                        for key, value in environment.items()
+                        if key
+                        in ("POC_READER_PASSWORD", "GOOGLE_API_KEY", "GEMINI_API_KEY")
+                    ),
+                    "Startup logs exposed a credential.",
+                )
+                require(
+                    "invalid-port-sentinel" not in logs,
+                    "Startup logs exposed invalid configuration input.",
+                )
                 require(
                     expected in logs,
                     f"Startup failed without expected reason: {expected}",
@@ -189,16 +204,25 @@ def main() -> None:
         "GOOGLE_API_KEY": "ci-no-provider-calls",
         "POC_DB_PORT": "5432",
     }
+    # Valid reader/provider settings must start without any owner credential.
     check_serving(args.image, environment)
+    # Valid credentials must not allow startup without the built frontend.
     check_failure(args.image, environment, "Built frontend assets", missing_assets=True)
+    # Provider credentials must not compensate for an empty reader password.
     check_failure(
         args.image,
         {**environment, "POC_READER_PASSWORD": ""},
         "Missing POC_READER_PASSWORD",
     )
+    # An integer outside the port range must fail even when credentials are valid.
+    check_failure(args.image, {**environment, "POC_DB_PORT": "0"}, "greater_than_equal")
+    # Nonnumeric ports must fail without echoing their raw value in startup logs.
     check_failure(
-        args.image, {**environment, "POC_DB_PORT": "0"}, "POC_DB_PORT must be between"
+        args.image,
+        {**environment, "POC_DB_PORT": "invalid-port-sentinel"},
+        "POC_DB_PORT must be an integer",
     )
+    # Reader credentials must not allow built startup without a provider key.
     check_failure(
         args.image, {**environment, "GOOGLE_API_KEY": ""}, "Add GOOGLE_API_KEY"
     )

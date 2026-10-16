@@ -94,6 +94,14 @@ command runs separately in advisory mode. The
 reviewed removals, the uv exception, and the React Doctor assessment. Its initial
 Fast Refresh warning overlapped an unused export; the cleaned scan has no
 remaining diagnostics. CI keeps the existing Ruff and backend unit-test job.
+Pydantic Settings now loads backend configuration from explicit root/fixture
+paths with process overrides. It preserves provider-key fallback, model defaults,
+port bounds, reader/maintenance separation, and the fixture database-name guard.
+Settings representations and validation error text hide credentials. Dedicated
+settings tests and the pre-push image checks cover development availability and
+required built-startup failures. See [application settings](../README.md#application-settings)
+and [backend configuration](design/chat-application.md#backend-configuration-and-validation),
+under ADRs 006, 008, and 010.
 Production tool policy and grants remain #42/#43; the original submitted data-scope questions remain independent.
 
 ## Decision tracking
