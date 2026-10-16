@@ -101,6 +101,10 @@ reviewed Ruff/deptry exceptions. The local pre-push check runs these
 configurations and verifies that representative violations fail. One CI job
 runs Ruff lint/format and backend unit tests on PR updates or manual dispatch.
 CI tests use provider substitutes and need no PostgreSQL or Docker.
+Run `pnpm secrets:install` before installing commit hooks. The pre-push suite
+also runs staged-secret scans, detection/redaction probes, full-history scans,
+and the locked Python dependency audit. See the
+[security check instructions](../../README.md#security-checks) for setup and scope.
 The frontend uses Tailwind CSS through its Vite plugin,
 following [ADR 007](../../docs/decisions/007-use-react-typescript-vite.md).
 Colors are defined in `apps/web/src/index.css`; layout and interaction styles

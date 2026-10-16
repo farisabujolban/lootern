@@ -78,3 +78,13 @@ Run `uv run --locked mypy` and `uv run --locked deptry .` as well. The README
 records the initial mypy scope, optional analysis extra, and narrow lint and
 dependency exceptions. After changing check configuration, run
 `uv run --locked python scripts/verify_python_checks.py` to verify enforcement.
+
+See the README's security checks for the pinned Gitleaks installation required
+by commit hooks. Run `pnpm secrets:verify` after changing secret scanning and
+`pnpm secrets:history` for the explicit full-history scan. `pnpm audit:python`
+audits locked runtime, development, and optional dependencies for the current
+Python/platform markers. The pre-push suite runs staged-secret scans, detection
+and redaction probes, full-history scans, and the locked dependency audit.
+Install the pinned scanner, use a full Git checkout, and provide network access
+for the audit. Keep these checks outside application startup and preserve
+failing statuses. CI keeps the Ruff and backend unit-test checks from main.

@@ -28,6 +28,7 @@ dev = [
     "deptry==0.25.1",
     "httpx>=0.28.1",
     "mypy==2.4.0",
+    "pip-audit==2.10.0",
     "pre-commit>=4.6.2",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
@@ -49,7 +50,7 @@ DEP002 = ["uvicorn"]
 python_version = "3.10"
 mypy_path = "$MYPY_CONFIG_FILE_DIR/apps/api"
 explicit_package_bases = true
-files = ["apps/api/app", "scripts/poc.py", "scripts/check_image.py", "scripts/test_database.py", "scripts/verify_python_checks.py", "experiments/integration-poc/migrations", "tests"]
+files = ["apps/api/app", "scripts/poc.py", "scripts/check_image.py", "scripts/test_database.py", "scripts/verify_python_checks.py", "scripts/check_secrets.py", "scripts/audit_python.py", "experiments/integration-poc/migrations", "tests"]
 check_untyped_defs = true
 disallow_incomplete_defs = true
 warn_unused_ignores = true
