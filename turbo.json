@@ -31,7 +31,11 @@
         "GEMINI_MODEL",
         "POC_DB_PORT",
         "POC_DB_PASSWORD",
-        "POC_READER_PASSWORD"
+        "POC_READER_PASSWORD",
+        "CHAT_RATE_LIMIT_REQUESTS",
+        "CHAT_RATE_LIMIT_WINDOW_SECONDS",
+        "CHAT_MAX_CONCURRENT_RUNS",
+        "CHAT_RATE_LIMIT_MAX_CLIENTS"
       ]
     },
     "@lootern/api#test": {
