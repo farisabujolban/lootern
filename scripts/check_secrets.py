@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import io
+import os
 import platform
 import subprocess
 import tarfile
@@ -38,8 +39,12 @@ ARCHIVES = {
 
 def run(*args: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str]:
     # Fixed Git/scanner commands, with argument lists and no shell.
+    # Hooks export repository/index settings that must not reach fixture commands.
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
     return subprocess.run(  # noqa: S603
-        args, cwd=cwd, text=True, capture_output=True, check=False
+        args, cwd=cwd, env=environment, text=True, capture_output=True, check=False
     )
 
 

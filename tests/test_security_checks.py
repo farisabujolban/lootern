@@ -11,6 +11,44 @@ import pytest
 from scripts import audit_python, check_secrets
 
 
+def test_verification_isolates_git_hook_environment(monkeypatch, tmp_path):
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    check_secrets.run("git", "init", "--quiet", cwd=parent).check_returncode()
+    git_dir = parent / ".git"
+    original_config = (git_dir / "config").read_bytes()
+    original_head = (git_dir / "HEAD").read_bytes()
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    monkeypatch.setenv("GIT_WORK_TREE", str(parent))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(git_dir / "index"))
+    monkeypatch.setenv("GIT_COMMON_DIR", str(git_dir))
+    monkeypatch.setattr(
+        check_secrets,
+        "scan",
+        Mock(
+            side_effect=[
+                subprocess.CompletedProcess([], status, "github-pat REDACTED", "")
+                for status in [
+                    0,
+                    0,
+                    0,
+                    check_secrets.LEAK_STATUS,
+                    0,
+                    check_secrets.LEAK_STATUS,
+                ]
+            ]
+        ),
+    )
+
+    check_secrets.verify()
+
+    assert (git_dir / "config").read_bytes() == original_config
+    assert (git_dir / "HEAD").read_bytes() == original_head
+    assert not (git_dir / "index").exists()
+    assert not list((git_dir / "refs" / "heads").iterdir())
+    assert not (parent / "probe.txt").exists()
+
+
 @pytest.mark.parametrize("status", [1, 2])
 def test_export_failure_stops_before_audit(monkeypatch, capsys, status):
     runner = Mock(return_value=status)
