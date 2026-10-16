@@ -8,7 +8,7 @@ branch_labels = None
 depends_on = None
 
 
-def upgrade():
+def upgrade() -> None:
     op.execute("""
         CREATE TABLE poc.game (
             game_id BIGINT PRIMARY KEY CHECK (game_id > 0),
@@ -25,5 +25,5 @@ def upgrade():
     """)
 
 
-def downgrade():
+def downgrade() -> None:
     raise RuntimeError("Recreate the disposable fixture; dropping Game loses data.")

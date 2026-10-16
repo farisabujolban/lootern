@@ -42,7 +42,7 @@ def test_settings_default_model_and_explicit_override(
 
 def test_api_openapi_and_custom_validation_errors() -> None:
     class NoCalls:
-        async def answer(self, message):
+        async def answer(self, message: str) -> str:
             raise AssertionError("Invalid input must not reach the agent.")
 
     with TestClient(create_app(service=NoCalls())) as client:
@@ -88,7 +88,7 @@ def test_api_reports_typed_failure_without_an_invented_answer(
     code: str, status: int
 ) -> None:
     class Unavailable:
-        async def answer(self, message):
+        async def answer(self, message: str) -> str:
             raise AppError(code, "Service unavailable.", status)
 
     with TestClient(create_app(service=Unavailable())) as client:
@@ -105,9 +105,9 @@ def test_api_reports_typed_failure_without_an_invented_answer(
 
 def test_api_success_uses_injected_service_and_trimmed_message() -> None:
     class Service:
-        calls = []
+        calls: list[str] = []
 
-        async def answer(self, message):
+        async def answer(self, message: str) -> str:
             self.calls.append(message)
             return "Available table: game."
 
@@ -129,10 +129,10 @@ async def test_agent_invokes_injected_schema_tool_before_answering(
 ) -> None:
     import app.agent as module
 
-    calls = []
+    calls: list[Settings] = []
     settings = Settings(SecretStr(""), SecretStr("reader"))
 
-    async def schema(actual):
+    async def schema(actual: Settings) -> SchemaResult:
         calls.append(actual)
         return SchemaResult(tables=[Table(name="game", columns=[], constraints=[])])
 
@@ -152,7 +152,7 @@ async def test_database_tool_failure_remains_a_typed_failure(
     import app.agent as module
     from pydantic import SecretStr
 
-    async def unavailable(_settings):
+    async def unavailable(_settings: Settings) -> SchemaResult:
         raise AppError("database_unavailable", "Fixture unavailable.")
 
     monkeypatch.setattr(module, "get_database_schema", unavailable)
@@ -193,7 +193,7 @@ def test_health_checks_configuration_and_assets_without_calling_provider(
     tmp_path: Path,
 ) -> None:
     class NoCalls:
-        async def answer(self, _message):
+        async def answer(self, _message: str) -> str:
             raise AssertionError("Health must not invoke the model.")
 
     app = create_app(service=NoCalls(), web_dist=tmp_path)

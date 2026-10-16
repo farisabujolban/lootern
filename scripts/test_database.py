@@ -19,16 +19,16 @@ POSTGRES_IMAGE = (
 )
 
 
-def docker(*args, **kwargs):
+def docker(*args: str, env: dict[str, str] | None = None) -> str:
     # Fixed executable; arguments and environment come from this local test runner.
     return subprocess.check_output(  # noqa: S603
         ["docker", *args],  # noqa: S607
         text=True,
-        **kwargs,
+        env=env,
     ).strip()
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()

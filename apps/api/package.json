@@ -7,6 +7,7 @@
     "check": "uv run --locked --directory ../.. --project . ruff check . && uv run --locked --directory ../.. --project . ruff format --check . && pnpm typecheck && pnpm deps:check",
     "typecheck": "uv run --locked --directory ../.. --project . mypy",
     "deps:check": "uv run --locked --directory ../.. --project . deptry .",
+    "check:verify": "uv run --locked --directory ../.. --project . python scripts/verify_python_checks.py",
     "test": "uv run --locked --directory ../.. --project . pytest tests",
     "test:unit": "uv run --locked --directory ../.. --project . pytest tests -m \"not integration\""
   }

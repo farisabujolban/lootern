@@ -4,14 +4,16 @@ import argparse
 import json
 import subprocess
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
+from email.message import Message
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 
-def docker(*args):
+def docker(*args: str) -> str:
     # Fixed Docker executable and argument lists from this verification script.
     return subprocess.check_output(  # noqa: S603
         ["docker", *args],  # noqa: S607
@@ -21,7 +23,9 @@ def docker(*args):
 
 
 @contextmanager
-def container(image, environment, *, missing_assets=False):
+def container(
+    image: str, environment: dict[str, str], *, missing_assets: bool = False
+) -> Iterator[str]:
     name = f"lootern-ci-app-{uuid4().hex}"
     args = ["run", "-d", "--name", name, "-p", "127.0.0.1::8000"]
     for key, value in environment.items():
@@ -40,17 +44,17 @@ def container(image, environment, *, missing_assets=False):
         )
 
 
-def require(condition, message):
+def require(condition: object, message: str) -> None:
     if not condition:
         raise RuntimeError(message)
 
 
 class Assets(HTMLParser):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
-        self.urls = set()
+        self.urls: set[str] = set()
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
         attribute = "src" if tag == "script" else "href" if tag == "link" else None
         url = values.get(attribute) if attribute else None
@@ -58,7 +62,9 @@ class Assets(HTMLParser):
             self.urls.add(url)
 
 
-def request(base, path, body=None):
+def request(
+    base: str, path: str, body: dict[str, object] | None = None
+) -> tuple[int, Message, bytes]:
     data = json.dumps(body).encode() if body is not None else None
     # Callers use HTTP on the loopback port published by the temporary container.
     req = Request(  # noqa: S310
@@ -72,7 +78,7 @@ def request(base, path, body=None):
         return response.status, response.headers, response.read()
 
 
-def check_serving(image, environment):
+def check_serving(image: str, environment: dict[str, str]) -> None:
     with container(image, environment) as name:
         port = docker("port", name, "8000/tcp").rsplit(":", 1)[1]
         base = f"http://127.0.0.1:{port}"
@@ -147,7 +153,13 @@ def check_serving(image, environment):
     )
 
 
-def check_failure(image, environment, expected, *, missing_assets=False):
+def check_failure(
+    image: str,
+    environment: dict[str, str],
+    expected: str,
+    *,
+    missing_assets: bool = False,
+) -> None:
     with container(image, environment, missing_assets=missing_assets) as name:
         deadline = time.monotonic() + 60
         while True:
@@ -167,7 +179,7 @@ def check_failure(image, environment, expected, *, missing_assets=False):
             time.sleep(0.5)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", nargs="?", default="lootern-poc:ci")
     args = parser.parse_args()
