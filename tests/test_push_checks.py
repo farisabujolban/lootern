@@ -62,6 +62,8 @@ def test_missing_docker_fails_before_running_checks(push_runner):
     "failure",
     [
         "pnpm check",
+        "pnpm knip",
+        "pnpm knip:verify",
         "pnpm secrets:staged",
         "pnpm secrets:verify",
         "pnpm secrets:history",
@@ -92,5 +94,8 @@ def test_failed_build_or_startup_removes_only_generated_tag(push_runner, failure
 def test_success_cleans_generated_image(push_runner):
     result, commands = push_runner("does-not-match")
     assert result.returncode == 0, result.stderr
+    assert "pnpm knip" in commands
+    assert "pnpm knip:verify" in commands
+    assert not any("react-doctor" in command for command in commands)
     assert "scripts/check_image.py lootern-pre-push:run-" in commands[-2]
     assert commands[-1].startswith("docker image rm lootern-pre-push:run-")
