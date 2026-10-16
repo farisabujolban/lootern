@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from app.contracts import AppError
 from app.main import create_app
-from app.settings import Settings
+from app.settings import DEFAULT_MODEL, Settings
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -113,27 +113,27 @@ def test_key_choice_follows_source_merging(
     assert Settings.load().api_key.get_secret_value() == "process-gemini"
 
 
-def test_constructor_uses_documented_default_model() -> None:
-    # Catch direct construction silently changing the documented default model.
+def test_constructor_uses_default_model() -> None:
+    # Catch direct construction using a different fallback than DEFAULT_MODEL.
     settings = Settings(
         owner_password=SecretStr("owner"), reader_password=SecretStr("reader")
     )
-    assert settings.model == "gemini-3.5-flash-lite"
+    assert settings.model == DEFAULT_MODEL
 
 
 @pytest.mark.parametrize(
     ("model", "expected"),
     [
-        (None, "gemini-3.5-flash-lite"),
-        ("", "gemini-3.5-flash-lite"),
+        (None, DEFAULT_MODEL),
+        ("", DEFAULT_MODEL),
         ("custom-model", "custom-model"),
     ],
 )
 def test_defaults_and_model_override(
     monkeypatch: pytest.MonkeyPatch, model: str | None, expected: str
 ) -> None:
-    # Catch the documented default changing for unset or empty overrides, or an
-    # explicit model override being ignored.
+    # Catch unset or empty overrides bypassing DEFAULT_MODEL, or an explicit model
+    # override being ignored.
     monkeypatch.setenv("POC_READER_PASSWORD", "reader")
     if model is not None:
         monkeypatch.setenv("GEMINI_MODEL", model)
@@ -192,7 +192,7 @@ def test_empty_process_values_override_files(
     monkeypatch.setenv("GEMINI_MODEL", "")
     settings = Settings.load()
     assert settings.host == "127.0.0.1"
-    assert settings.model == "gemini-3.5-flash-lite"
+    assert settings.model == DEFAULT_MODEL
     monkeypatch.setenv("POC_READER_PASSWORD", "")
     with pytest.raises(ValueError, match="POC_READER_PASSWORD"):
         Settings.load()
@@ -321,7 +321,7 @@ def test_unrelated_and_lowercase_environment_names_are_ignored(
     monkeypatch.setenv("database", "steam")
     (isolated_settings / ".env").write_text("port=9876\nPOSTGRES_DB=steam\n")
     settings = Settings.load()
-    assert settings.model == "gemini-3.5-flash-lite"
+    assert settings.model == DEFAULT_MODEL
     assert settings.database == "lootern_poc"
     assert settings.port == 5443
 
