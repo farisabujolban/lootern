@@ -136,3 +136,17 @@ Foreign-key constraints and many-to-many junction tables will be implemented sep
 
 This verification confirms that the entity-table definitions can be created successfully. 
 Dataset loading and foreign-key integration remain outside the scope of this verification.
+
+### Monthly player-data matching and exclusions (Issue #36)
+
+The selected March 2025 Steam catalog is the authoritative game catalog for the current implementation. 
+Monthly player observations from `Valve_Player_Data.csv` are matched to catalog records using Steam `appid`, not game title. 
+The source-validation report identified 5,271 monthly observations spanning 98 AppIDs. 
+Of these, 4,738 observations (87 AppIDs) match the catalog and 533 observations (11 AppIDs) do not.
+
+only matched observations are eligible for import into `player_stats`; 
+unmatched observations are excluded from PostgreSQL while the original CSV is retained for auditing and possible future reprocessing. 
+No placeholder games or inferred AppID mappings will be created. The expected import coverage is 89.89% of source observations. 
+The loader must verify and report matched/excluded counts and stop for investigation if the source measurements differ from the approved baseline. 
+These counts describe the validated source, **not yet completed database inserts**. See [ADR 004](decisions/004-unmatched-player-appids.md) for the full policy and validation requirements.
+
