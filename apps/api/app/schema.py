@@ -1,6 +1,11 @@
 """Relations exposed to the schema tool and granted to the application reader."""
 
 APPLICATION_TABLES = (
+    "active_catalog",
+    "active_game",
+    "active_game_snapshot_metrics",
+    "active_game_tag",
+    "active_review",
     "developer",
     "game",
     "game_developer",

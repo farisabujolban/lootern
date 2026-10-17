@@ -4,8 +4,8 @@ The React/FastAPI/LangChain application uses the normal configured PostgreSQL
 database through Psycopg 3. Alembic owns schema changes under root `migrations/`
 and `alembic.ini`. Follow root [setup](../../README.md#application-setup) for
 commands and [settings](../../README.md#application-settings) for credentials.
-Search, analytical SQL tools, conversation history, and March ingestion remain
-future work. Schema inspection does not establish catalog coverage.
+Search, analytical SQL tools, and conversation history remain
+future work. March ingestion is an explicit maintenance operation. Schema inspection does not establish catalog coverage.
 
 ## Schema and data boundaries
 
@@ -33,9 +33,9 @@ Playtime values are populated only when definitions and units are verified.
 NULL minute values require a reason from the metrics contract; verified
 measurements, including zero, have no missingness reason. Owner bounds are
 both NULL or both present and ordered. Missing monthly values remain NULL;
-missing months remain absent rows. Monthly conflict policy, unmatched AppID
-staging, catalog provenance details, and derived trend/ranking queries remain
-import/analysis work. No DLC table or relationship is introduced.
+missing months remain absent rows. Monthly conflicts and catalog provenance follow the import contract. Unmatched
+monthly rows are excluded from PostgreSQL; derived trend/ranking tools remain
+analysis work. No DLC table or relationship is introduced.
 
 The new revision contains its own fixed SQL. It does not import current
 application table definitions or mutable SQL files. Application query access
@@ -99,7 +99,7 @@ The [chat design](chat-application.md) owns request admission and the API contra
 reviewed contents transactionally and refuses its current comments-only
 placeholder. Seed authors must define repeat-run behavior. `sql/queries.sql`
 remains the course query-demonstration artifact. Neither runs during startup
-or migrations. The March loader is not implemented by this transition.
+or migrations. The explicit March/monthly loader runs separately under the import contract.
 
 Invented records live under `tests/fixtures/` and inline test cases only.
 `test:integration` creates a temporary PostgreSQL server, generates separate
@@ -155,3 +155,36 @@ public deployment, current provider availability, or real-catalog tool behavior.
 The application database transition does not refresh historical live-provider evidence.
 Record new verification results in the relevant PR, identifying the tested
 commit, commands, platform, live-provider use, and any untested boundaries.
+
+## Source-aware schema and schema export
+
+[ADR 011](../decisions/011-source-aware-imports.md) and the
+[import contract](catalog-import.md#agreed-import-contract) define revision 0004.
+The schema inventory above describes historical revision 0003. The current
+[relational mapping](../diagrams/schema-design.md) records revision 0004, which introduces numeric lookup IDs, artifact-specific tag votes, exported
+review fields, import journals/staging, catalog provenance/selection, and active
+measurement views. Junction rows cascade with their game/lookup; foreign keys to
+reviews, metrics, monthly measurements, and source history block unsafe deletion.
+
+After a successful target upgrade, resolve its exact applied revision and rebuild
+that revision from migration history in a fresh, uniquely named temporary database.
+Export the managed public and historical poc schemas as plain SQL, excluding
+Alembic tracking, ownership,
+and privileges. Use a pinned PostgreSQL client, deterministic dump normalization,
+and no target data. Write a temporary file beside `sql/schema.sql`; replace the
+whole file atomically only after successful generation. Always clean up only the
+scratch database created by that operation. Temporary database creation requires
+maintenance CREATEDB permission. Startup does not invoke any of this.
+
+A committed migration and file export cannot share a database transaction. Export
+failure must return nonzero and explicitly say the migration succeeded but schema
+file generation failed, preserving the previous file. A separate export command
+retries without upgrading the target. An independent check regenerates expected
+SQL from migration head and compares the committed file without modifying it.
+Serialize migration/export/import maintenance to prevent interleaved replacements.
+
+Acceptance checks include shorter-file replacement with a stale trailing marker,
+export failure preserving the previous file after a committed upgrade, export-only
+recovery, deterministic repeated generation, stale-file rejection, and restoring
+the generated SQL into another empty database. Existing database rows, settings,
+and volumes are not export inputs and must remain unchanged.

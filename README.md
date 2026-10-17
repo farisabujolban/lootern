@@ -27,7 +27,7 @@ and setup inserts no sample games. A migrated database can be empty.
   implemented schema and database access.
 - [Catalog decision](docs/decisions/002-catalog-source.md): March 2025 cleaned CSV
   as the sole catalog, with [source evidence](docs/catalog-validation/README.md) and a
-  [planned import design](docs/design/catalog-import.md). Fronkon JSON is excluded
+  [import design](docs/design/catalog-import.md). Fronkon JSON is excluded
   from the import and is not a fallback; no catalog loader is implemented.
 - [Monthly metrics](docs/design/metrics.md#monthly-player-source-evidence): source
   findings and mappings; [dataset-profile.json](docs/dataset-profile.json) preserves
@@ -206,8 +206,16 @@ This console is suitable for the database demonstration.
 
 ### Run agreed SQL files manually
 
-Use `pnpm db:migrate` to create or upgrade the schema. `sql/schema.sql` remains
-the optional consolidated course-submission artifact, currently a placeholder.
+Use `pnpm db:migrate` to create or upgrade the schema and then regenerate
+`sql/schema.sql` from a fresh temporary database at the exact applied revision.
+The entire file is replaced atomically after generation succeeds. Docker supplies
+the pinned PostgreSQL export client; maintenance needs CREATEDB permission.
+If migration commits but export fails, the command returns nonzero and explicitly
+reports both outcomes. Retry `pnpm db:schema:export` without upgrading again.
+`pnpm db:schema:check` independently rebuilds migration head and checks the
+committed file without modifying it. Both commands clean up only their own scratch
+database. Keep the target server on the pinned PostgreSQL 17.11 version for
+repeatable output and restore compatibility.
 It is not a second schema source for normal setup. If a standalone schema SQL
 submission is required, export it from a clean migrated database, excluding
 Alembic's bookkeeping table. Do not apply both creation paths to one database.
@@ -309,6 +317,41 @@ the application's permitted tables. `db:check` verifies the current revision,
 reader permissions, schema metadata, and game count. Zero games is a valid
 empty database, not proof of an import. No command in this sequence loads sample
 rows or the March catalog. `db:seed` remains a separate explicit operation.
+
+### Import the selected sources
+
+Acquire and verify the pinned files under
+[the source instructions](docs/catalog-validation/README.md#reproduce-the-selected-source-validation).
+Imports never download or modify them. After migration, explicitly run:
+
+```sh
+pnpm db:import catalog data/raw/games_march2025_cleaned.csv
+pnpm db:import monthly data/raw/Valve_Player_Data.csv
+```
+
+The commands require the exact documented SHA-256 hashes. They report accepted,
+excluded, staged, and conflicting records. Catalog import selects its snapshot
+and updates current metadata atomically. Monthly import excludes unmatched AppIDs
+without creating games or staging those records. Incomplete reviews are staged;
+conflicting measurements stop analytical loading and preserve the accepted values.
+Maintenance journals/staging are hidden from the reader and application schema tool.
+Application-facing `active_*` views select one catalog's measurements and tags.
+Currency and playtime definitions remain unverified; source values are not assumed
+USD or labeled as verified minutes. Use the [query examples](sql/queries.sql).
+
+Identical successful artifact/processing reruns are a no-op. After fixing loader
+logic, use `--reprocess --processing-version <new-version>` to record a new attempt;
+conflicts are still reported, not overwritten. Monthly correction additionally
+requires `--correct-source <accepted-source-snapshot-id>` and only replaces a
+conflicting value if its currently accepted source matches that identifier. Inspect
+maintenance tables with owner credentials before choosing a correction. Never put
+owner credentials in the application or reset its volume to recover an import.
+See the [import contract](docs/design/catalog-import.md#agreed-import-contract).
+
+Revision 0004 safely converts existing lookup names and associations to numeric IDs.
+It refuses legacy tag associations without source provenance rather than inventing
+an artifact. Preserve/export those associations and resolve their provenance in a
+reviewed migration before retrying; all changes roll back on that failure.
 
 Keep `GOOGLE_API_KEY` or `GEMINI_API_KEY` in the ignored root `.env`, then run:
 

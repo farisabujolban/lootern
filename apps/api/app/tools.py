@@ -11,7 +11,7 @@ FROM pg_catalog.pg_class c
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
 WHERE n.nspname = %s AND c.relname = ANY(%s)
-  AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+  AND c.relkind IN ('r', 'v') AND a.attnum > 0 AND NOT a.attisdropped
   AND pg_catalog.has_table_privilege(c.oid, 'SELECT')
 ORDER BY c.relname, a.attnum
 """

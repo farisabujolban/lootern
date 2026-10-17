@@ -17,9 +17,9 @@ The [chat design](chat-application.md) covers the API, admission, settings, and
 planned search/analytics. The [database design](database-access.md) owns schema,
 upgrade, and permission boundaries; root [setup](../../README.md#application-setup)
 owns commands. March 2025 cleaned CSV version 2 is the sole catalog under
-[ADR 002](../decisions/002-catalog-source.md), but its loader is not implemented.
-Root SQL files remain submission/data/query placeholders; migrations create the
-schema. Migrated tables do not establish loaded catalog data.
+[ADR 002](../decisions/002-catalog-source.md), and explicit catalog/monthly loaders implement the source-aware import contract.
+Migrations create the schema; generated schema SQL and read-only query examples
+are available. Seed SQL remains a separate explicit loading artifact. Migrated tables do not establish loaded catalog data.
 DLC relationships and analytics are deferred under
 [ADR 003](../decisions/003-defer-dlc.md). Preserve the original proposal and ER
 source as historical records.
@@ -56,6 +56,7 @@ setup and check commands.
 | [008](../decisions/008-use-pnpm-uv-turborepo.md) | Use pnpm, uv, and Turborepo in one repository. |
 | [009](../decisions/009-use-alembic-sql-migrations.md) | Use Alembic with handwritten SQL revisions. |
 | [010](../decisions/010-containerize-built-application.md) | Deliver one built FastAPI/React image beside PostgreSQL. |
+| [011](../decisions/011-source-aware-imports.md) | Preserve source measurements, stage incomplete/conflicting records, and reprocess explicitly. |
 
 ## Decision tracking
 

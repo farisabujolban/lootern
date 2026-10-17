@@ -38,7 +38,8 @@ Include the ER diagram and describe the resulting tables, primary keys,
 foreign keys, and constraints. Explain how relationships map to the tables
 and record any assumptions or changes from the proposal.
 
-Refer to `sql/schema.sql` for the implementation.
+See the [relational mapping](diagrams/schema-design.md) and generated
+[schema SQL](../sql/schema.sql).
 
 ## Sample data
 
@@ -51,12 +52,16 @@ The game catalog is `games_march2025_cleaned.csv`, Kaggle version 2, selected
 in [ADR 002](decisions/002-catalog-source.md). Fronkon JSON is excluded from
 the import and is not a fallback. [Catalog validation](catalog-validation/README.md) records 89,618
 unique AppIDs, the pinned input hash, and measured coverage. The monthly join
-matches 87/98 AppIDs and 4,738/5,271 observations; unmatched handling remains #36.
+matches 87/98 AppIDs and 4,738/5,271 observations; unmatched observations are excluded from PostgreSQL and retained in the raw CSV.
 
-These are source measurements, not loaded database counts. No catalog loader
-is implemented in this branch. Follow the [import design](design/catalog-import.md),
-then record actual loaded counts, exclusions, and query results before sharing
-the report.
+An October 17, 2026 disposable PostgreSQL 17.11 import verified 89,618 games,
+89,618 review count pairs, 89,618 snapshot-metric rows, 1,008,987 tag associations,
+and 4,738 monthly observations across 87 matched AppIDs. It excluded 533 monthly
+observations across 11 AppIDs without staging them. The post-2020 Strategy query
+with positive share above 90% returned 2,856 games. These are measured disposable
+import results, not a claim that a developer database is populated. Exact hashes
+are recorded in catalog validation; the [import design](design/catalog-import.md)
+owns the loading and exclusion rules. Currency/playtime meanings remain unverified.
 
 ## SQL demonstrations
 

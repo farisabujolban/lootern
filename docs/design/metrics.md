@@ -15,7 +15,7 @@ The initial contract separates those periods, preserves source identity, and kee
 unknown values distinguishable from measured zeros. It covers metrics imports
 and query semantics, not catalog adoption, publisher ranking policy, historical
 price/review collection, or the complete schema. Tables and their constraints are implemented in revision
-`0003_application_schema`; loaders and analytical queries remain future work.
+`0003_application_schema`; explicit loaders implement the import contract; analytical agent tools remain future work.
 
 ## Approach and data lifecycle
 
@@ -291,3 +291,13 @@ catalog requires its own verified mapping. If an isolated import fails its
 acceptance checks, stop before loading the demonstration database and preserve
 the raw artifact and diagnostics for correction. Recovery for later populated
 schemas must be designed against their actual data rather than assumed here.
+
+## Import-policy follow-through
+
+[ADR 011](../decisions/011-source-aware-imports.md) and the
+[import lifecycle](catalog-import.md#import-lifecycle-and-failure-boundaries)
+resolve import failures and reprocessing. Unmatched monthly AppIDs are excluded
+from PostgreSQL with reported counts and preserved raw CSV. Conflicting matched
+measurements are staged, retain their accepted value, and require an explicit
+source-conditional correction. The game/month key and measurement definitions
+above remain unchanged.

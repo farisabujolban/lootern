@@ -21,6 +21,8 @@ sys.path.insert(0, str(ROOT / "apps" / "api"))
 from app.schema import APPLICATION_TABLES  # noqa: E402
 from app.settings import Settings  # noqa: E402
 
+from scripts import schema_snapshot  # noqa: E402
+
 
 def create_local_settings() -> None:
     target = ROOT / ".env"
@@ -134,6 +136,30 @@ def migrate(settings: Settings, revision: str = "head") -> None:
     grant_reader(settings)
 
 
+class PostMigrationError(RuntimeError):
+    """An upgrade committed, but a subsequent maintenance phase failed."""
+
+
+def upgrade_and_export(settings: Settings, revision: str = "head") -> None:
+    with schema_snapshot.maintenance_lock(settings):
+        exact = schema_snapshot.resolve_revision(settings, revision)
+        command.upgrade(migration_config(settings), exact)
+        try:
+            grant_reader(settings)
+        except Exception as exc:
+            raise PostMigrationError(
+                f"Migration succeeded at {exact}, but reader grants failed. "
+                "Schema export was not attempted. Retry pnpm db:migrate."
+            ) from exc
+        try:
+            schema_snapshot.publish(settings, exact, ROOT / "sql" / "schema.sql")
+        except Exception as exc:
+            raise PostMigrationError(
+                f"Migration succeeded at {exact}, but schema-file generation failed. "
+                "The previous file was preserved. Retry with pnpm db:schema:export."
+            ) from exc
+
+
 def seed(settings: Settings) -> None:
     content = (ROOT / "sql" / "seed.sql").read_text()
     if not any(
@@ -177,7 +203,16 @@ async def check(settings: Settings) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "action", choices=("setup", "roles", "migrate", "seed", "check")
+        "action",
+        choices=(
+            "setup",
+            "roles",
+            "migrate",
+            "seed",
+            "check",
+            "schema-export",
+            "schema-check",
+        ),
     )
     parser.add_argument("revision", nargs="?", default="head")
     args = parser.parse_args()
@@ -190,13 +225,34 @@ def main() -> None:
             provision_reader(settings)
             print("Application reader provisioned for the configured database.")
         elif args.action == "migrate":
-            migrate(settings, args.revision)
+            upgrade_and_export(settings, args.revision)
             print("Database migration complete.")
         elif args.action == "seed":
             seed(settings)
             print("Seed SQL loaded.")
+        elif args.action in {"schema-export", "schema-check"}:
+            with schema_snapshot.maintenance_lock(settings):
+                if args.action == "schema-check":
+                    schema_snapshot.verify(settings, ROOT / "sql" / "schema.sql")
+                    print("Committed schema.sql matches migration history.")
+                else:
+                    with psycopg.connect(
+                        **settings.connection_options(maintenance=True)
+                    ) as connection:
+                        row = connection.execute(
+                            "SELECT version_num FROM public.alembic_version"
+                        ).fetchone()
+                    if row is None:
+                        raise ValueError("Target has no applied revision.")
+                    schema_snapshot.publish(
+                        settings, row[0], ROOT / "sql" / "schema.sql"
+                    )
+                    print("Schema SQL generated without upgrading the target.")
         else:
             asyncio.run(check(settings))
+    except PostMigrationError as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(1) from None
     except Exception as exc:
         # Raw connection/SQL exceptions may expose credentials or parameter values.
         print(f"Database {args.action} failed ({type(exc).__name__}).", file=sys.stderr)
