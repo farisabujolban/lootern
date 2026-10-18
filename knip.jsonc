@@ -5,8 +5,8 @@
       "entry": ["scripts/*.{js,mjs,cjs}"],
       "project": ["scripts/**/*.{js,mjs,cjs}"],
       // Python tools belong to uv, outside the JavaScript dependency graph.
-      // The generator invokes Prettier from apps/web, which owns that dependency.
-      "ignoreBinaries": ["uv", "prettier"]
+      // The generator resolves Prettier from apps/web, which owns that dependency.
+      "ignoreBinaries": ["uv"]
     },
     "apps/api": {
       "entry": [],
