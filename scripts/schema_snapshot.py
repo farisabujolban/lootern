@@ -46,6 +46,16 @@ def resolve_revision(settings: Settings, revision: str) -> str:
     return resolved.revision
 
 
+def applied_revision(settings: Settings) -> str:
+    with psycopg.connect(**settings.connection_options(maintenance=True)) as connection:
+        rows = connection.execute(
+            "SELECT version_num FROM public.alembic_version"
+        ).fetchall()
+    if len(rows) != 1:
+        raise ValueError("Target must have exactly one applied revision.")
+    return resolve_revision(settings, rows[0][0])
+
+
 @contextmanager
 def scratch_database(settings: Settings) -> Iterator[Settings]:
     name = f"lootern_schema_{uuid4().hex}"

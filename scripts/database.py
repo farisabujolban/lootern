@@ -149,14 +149,15 @@ def upgrade_and_export(settings: Settings, revision: str = "head") -> None:
             grant_reader(settings)
         except Exception as exc:
             raise PostMigrationError(
-                f"Migration succeeded at {exact}, but reader grants failed. "
+                "Migration succeeded, but reader grants failed. "
                 "Schema export was not attempted. Retry pnpm db:migrate."
             ) from exc
         try:
-            schema_snapshot.publish(settings, exact, ROOT / "sql" / "schema.sql")
+            applied = schema_snapshot.applied_revision(settings)
+            schema_snapshot.publish(settings, applied, ROOT / "sql" / "schema.sql")
         except Exception as exc:
             raise PostMigrationError(
-                f"Migration succeeded at {exact}, but schema-file generation failed. "
+                "Migration succeeded, but schema-file generation failed. "
                 "The previous file was preserved. Retry with pnpm db:schema:export."
             ) from exc
 
@@ -220,16 +221,10 @@ def main() -> None:
                     schema_snapshot.verify(settings, ROOT / "sql" / "schema.sql")
                     print("Committed schema.sql matches migration history.")
                 else:
-                    with psycopg.connect(
-                        **settings.connection_options(maintenance=True)
-                    ) as connection:
-                        row = connection.execute(
-                            "SELECT version_num FROM public.alembic_version"
-                        ).fetchone()
-                    if row is None:
-                        raise ValueError("Target has no applied revision.")
                     schema_snapshot.publish(
-                        settings, row[0], ROOT / "sql" / "schema.sql"
+                        settings,
+                        schema_snapshot.applied_revision(settings),
+                        ROOT / "sql" / "schema.sql",
                     )
                     print("Schema SQL generated without upgrading the target.")
         else:

@@ -176,6 +176,39 @@ def test_successful_upgrade_preserves_rows_revision_and_snapshot(
 
 
 @pytest.mark.integration
+def test_older_upgrade_target_exports_the_actual_applied_revision(
+    empty_database: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database.migrate(empty_database)
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        owner.execute(
+            "INSERT INTO public.game (appid, title) VALUES (100, 'Existing Game')"
+        )
+    monkeypatch.setattr(database, "ROOT", tmp_path)
+    monkeypatch.setattr(database, "migration_config", schema_snapshot.config_for)
+    database.upgrade_and_export(empty_database, "0001_application_schema")
+
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        assert owner.execute(
+            "SELECT version_num FROM public.alembic_version"
+        ).fetchone() == ("0002_discovery_fields",)
+        assert owner.execute("SELECT title FROM public.game").fetchall() == [
+            ("Existing Game",)
+        ]
+    snapshot = tmp_path / "sql" / "schema.sql"
+    schema_snapshot.verify(empty_database, snapshot)
+    assert "short_description text" in snapshot.read_text()
+    assert "CREATE TABLE public.category" in snapshot.read_text()
+    assert "CREATE TABLE public.game_category" in snapshot.read_text()
+
+
+@pytest.mark.integration
 def test_export_is_deterministic_independent_and_restorable(
     database: Settings,
     tmp_path: Path,
