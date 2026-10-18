@@ -19,7 +19,7 @@
     "db:schema:export": "uv run --locked python scripts/database.py schema-export",
     "db:schema:check": "uv run --locked python scripts/database.py schema-check",
     "db:check": "uv run --locked python scripts/database.py check",
-    "verify:push": "sh scripts/check_push.sh",
+    "verify:push": "uv run --locked --no-sync python scripts/check_push.py",
     "test:unit": "pnpm --filter @lootern/api test:unit",
     "test:integration": "uv run --locked python scripts/test_database.py",
     "test:image": "uv run --locked python scripts/check_image.py",

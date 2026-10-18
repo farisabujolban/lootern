@@ -564,6 +564,11 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
 | Build and startup | Frontend build, production-image build, and image startup checks. |
 
+The push runner uses Python on macOS, Linux, and Windows; it does not require
+a separate POSIX shell. On Windows, install Git for Windows for Git and its hooks,
+and use Docker Desktop with Linux containers for database and image checks.
+Tracked text files use LF endings through `.gitattributes`, including generated API types.
+
 Docker must be running. Install the pinned scanner with `pnpm secrets:install`,
 use a full Git checkout, and provide network access for the dependency audit.
 Hooks reuse installed uv, pnpm, and repository-local Gitleaks tools. The runner
