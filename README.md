@@ -615,7 +615,8 @@ pnpm audit:python
 ```
 
 Gitleaks 8.30.0 uses the upstream default rules through `.gitleaks.toml`.
-The installer supports macOS and Linux on x64 and ARM64 and verifies the
+The installer supports macOS and Linux on x64 and ARM64, plus Windows on x64
+and x86. The pinned release has no Windows ARM64 archive. It verifies the
 release archive against a committed SHA-256 value before writing its binary
 to the ignored `.tools/` directory.
 Every scan requires this pinned version and redacts secret values. The staged
