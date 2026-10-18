@@ -1,7 +1,9 @@
 # ADR 001: Separate snapshot metrics from monthly player statistics
 
-Status: Accepted as the initial metrics contract. Tables and loaders remain
-unimplemented; later changes must update this record or link a successor.
+Status: Accepted as the initial metrics contract. Application migrations now
+implement the metrics tables; loaders and analytical queries remain follow-up
+work. See [database access](../design/database-access.md). Later model changes
+must update this record or link a successor.
 
 **Issue / review:** [#37](https://github.com/farisabujolban/lootern/issues/37) · [PR #47](https://github.com/farisabujolban/lootern/pull/47)
 

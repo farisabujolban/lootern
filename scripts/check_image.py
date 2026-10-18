@@ -110,7 +110,7 @@ def check_serving(image: str, environment: dict[str, str]) -> None:
             docker("inspect", "--format", "{{json .Config.Env}}", name)
         )
         require(
-            not any(value.startswith("POC_DB_PASSWORD=") for value in runtime_env),
+            not any(value.startswith("POSTGRES_PASSWORD=") for value in runtime_env),
             "Owner credential reached app.",
         )
         status, headers, page = request(base, "/")
@@ -195,7 +195,11 @@ def check_failure(
                         value and value in logs
                         for key, value in environment.items()
                         if key
-                        in ("POC_READER_PASSWORD", "GOOGLE_API_KEY", "GEMINI_API_KEY")
+                        in (
+                            "LOOTERN_READER_PASSWORD",
+                            "GOOGLE_API_KEY",
+                            "GEMINI_API_KEY",
+                        )
                     ),
                     "Startup logs exposed a credential.",
                 )
@@ -217,13 +221,13 @@ def check_failure(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("image", nargs="?", default="lootern-poc:ci")
+    parser.add_argument("image", nargs="?", default="lootern:ci")
     args = parser.parse_args()
     # Deliberately fake app-only credentials. No valid chat/provider call is made.
     environment = {
-        "POC_READER_PASSWORD": "ci-reader",
+        "LOOTERN_READER_PASSWORD": "ci-reader",
         "GOOGLE_API_KEY": "ci-no-provider-calls",
-        "POC_DB_PORT": "5432",
+        "POSTGRES_PORT": "5432",
     }
     # Valid reader/provider settings must start without any owner credential.
     check_serving(args.image, environment)
@@ -232,16 +236,18 @@ def main() -> None:
     # Provider credentials must not compensate for an empty reader password.
     check_failure(
         args.image,
-        {**environment, "POC_READER_PASSWORD": ""},
-        "Missing POC_READER_PASSWORD",
+        {**environment, "LOOTERN_READER_PASSWORD": ""},
+        "Missing LOOTERN_READER_PASSWORD",
     )
     # An integer outside the port range must fail even when credentials are valid.
-    check_failure(args.image, {**environment, "POC_DB_PORT": "0"}, "greater_than_equal")
+    check_failure(
+        args.image, {**environment, "POSTGRES_PORT": "0"}, "greater_than_equal"
+    )
     # Nonnumeric ports must fail without echoing their raw value in startup logs.
     check_failure(
         args.image,
-        {**environment, "POC_DB_PORT": "invalid-port-sentinel"},
-        "POC_DB_PORT must be an integer",
+        {**environment, "POSTGRES_PORT": "invalid-port-sentinel"},
+        "POSTGRES_PORT must be an integer",
     )
     # Reader credentials must not allow built startup without a provider key.
     check_failure(

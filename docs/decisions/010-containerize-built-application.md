@@ -107,4 +107,8 @@ this rationale in a linked successor ADR.
 
 ## Implementation evidence
 
-The [minimal integration design](../design/database-access.md#container-delivery-for-the-same-experiment) now applies this delivery boundary to the isolated fixture. [Startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker) and [October 14 verification](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/experiments/integration-poc/verification.md#october-14-container-delivery) describe the built image and observed checks. This implements container delivery for the proof of concept, not the full production data/application scope.
+The [minimal integration design](../design/database-access.md#container-delivery) now applies this delivery boundary to the isolated fixture. [Startup instructions](../../README.md#run-the-built-application-in-docker) and [October 14 verification](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/experiments/integration-poc/verification.md#october-14-container-delivery) describe the built image and observed checks. These checks verified the earlier integration application.
+
+The application database transition retains this delivery boundary in root
+`compose.yaml`. The app now uses the configured catalog database; historical
+integration verification above does not verify this transition.

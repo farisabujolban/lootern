@@ -140,7 +140,7 @@ exit 1 when explicitly run with `--blocking warning`; the fixture was removed.
 React Doctor checks several areas already covered by the enforced Hooks and
 JSX accessibility rules. The initial scan found no additional state, effect,
 or accessibility problems and no false positives to retain. Its Fast Refresh
-finding was useful, but one small proof of concept does not establish rule
+finding was useful, but one small application does not establish rule
 accuracy across future chat, history, and rendering behavior. Keep it outside
 the hook and CI for now. Review future findings with behavior tests and browser
 evidence before choosing any blocking rules.

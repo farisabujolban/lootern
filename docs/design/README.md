@@ -8,23 +8,17 @@ of completed behavior.
 
 ## Current implementation and boundaries
 
-The integration proof of concept connects React, FastAPI, a LangChain AI agent,
-Psycopg, and an isolated PostgreSQL fixture with one synthetic Game row. It
-supports schema inspection, empty conversation history, and plain-text answers.
-The built React page and API run in one application image beside the fixture
-database. Fixture migrations and seed loading remain explicit maintenance actions.
+React, FastAPI, a LangChain AI agent, and Psycopg connect to the normal PostgreSQL
+database. The app supports schema inspection, empty history, and plain-text
+answers. Root Alembic configuration implements the
+[agreed ER diagram](../diagrams/README.md#full-proposed-diagram). Setup and migration commands are explicit and load no sample games.
 
-The [chat design](chat-application.md) distinguishes implemented API types,
-request admission, settings, and delivery from proposed search, analytical SQL,
-conversation history, and Markdown answers. The
-[integration design](database-access.md) defines the fixture boundary; its
-[README](../../experiments/integration-poc/README.md) owns setup commands.
-
-The sole game catalog is March 2025 cleaned CSV version 2 under
-[ADR 002](../decisions/002-catalog-source.md). No March loader or complete
-production schema is implemented. Root [schema](../../sql/schema.sql),
-[seed](../../sql/seed.sql), and [query](../../sql/queries.sql) files remain
-placeholders. Source measurements do not establish loaded database contents.
+The [chat design](chat-application.md) covers the API, admission, settings, and
+planned search/analytics. The [database design](database-access.md) owns schema,
+upgrade, and permission boundaries; root [setup](../../README.md#application-setup)
+owns commands. March 2025 cleaned CSV version 2 is the sole catalog under
+[ADR 002](../decisions/002-catalog-source.md).
+Migrations create the schema; generated schema SQL is available. Seed SQL and demonstration queries remain placeholders. Migrated tables do not establish loaded catalog data.
 DLC relationships and analytics are deferred under
 [ADR 003](../decisions/003-defer-dlc.md). Preserve the original proposal and ER
 source as historical records.
@@ -34,7 +28,7 @@ source as historical records.
 | Document | What it owns |
 | --- | --- |
 | [Chat application](chat-application.md) | Request flow, API/UI behavior, tools, execution limits, settings, generated types, and delivery. |
-| [Integration and database access](database-access.md) | Synthetic fixture, restricted access, migration rehearsal, and verification boundaries. |
+| [Integration and database access](database-access.md) | Application schema, restricted access, migration history, and test boundaries. |
 | [Catalog import](catalog-import.md) | March field mappings, loader failures, joins, and first-import validation. |
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |
 | [Price/review comparison](price-review-comparison.md) | Initial snapshot comparison and limits of historical claims. |
@@ -61,6 +55,7 @@ setup and check commands.
 | [008](../decisions/008-use-pnpm-uv-turborepo.md) | Use pnpm, uv, and Turborepo in one repository. |
 | [009](../decisions/009-use-alembic-sql-migrations.md) | Use Alembic with handwritten SQL revisions. |
 | [010](../decisions/010-containerize-built-application.md) | Deliver one built FastAPI/React image beside PostgreSQL. |
+| [011](../decisions/011-unmatched-player-appids.md) | Exclude unmatched monthly observations from PostgreSQL and preserve the original CSV. |
 
 ## Decision tracking
 
@@ -70,7 +65,7 @@ GitHub. A recorded choice does not establish implementation.
 | Decision | Issue |
 | --- | --- |
 | March 2025 catalog — [ADR 002](../decisions/002-catalog-source.md), [import design](catalog-import.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
-| Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
+| Accepted unmatched player-data exclusion, [ADR 011](../decisions/011-unmatched-player-appids.md) | [#36](https://github.com/farisabujolban/lootern/issues/36) |
 | Snapshot metrics and monthly player statistics, [design](metrics.md) and [ADR 001](../decisions/001-metrics-model.md) | [#37](https://github.com/farisabujolban/lootern/issues/37) |
 | Accepted DLC deferral, [ADR 003](../decisions/003-defer-dlc.md) and [design](dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
 | Initial price/review snapshot comparison, [design](price-review-comparison.md) | [#39](https://github.com/farisabujolban/lootern/issues/39) |

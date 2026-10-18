@@ -4,7 +4,7 @@ The game catalog will use `games_march2025_cleaned.csv`, Kaggle version 2,
 as selected in [ADR 002](../decisions/002-catalog-source.md). It contains the
 proposal's example titles and supports discovery queries without a second
 catalog. This design explains the planned import for engineers implementing
-the database. The loader and final schema are not implemented.
+the database. The application schema is implemented; the loader is not.
 
 ## Scope and current behavior
 
@@ -13,8 +13,8 @@ associations using Steam AppIDs as stable identifiers. Join the separate
 monthly-player data by AppID. Fronkon JSON, automatic source fallback, and
 cross-catalog reconciliation are outside this import.
 
-PostgreSQL runs, but `sql/schema.sql`, `sql/seed.sql`, and `sql/queries.sql`
-are placeholders. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
+Alembic implements the application schema and generates `sql/schema.sql`.
+`sql/seed.sql` and `sql/queries.sql` remain placeholders. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
 describes the 2019 source; its semicolon mappings and GBP price provenance do
 not apply to March. The [validator](../../scripts/validate_catalogs.py) profiles
 CSV data and writes evidence; it is not a database loader.
@@ -23,18 +23,17 @@ CSV data and writes evidence; it is not a database loader.
 
 Use the pinned input and hash in [catalog research](../catalog-validation/README.md#reproduce-the-selected-source-validation).
 Parse into a separate cleaning copy, preserving the raw CSV. A relevant field
-subset is sufficient; final field selection and relational mappings remain
-schema work under #23/#27. Do not import all 47 columns solely because they exist.
+subset is sufficient; follow the implemented [schema mapping](../diagrams/schema-design.md). Do not import all 47 columns solely because they exist.
 
 | Source fields | Planned handling |
 | --- | --- |
 | `appid`, `name`, `release_date` | Require positive, unique AppIDs; retain titles and parse ISO dates. Join by AppID rather than title. |
 | `windows`, `mac`, `linux` | Convert explicit `True`/`False` values to booleans; do not use string truthiness. |
-| `developers`, `publishers`, `genres` | Parse serialized lists without executing code. Trim and deduplicate nonblank names; create distinct names and game/name associations. |
+| `developers`, `publishers`, `genres` | Parse serialized lists without executing code. Trim and deduplicate nonblank names; create distinct lookup rows and game/integer-ID associations. |
 | `tags` | Accept a dictionary of tag names/weights or an empty list. Create associations from nonblank names; weights are not review ratings. |
 | `price`, `required_age` | Use decimal prices with unresolved currency. Preserve raw age `-1` and map its analytical value to unknown under a documented rule. |
 | `positive`, `negative` | Keep source counts; derive a count-pair total and positive share only when the denominator is greater than zero. |
-| Separate total/recent review fields | Import only if needed, under distinct names; do not require equality with the count-pair total. |
+| `num_reviews_total`, `pct_pos_total` | Retain as optional exported measurements, distinct from the generated count-pair total. Map missing values and source `-1` sentinels to NULL; validate nonnegative totals and percentages from 0 to 100 without inventing values. |
 | Playtime, owners, `peak_ccu` | Keep catalog snapshots separate from monthly concurrency under ADR 001. Verify March-specific units and ambiguous-zero rules before labeling them. |
 
 Empty collections produce no associations. They do not require discarding the
@@ -76,8 +75,11 @@ Extract AppIDs from SteamCharts URLs in `Valve_Player_Data.csv`. March matches
 cover 11 unmatched AppIDs. Preserve the raw input; do not fabricate games,
 reassign observations, or violate the final foreign key to Game.
 
-Issue #36 still determines whether unmatched observations also belong in a
-database staging table. Catalog adoption does not resolve that question.
+[ADR 011](../decisions/011-unmatched-player-appids.md) resolves #36: exclude
+unmatched observations from PostgreSQL and retain the original CSV for audit.
+No database staging table is required. The loader must reconcile eligible and
+excluded counts, verify the unmatched AppID set, and stop on unexpected input
+differences. The baseline is 4,738 eligible plus 533 excluded = 5,271 source rows.
 Monthly average/peak concurrent players differ from catalog playtime and
 snapshot `peak_ccu`. [ADR 001](../decisions/001-metrics-model.md) records the
 accepted model; March-specific mapping verification remains import work.

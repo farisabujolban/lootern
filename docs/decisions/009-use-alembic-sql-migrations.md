@@ -111,3 +111,23 @@ Revisit if SQLAlchemy becomes an unacceptable maintenance dependency,
 multiple services need a language-independent migration workflow, or schema
 ownership changes to model metadata. A replacement should preserve this
 decision in a linked successor ADR.
+
+## Application implementation status
+
+Root `alembic.ini` and `migrations/` own the application history.
+`0001_application_schema` creates the initial ER schema directly in `public`.
+`0002_discovery_fields` extends it with descriptions and category relationships,
+preserving existing game rows and the original revision.
+`0003_lookup_ids` preserves associations while adding numeric lookup keys.
+`0004_review_source_fields` retains exported review totals and percentages
+independently of the generated count-pair total. Earlier revisions remain
+unchanged; earlier integration migrations remain in Git history.
+`pnpm db:migrate` explicitly upgrades the configured database; startup does not.
+See [database access](../design/database-access.md) for upgrade and test boundaries.
+
+`sql/schema.sql` is generated rather than maintained as a second schema source. Generate a consolidated snapshot from a clean migrated database
+after each successful maintenance upgrade under the
+[schema export contract](../design/database-access.md#schema-export).
+The command implements that contract and distinguishes committed upgrades from
+export failures. Seeds and demonstration queries
+remain separate explicit artifacts.

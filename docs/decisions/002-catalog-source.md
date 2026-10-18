@@ -64,7 +64,8 @@ They preserve the alternatives assessment behind this decision.
 
 Only March catalog records supply game metadata. Retain incomplete games for
 queries they support and report usable coverage. March leaves 11 monthly-player
-AppIDs and 533 observations unmatched; their database treatment remains #36.
+AppIDs and 533 observations unmatched. [ADR 011](011-unmatched-player-appids.md)
+resolves #36 by excluding them from PostgreSQL while preserving the original CSV.
 
 March has 16,872 empty tag collections and 17,055 zero review-count pairs.
 Zero pairs do not establish that Steam has no reviews. Separate exported

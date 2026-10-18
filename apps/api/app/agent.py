@@ -64,7 +64,7 @@ class ChatService:
 
         @tool
         async def get_database_schema_tool() -> dict[str, Any]:
-            """Read the available fixture table columns and keys from PostgreSQL."""
+            """Read the available application table columns and keys from PostgreSQL."""
             result = await get_database_schema(self.settings)
             calls.append(result)
             return result.model_dump()
@@ -80,7 +80,7 @@ class ChatService:
             model=self.model,
             tools=[get_database_schema_tool],
             system_prompt=(
-                "You are Lootern's schema proof of concept. Call get_database_schema "
+                "You are Lootern's database assistant. Call get_database_schema "
                 "once, then answer the user's question using only its result. "
                 "Describe table names, columns, and keys concisely using plain text, not Markdown. Do not invent "
                 "game rows, measurements, or additional capabilities. Explain that "
