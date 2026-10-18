@@ -55,6 +55,28 @@ def test_file_and_process_precedence(
     assert Settings.load().reader_password.get_secret_value() == "root-reader"
 
 
+def test_windows_environment_normalization_preserves_process_overrides(
+    monkeypatch: pytest.MonkeyPatch, isolated_settings: Path
+) -> None:
+    # Reproduce Pydantic's Windows normalization on every CI platform.
+    monkeypatch.setattr(
+        "pydantic_settings.sources.providers.env._environ_is_case_insensitive",
+        lambda: True,
+    )
+    (isolated_settings / ".env").write_text(
+        "LOOTERN_READER_PASSWORD=file-reader\nPOSTGRES_HOST=file-host\n"
+        "GOOGLE_API_KEY=file-google\n"
+    )
+    monkeypatch.setenv("LOOTERN_READER_PASSWORD", "process-reader")
+    monkeypatch.setenv("POSTGRES_HOST", "")
+    monkeypatch.setenv("GOOGLE_API_KEY", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "process-gemini")
+    settings = Settings.load()
+    assert settings.reader_password.get_secret_value() == "process-reader"
+    assert settings.host == "127.0.0.1"
+    assert settings.api_key.get_secret_value() == "process-gemini"
+
+
 @pytest.mark.parametrize("google", [None, "", "google-key"])
 @pytest.mark.parametrize("gemini", [None, "", "gemini-key"])
 def test_provider_key_fallback(

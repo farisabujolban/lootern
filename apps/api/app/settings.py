@@ -1,3 +1,4 @@
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TypedDict, cast
@@ -9,7 +10,6 @@ from pydantic_settings import (
     PydanticBaseSettingsSource,
     SettingsConfigDict,
 )
-from pydantic_settings.sources import EnvSettingsSource
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -31,7 +31,9 @@ class _ApplicationSource(DotEnvSettingsSource):
         # process GEMINI_API_KEY would incorrectly outrank a dotenv GOOGLE_API_KEY.
         values = {
             **super()._load_env_vars(),
-            **EnvSettingsSource(self.settings_cls, case_sensitive=True).env_vars,
+            # Preserve OS-provided names. Pydantic lowercases them on Windows,
+            # which would cause the uppercase-only filter below to discard them.
+            **os.environ,
         }
         # A bare dotenv entry overrides lower sources just like an empty value.
         # Keep the existing uppercase-only environment names. Python field names
