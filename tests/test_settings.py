@@ -77,6 +77,20 @@ def test_windows_environment_normalization_preserves_process_overrides(
     assert settings.api_key.get_secret_value() == "process-gemini"
 
 
+@pytest.mark.parametrize("case_insensitive", [False, True])
+def test_process_source_preserves_pydantic_empty_value_preprocessing(
+    monkeypatch: pytest.MonkeyPatch, isolated_settings: Path, case_insensitive: bool
+) -> None:
+    monkeypatch.setattr(
+        "pydantic_settings.sources.providers.env._environ_is_case_insensitive",
+        lambda: case_insensitive,
+    )
+    monkeypatch.setitem(Settings.model_config, "env_ignore_empty", True)
+    (isolated_settings / ".env").write_text("LOOTERN_READER_PASSWORD=file-reader\n")
+    monkeypatch.setenv("LOOTERN_READER_PASSWORD", "")
+    assert Settings.load().reader_password.get_secret_value() == "file-reader"
+
+
 @pytest.mark.parametrize("google", [None, "", "google-key"])
 @pytest.mark.parametrize("gemini", [None, "", "gemini-key"])
 def test_provider_key_fallback(
