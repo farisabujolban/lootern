@@ -1,10 +1,25 @@
 """Local setup must preserve existing configuration and never add test data."""
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from scripts import database
+
+
+def test_maintenance_command_runs_outside_repository(tmp_path: Path) -> None:
+    # Exercise the documented script entry point, which pytest imports bypass.
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, str(database.ROOT / "scripts" / "database.py"), "--help"],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert "schema-check" in result.stdout
+    assert "schema-export" in result.stdout
 
 
 def test_setup_adds_only_a_missing_reader_password(
