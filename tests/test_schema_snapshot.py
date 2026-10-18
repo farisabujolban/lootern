@@ -1,12 +1,14 @@
 """Schema publication must not corrupt a prior file or misreport a committed upgrade."""
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import psycopg
 import pytest
+from alembic.config import Config
 from app.settings import Settings
 
 from scripts import database, schema_snapshot
@@ -106,6 +108,74 @@ def test_post_commit_export_failure_is_explicit_and_does_not_undo_migration(
         assert connection.execute(
             "SELECT version_num FROM public.alembic_version"
         ).fetchone() == ("0001_application_schema",)
+
+
+@pytest.mark.integration
+def test_successful_upgrade_preserves_rows_revision_and_snapshot(
+    empty_database: Settings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database.migrate(empty_database)
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        owner.execute("INSERT INTO public.game VALUES (100, 'Existing Game')")
+        assert owner.execute(
+            "SELECT version_num FROM public.alembic_version"
+        ).fetchone() == ("0001_application_schema",)
+
+    # Add a real successor only to the test's migration directory. Database writes
+    # and schema export still run through the actual maintenance implementation.
+    migrations = tmp_path / "migrations"
+    shutil.copytree(database.ROOT / "migrations", migrations)
+    (migrations / "versions" / "0002_description.py").write_text(
+        'from alembic import op\nrevision = "0002_description"\n'
+        'down_revision = "0001_application_schema"\n'
+        "def upgrade():\n"
+        '    op.execute("ALTER TABLE public.game ADD COLUMN short_description TEXT")\n'
+        "def downgrade():\n"
+        '    raise RuntimeError("Unsupported test downgrade")\n'
+    )
+
+    def configuration(settings: Settings) -> Config:
+        config = Config()
+        config.set_main_option("script_location", str(migrations))
+        config.attributes["settings"] = settings
+        return config
+
+    monkeypatch.setattr(database, "ROOT", tmp_path)
+    monkeypatch.setattr(database, "migration_config", configuration)
+    monkeypatch.setattr(schema_snapshot, "config_for", configuration)
+    database.upgrade_and_export(empty_database)
+    snapshot = tmp_path / "sql" / "schema.sql"
+    assert "short_description text" in snapshot.read_text()
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        assert owner.execute(
+            "SELECT appid, title, short_description FROM public.game"
+        ).fetchall() == [(100, "Existing Game", None)]
+        assert owner.execute(
+            "SELECT version_num FROM public.alembic_version"
+        ).fetchone() == ("0002_description",)
+        owner.execute(
+            "UPDATE public.game SET short_description = %s WHERE appid = %s",
+            ("Preserve this description", 100),
+        )
+
+    database.upgrade_and_export(empty_database)
+    schema_snapshot.verify(empty_database, snapshot)
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        assert owner.execute(
+            "SELECT version_num FROM public.alembic_version"
+        ).fetchone() == ("0002_description",)
+    with psycopg.connect(**empty_database.connection_options()) as reader:
+        assert reader.execute(
+            "SELECT appid, title, short_description FROM public.game"
+        ).fetchall() == [(100, "Existing Game", "Preserve this description")]
 
 
 @pytest.mark.integration
