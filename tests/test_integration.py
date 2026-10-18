@@ -80,7 +80,7 @@ def test_failed_migration_rolls_back_ddl_and_revision(
     shutil.copytree(ROOT / "migrations", tmp_path / "migrations")
     (tmp_path / "migrations" / "versions" / "0003_failure.py").write_text(
         'from alembic import op\nrevision="0003_failure"\n'
-        'down_revision="0002_discovery_fields"\n'
+        'down_revision="0003_lookup_ids"\n'
         "def upgrade():\n"
         '    op.execute("CREATE TABLE public.must_rollback (id INT)")\n'
         '    op.execute("SELECT missing_column FROM public.game")\n'
@@ -99,7 +99,7 @@ def test_failed_migration_rolls_back_ddl_and_revision(
         revision = connection.execute(
             "SELECT version_num FROM public.alembic_version"
         ).fetchone()
-        assert revision is not None and revision[0] == "0002_discovery_fields"
+        assert revision is not None and revision[0] == "0003_lookup_ids"
 
 
 def test_unknown_revision_is_preserved_without_restamping(
@@ -199,7 +199,7 @@ def test_schema_rejects_invalid_catalog_and_metrics_values(database: Settings) -
             ("INSERT INTO public.game (appid, title) VALUES (0, 'Invalid')", ()),
             ("INSERT INTO public.game (appid, title) VALUES (101, ' ')", ()),
             ("INSERT INTO public.genre (name) VALUES ('')", ()),
-            ("INSERT INTO public.game_genre VALUES (999, 'Missing')", ()),
+            ("INSERT INTO public.game_genre (appid, genre_id) VALUES (999, -1)", ()),
             (
                 "INSERT INTO public.review (appid, positive_review_count, negative_review_count) VALUES (100, -1, 0)",
                 (),
