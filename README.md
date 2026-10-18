@@ -126,6 +126,47 @@ assigned review, submit an overall demo rating from 0 to 10 and a comment in
 Canvas Peer Review containing the rating, at least one strength, at least one
 weakness, and at least one suggestion for the proposal.
 
+## Development environment
+
+Supported development environments are macOS, Linux, and WSL 2 on Windows.
+Windows contributors must run repository commands and Git hooks inside WSL 2
+using Linux-installed tools. Native Windows execution is outside the supported scope.
+
+### Windows setup with WSL 2
+
+1. Install WSL with Ubuntu from an administrator PowerShell terminal:
+
+   ```powershell
+   wsl --install -d Ubuntu
+   ```
+
+   Restart if prompted, finish Ubuntu setup, and use `wsl --list --verbose` to
+   confirm Ubuntu uses version 2. To convert an existing Ubuntu installation,
+   run `wsl --set-version Ubuntu 2` from PowerShell.
+2. Install Docker Desktop and select its WSL 2 backend with Linux containers.
+   Under **Settings > Resources > WSL Integration**, enable Ubuntu integration.
+   The schema export and restore checks use `--network host`; they also require
+   Docker Desktop 4.34 or later with **Settings > Resources > Network > Enable
+   host networking** enabled. Apply the settings and restart Docker Desktop.
+3. Clone the repository into Ubuntu's Linux filesystem, for example
+   `~/projects/lootern`. Keep the checkout there for filesystem performance and
+   file-change notifications. See [Docker's WSL 2 guidance](https://docs.docker.com/desktop/features/wsl/best-practices/).
+4. Install Git, uv, Node, and pnpm inside Ubuntu using the versions and locked
+   setup commands in [application setup](#application-setup) and
+   [Git hooks and commit messages](#git-hooks-and-commit-messages).
+   Run all subsequent commands from the repository root in Ubuntu, including
+   dependency installation, Git hook installation, tests, commits, and pushes.
+   Recreate `.venv` and `node_modules` with those setup commands when moving
+   an existing checkout from Windows; use a fresh clone to avoid reusing
+   Windows-installed dependencies.
+5. Confirm `docker info` works from Ubuntu, then follow
+   [first-time database setup](#first-time-setup) and [application setup](#application-setup).
+   Run `pnpm verify:push` from Ubuntu to verify the complete development setup.
+
+See Microsoft's [WSL installation instructions](https://learn.microsoft.com/en-us/windows/wsl/install)
+and Docker's [WSL integration](https://docs.docker.com/desktop/features/wsl/)
+and [host networking instructions](https://docs.docker.com/engine/network/drivers/host/).
+
 ## Run the database
 
 The Docker setup is merged into `main`. It uses the official PostgreSQL
@@ -484,6 +525,8 @@ uv run --locked vulture
 uv run --locked python scripts/verify_python_checks.py
 ```
 
+Ruff's `PTH` rules enforce pathlib alternatives for supported filesystem operations;
+they do not guarantee that filenames, external tools, or scripts work on every OS.
 The Ruff configuration targets Python 3.10-compatible syntax and excludes
 downloaded data and Markdown; SQL is outside these checks. See the
 [verification workflow](#git-hooks-and-commit-messages) for pre-push and CI coverage.
@@ -520,8 +563,8 @@ has one S603 exception for its fixed checker modules and temporary fixtures.
 
 The enforcement script verifies valid fixtures first, then requires expected
 diagnostics for invalid application types, untyped function bodies, missing
-annotations, all four dependency violation classes, naming, complexity, security, and
-unused Python code. It removes its temporary application files even on failure.
+annotations, all four dependency violation classes, naming, complexity, security,
+pathlib, and unused Python code. It removes its temporary application files even on failure.
 These checks implement the Python contracts and workflow under ADRs
 [006](docs/decisions/006-use-fastapi.md) and
 [008](docs/decisions/008-use-pnpm-uv-turborepo.md).
@@ -561,6 +604,8 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python dependency audit. |
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
 | Build and startup | Frontend build, production-image build, and image startup checks. |
+
+Tracked text files use LF endings through `.gitattributes`, including generated API types.
 
 Docker must be running. Install the pinned scanner with `pnpm secrets:install`,
 use a full Git checkout, and provide network access for the dependency audit.

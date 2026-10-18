@@ -143,7 +143,7 @@ def publish(settings: Settings, revision: str, target: Path) -> None:
             output.write(content)
             output.flush()
             os.fsync(output.fileno())
-        os.replace(temporary, target)
+        temporary.replace(target)
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
