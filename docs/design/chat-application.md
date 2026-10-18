@@ -613,7 +613,7 @@ delivery. Test an upgrade with existing rows as well as creation on an empty
 database, and ensure a repeat upgrade at the current revision makes no changes.
 The independent schema check regenerates normalized SQL with a pinned client;
 restore checks also verify the resulting schema is usable. The
-[export contract](database-access.md#source-aware-schema-and-schema-export) owns
+[export contract](database-access.md#schema-export) owns
 atomic replacement, committed-upgrade failure reporting, and export-only retries.
 
 Inspect existing database state before applying the initial revision. If data

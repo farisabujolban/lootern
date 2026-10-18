@@ -11,32 +11,24 @@ command. Schema inspection does not establish catalog coverage.
 ## Schema and data boundaries
 
 Revision `0003_application_schema` implements the relational mapping of the
-[combined model](../diagrams/README.md#full-proposed-diagram), the
-[March import design](catalog-import.md), [metrics contract](metrics.md), and
-[DLC deferral](../decisions/003-defer-dlc.md). Application tables live in `public`.
+[agreed ER diagram](../diagrams/README.md#full-proposed-diagram), with the
+[metrics contract](metrics.md) and [DLC deferral](../decisions/003-defer-dlc.md). Application tables live in `public`.
 
 | Tables | Implemented keys and representation |
 | --- | --- |
-| `game` | Positive Steam `appid` primary key, nonblank `title`; nullable release date, Windows/macOS/Linux booleans, nonnegative decimal price, optional currency, and nonnegative age. |
+| `game` | Positive Steam `appid` primary key, nonblank `title`; nullable release date, Windows/macOS/Linux booleans, nonnegative decimal price and nonnegative age. |
 | `genre`, `tag`, `developer`, `publisher` | Trimmed, nonblank name primary keys; company matching is exact. |
-| `game_genre`, `game_tag`, `game_developer`, `game_publisher` | Composite game/name primary keys and foreign keys; nullable nonnegative tag weight. |
+| `game_genre`, `game_tag`, `game_developer`, `game_publisher` | Composite game/name primary keys and foreign keys. |
 | `source_snapshot` | Generated identifier; unique source-name/file-SHA-256 pair; source URL, optional version/download/observation times, import timestamp. |
-| `review` | One game/source-artifact pair; nonnegative positive/negative counts; generated count-pair total. Separate exported totals are not conflated with this value. |
+| `review` | One row per game; nonnegative positive/negative counts and a generated total. |
 | `game_snapshot_metrics` | One game/source-artifact pair; nullable nonnegative minute values, independent quality reasons, paired nullable owner bounds with lower <= upper. |
 | `monthly_player_stats` | Game/first-of-month primary key; source foreign key, nullable nonnegative average/peak concurrency, average <= peak when both are known. |
 
-Unknown release/platform/price/age values remain NULL. The loader must preserve
-raw age `-1` and map the analytical age to NULL. Currency is unknown unless
-independently verified; no USD assumption is encoded. A price is a selected
-catalog value, not historical price observations.
-
-Playtime values are populated only when definitions and units are verified.
-NULL minute values require a reason from the metrics contract; verified
-measurements, including zero, have no missingness reason. Owner bounds are
-both NULL or both present and ordered. Missing monthly values remain NULL;
-missing months remain absent rows. Monthly conflicts and catalog provenance follow the import contract. Unmatched
-monthly rows are excluded from PostgreSQL; derived trend/ranking tools remain
-analysis work. No DLC table or relationship is introduced.
+Unknown release/platform/price/age values remain NULL. Snapshot and monthly
+measurements have distinct keys and foreign keys to SourceSnapshot, as agreed
+in the diagram. Review belongs to Game; its total is generated from the positive
+and negative counts. Lookup names are primary keys, and each Game relationship
+uses a composite game/name key. No DLC relationship is introduced.
 
 The new revision contains its own fixed SQL. It does not import current
 application table definitions or mutable SQL files. Application query access
@@ -154,15 +146,7 @@ The application database transition does not refresh historical live-provider ev
 Record new verification results in the relevant PR, identifying the tested
 commit, commands, platform, live-provider use, and any untested boundaries.
 
-## Source-aware schema and schema export
-
-[ADR 011](../decisions/011-source-aware-imports.md) and the
-[import contract](catalog-import.md#agreed-import-contract) define revision 0004.
-The schema inventory above describes historical revision 0003. The current
-[relational mapping](../diagrams/schema-design.md) records revision 0004, which introduces numeric lookup IDs, artifact-specific tag votes, exported
-review fields, import journals/staging, catalog provenance/selection, and active
-measurement views. Junction rows cascade with their game/lookup; foreign keys to
-reviews, metrics, monthly measurements, and source history block unsafe deletion.
+## Schema export
 
 After a successful target upgrade, resolve its exact applied revision and rebuild
 that revision from migration history in a fresh, uniquely named temporary database.
@@ -179,7 +163,7 @@ failure must return nonzero and explicitly say the migration succeeded but schem
 file generation failed, preserving the previous file. A separate export command
 retries without upgrading the target. An independent check regenerates expected
 SQL from migration head and compares the committed file without modifying it.
-Serialize migration/export/import maintenance to prevent interleaved replacements.
+Serialize migration/export maintenance to prevent interleaved replacements.
 
 Acceptance checks include shorter-file replacement with a stale trailing marker,
 export failure preserving the previous file after a committed upgrade, export-only

@@ -10,14 +10,14 @@ of completed behavior.
 
 React, FastAPI, a LangChain AI agent, and Psycopg connect to the normal PostgreSQL
 database. The app supports schema inspection, empty history, and plain-text
-answers. Root Alembic configuration and immutable revisions implement the catalog
-schema. Setup and migration commands are explicit and load no sample games.
+answers. Root Alembic configuration implements the
+[agreed ER diagram](../diagrams/README.md#full-proposed-diagram). Setup and migration commands are explicit and load no sample games.
 
 The [chat design](chat-application.md) covers the API, admission, settings, and
 planned search/analytics. The [database design](database-access.md) owns schema,
 upgrade, and permission boundaries; root [setup](../../README.md#application-setup)
 owns commands. March 2025 cleaned CSV version 2 is the sole catalog under
-[ADR 002](../decisions/002-catalog-source.md), with catalog/monthly loaders deferred under the source-aware import contract.
+[ADR 002](../decisions/002-catalog-source.md).
 Migrations create the schema; generated schema SQL is available. Seed SQL and demonstration queries remain placeholders. Migrated tables do not establish loaded catalog data.
 DLC relationships and analytics are deferred under
 [ADR 003](../decisions/003-defer-dlc.md). Preserve the original proposal and ER
@@ -55,7 +55,6 @@ setup and check commands.
 | [008](../decisions/008-use-pnpm-uv-turborepo.md) | Use pnpm, uv, and Turborepo in one repository. |
 | [009](../decisions/009-use-alembic-sql-migrations.md) | Use Alembic with handwritten SQL revisions. |
 | [010](../decisions/010-containerize-built-application.md) | Deliver one built FastAPI/React image beside PostgreSQL. |
-| [011](../decisions/011-source-aware-imports.md) | Preserve source measurements, stage incomplete/conflicting records, and reprocess explicitly. |
 
 ## Decision tracking
 

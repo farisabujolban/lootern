@@ -1,9 +1,5 @@
 # ER diagram comparison
 
-The [current relational mapping](schema-design.md) records revision 0004, including
-numeric lookup keys, artifact-specific reviews/tags, and maintenance staging.
-The conceptual comparisons below preserve the earlier model and decision history.
-
 Compare the [original](#original-diagram) with the [full proposed diagram](#full-proposed-diagram).
 Mermaid source files: [original](er-diagram-original.mmd) and [proposed](er-diagram-proposed.mmd).
 

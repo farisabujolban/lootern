@@ -119,7 +119,7 @@ def test_failed_migration_rolls_back_ddl_and_revision(
     shutil.copytree(ROOT / "migrations", tmp_path / "migrations")
     (tmp_path / "migrations" / "versions" / "0004_failure.py").write_text(
         'from alembic import op\nrevision="0004_failure"\n'
-        'down_revision="0004_source_imports"\n'
+        'down_revision="0003_application_schema"\n'
         "def upgrade():\n"
         '    op.execute("CREATE TABLE public.must_rollback (id INT)")\n'
         '    op.execute("SELECT missing_column FROM public.game")\n'
@@ -138,7 +138,7 @@ def test_failed_migration_rolls_back_ddl_and_revision(
         revision = connection.execute(
             "SELECT version_num FROM public.alembic_version"
         ).fetchone()
-        assert revision is not None and revision[0] == "0004_source_imports"
+        assert revision is not None and revision[0] == "0003_application_schema"
 
 
 @pytest.mark.asyncio
@@ -215,8 +215,11 @@ def test_schema_rejects_invalid_catalog_and_metrics_values(database: Settings) -
             ("INSERT INTO public.game (appid, title) VALUES (0, 'Invalid')", ()),
             ("INSERT INTO public.game (appid, title) VALUES (101, ' ')", ()),
             ("INSERT INTO public.genre (name) VALUES ('')", ()),
-            ("INSERT INTO public.game_genre VALUES (999, -1)", ()),
-            ("INSERT INTO public.review VALUES (100, %s, -1, 0)", (source_id,)),
+            ("INSERT INTO public.game_genre VALUES (999, 'Missing')", ()),
+            (
+                "INSERT INTO public.review (appid, positive_review_count, negative_review_count) VALUES (100, -1, 0)",
+                (),
+            ),
             (
                 "INSERT INTO public.monthly_player_stats VALUES (100, '2025-01-02', 1, 2, %s)",
                 (source_id,),
@@ -249,11 +252,10 @@ def test_schema_rejects_invalid_catalog_and_metrics_values(database: Settings) -
             (source_id,),
         )
         owner.execute(
-            "INSERT INTO public.review (appid, source_snapshot_id, positive_review_count, negative_review_count) VALUES (100, %s, 0, 0)",
-            (source_id,),
+            "INSERT INTO public.review (appid, positive_review_count, negative_review_count) VALUES (100, 0, 0)",
         )
         assert owner.execute(
-            "SELECT count_pair_total FROM public.review"
+            "SELECT total_review_count FROM public.review"
         ).fetchone() == (0,)
 
 

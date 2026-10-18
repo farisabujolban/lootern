@@ -3,10 +3,8 @@
 The game catalog will use `games_march2025_cleaned.csv`, Kaggle version 2,
 as selected in [ADR 002](../decisions/002-catalog-source.md). It contains the
 proposal's example titles and supports discovery queries without a second
-catalog. This design describes the planned import for engineers implementing the
-loaders.
-Root Alembic revisions implement the catalog schema. Catalog/monthly loaders
-and seed loading are deferred; the contract below is not executable import behavior.
+catalog. This design explains the planned import for engineers implementing
+the database. The loader and final schema are not implemented.
 
 ## Scope and current behavior
 
@@ -15,9 +13,8 @@ associations using Steam AppIDs as stable identifiers. Join the separate
 monthly-player data by AppID. Fronkon JSON, automatic source fallback, and
 cross-catalog reconciliation are outside this import.
 
-Migrations create the relational catalog schema in `public`, and the schema
-snapshot is generated separately. Seed and demonstration SQL remain placeholders.
-See the [database design](database-access.md) for implemented fields and constraints. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
+PostgreSQL runs, but `sql/schema.sql`, `sql/seed.sql`, and `sql/queries.sql`
+are placeholders. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
 describes the 2019 source; its semicolon mappings and GBP price provenance do
 not apply to March. The [validator](../../scripts/validate_catalogs.py) profiles
 CSV data and writes evidence; it is not a database loader.
@@ -26,8 +23,8 @@ CSV data and writes evidence; it is not a database loader.
 
 Use the pinned input and hash in [catalog research](../catalog-validation/README.md#reproduce-the-selected-source-validation).
 Parse into a separate cleaning copy, preserving the raw CSV. A relevant field
-subset is sufficient; the implemented fields are listed in [database access](database-access.md).
-Additional mappings remain import work under #23/#27. Do not import all 47 columns solely because they exist.
+subset is sufficient; final field selection and relational mappings remain
+schema work under #23/#27. Do not import all 47 columns solely because they exist.
 
 | Source fields | Planned handling |
 | --- | --- |
@@ -53,8 +50,9 @@ free-to-play definitions remain #40.
 
 ## Data flow and failures
 
-The planned loader must check the fingerprint, parse records, validate selected
-fields, and prepare games plus deduplicated associations before inserting them. For example, Stardew Valley's AppID 413150
+The planned loader checks the fingerprint, parses records, validates selected
+fields, and prepares games plus deduplicated associations. It then inserts
+them according to the final schema. For example, Stardew Valley's AppID 413150
 identifies one game; its genre and tag names create association rows rather
 than storing a literal collection in a relational field.
 
@@ -78,9 +76,8 @@ Extract AppIDs from SteamCharts URLs in `Valve_Player_Data.csv`. March matches
 cover 11 unmatched AppIDs. Preserve the raw input; do not fabricate games,
 reassign observations, or violate the final foreign key to Game.
 
-Unmatched monthly observations are excluded from PostgreSQL and retained only in
-the unmodified source CSV. Report their AppIDs and counts. Do not create staging
-rows for them. This follows the separately merged unmatched-AppID ADR.
+Issue #36 still determines whether unmatched observations also belong in a
+database staging table. Catalog adoption does not resolve that question.
 Monthly average/peak concurrent players differ from catalog playtime and
 snapshot `peak_ccu`. [ADR 001](../decisions/001-metrics-model.md) records the
 accepted model; March-specific mapping verification remains import work.
@@ -92,7 +89,7 @@ The [validation appendix](../catalog-validation/README.md) records source
 counts, collection/type parsing, query coverage, and unresolved semantics.
 These are source checks, not evidence of a successful database import.
 
-Using the migrated schema and agreed field selection, implement the March loader
+After finalizing the schema and field selection, implement the March loader
 and verify in a disposable PostgreSQL database:
 
 - Game counts reconcile to 89,618 input records or explicitly reported
@@ -102,7 +99,7 @@ and verify in a disposable PostgreSQL database:
 - The exact post-2020 Strategy count-pair query reproduces 2,856 candidates
   using the same source fields and eligibility rules.
 - The monthly join reproduces 87 matched AppIDs and 4,738 observations;
-  unmatched records are reported and excluded from PostgreSQL.
+  unmatched handling follows #36.
 - Zero denominators produce unknown percentages, reruns avoid duplicates,
   and a failed load leaves no partial committed game/association load.
 
@@ -110,78 +107,3 @@ Then update the midterm report with actual schema, loaded counts, exclusions,
 and SQL results. Preserve existing setup and volumes. Import duration and
 resource use need measurement; this design claims no performance advantage.
 Revisit ADR 002 if usable coverage or measured effort fails the project's needs.
-
-## Agreed import contract
-
-[ADR 011](../decisions/011-source-aware-imports.md) owns source retention and
-reprocessing rationale. Schema tables and views support this contract; loader
-behavior remains deferred. A migrated schema does not establish imported catalog
-data. The primary readers are teammates implementing and reviewing the database.
-
-Use generated INTEGER lookup IDs and unique trimmed names for developers,
-publishers, genres, and tags. Exact source labels are not verified corporate
-identities. Use Steam AppID BIGINT for game identity. Current game metadata and
-price identify their supplying catalog artifact. One active catalog supplies
-application-facing review, tag, and snapshot-metric views; those views must not
-join measurements from different artifacts. Historical metadata comparisons are
-outside scope.
-
-Keep game/tag membership and optional integer `source_tag_votes` under
-`(appid, tag_id, source_snapshot_id)`. Votes are source measurements, not algorithm
-weights. Require nonnegative review count pairs, generate `count_pair_total`,
-and retain optional `num_reviews_total` and `pct_pos_total` separately. Derive
-positive share with decimal arithmetic and NULL for a zero denominator. Never
-require exported totals to equal the count-pair sum. Preserve raw -1 sentinels;
-use analytical NULL for age/exported review fields. Unverified playtime definitions
-and ambiguous zero owner intervals remain unknown with source-specific reasons.
-Currency and observation dates remain unknown until supported by evidence.
-
-### Import lifecycle and failure boundaries
-
-1. Verify the selected source's pinned hash and required structure before loading.
-   Future production commands must accept the selected March v2 and monthly v1
-   artifacts; synthetic tests must not claim source coverage.
-2. Acquire the maintenance lock. Register the artifact and an import attempt with
-   a processing version. Preserve the original file outside Git. A successful
-   identical artifact/version rerun does no analytical work. Reprocessing requires
-   an explicit option and records a distinct execution.
-3. Parse with safe literal parsing and explicit types. Missing optional collections
-   create no associations; malformed required identifiers/structures abort loading.
-   Record fatal reasons without exposing credentials. For incomplete count pairs,
-   preserve all review source fields in staging and retain the game.
-4. Apply eligible analytical changes in one transaction. A conflict aborts that
-   file's analytical changes; journal and staged conflict evidence survive. Expected
-   incomplete optional measurements can be staged while other valid rows load.
-   Catalog metadata is updated only as part of selecting that catalog, never by an
-   unrelated monthly import. Reader permissions exclude journals and staging.
-5. Monthly imports join AppID only. Report and exclude unmatched records without
-   staging them. Equal existing values are harmless; differing accepted values are
-   staged and never silently overwritten. An explicit correction must name the
-   existing source artifact and is conditional on that identity still matching.
-6. Commit the analytical load and successful attempt together, then report input,
-   accepted, excluded, staged, and conflicting counts. A failed attempt remains
-   identifiable and retryable. Failed activation leaves the previous active catalog.
-
-SourceSnapshot identifies bytes and provenance, not an execution. ImportAttempt
-records each execution, processing version, state, counts, and failure reason.
-ImportStaging stores source row, AppID if parseable, original selected fields,
-reason, and attempt reference. It must not require a Game foreign key. Original
-raw files retain all fields, including deferred metadata, DLC, and catalog peak CCU.
-
-### Delivery and acceptance
-
-The contract, schema revisions, and schema export/check commands are implemented.
-Next add typed parsers and transactional loaders, then verify failure handling
-and a disposable full-source load. Keep already
-applied migrations unchanged. Existing unprovenanced tag votes must cause an
-explicit upgrade failure rather than be assigned a fabricated source. Inspect
-and resolve that legacy condition before retrying; never reset a populated DB.
-
-Verify source-specific tag/review retention and active views; numeric IDs and
-unique names; junction cascades and protected measurement/source history; missing
-metadata; independent monthly nulls; incomplete-review staging; fatal rollback;
-conflict preservation; conditional corrections; ordinary no-ops; explicit
-reprocessing; reader exclusion; and reconciliation against pinned source coverage.
-Raw files and existing settings/volumes must remain unchanged. The six optional
-fields remain deferred. Store seed SQL and demonstration queries separately from
-schema migrations; bulk catalog loading needs a later explicit loader command.

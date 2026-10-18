@@ -1,75 +1,67 @@
-"""Catalog schema constraints and safe lookup upgrades, without CSV loading."""
+"""Check the agreed ER relations and measurement constraints."""
 
 import psycopg
 import pytest
 from app.settings import Settings
-from psycopg import sql
+from app.tools import get_database_schema
 
 from scripts.database import migrate
 
 pytestmark = pytest.mark.integration
 
 
-def test_source_measurements_and_active_views(database: Settings) -> None:
-    # These rows exercise DDL and views only; no source-file parsing is involved.
-    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
-        sources = owner.execute(
-            "INSERT INTO public.source_snapshot (source_name, source_url, file_sha256) "
-            "VALUES ('first', 'https://example.test/first', repeat('a', 64)), "
-            "('second', 'https://example.test/second', repeat('b', 64)) "
-            "RETURNING source_snapshot_id"
-        ).fetchall()
-        first, second = (row[0] for row in sources)
-        tag = owner.execute(
-            "INSERT INTO public.tag (name) VALUES ('Strategy') RETURNING tag_id"
-        ).fetchone()
-        assert tag is not None and isinstance(tag[0], int)
-        for source, votes, positive in ((first, 12, 9), (second, 20, 8)):
-            owner.execute(
-                "INSERT INTO public.game_tag VALUES (100, %s, %s, %s)",
-                (votes, tag[0], source),
+@pytest.mark.asyncio
+async def test_schema_matches_agreed_er_diagram(empty_database: Settings) -> None:
+    migrate(empty_database)
+    metadata = await get_database_schema(empty_database)
+    expected = {
+        "game": "appid title release_date windows mac linux price required_age",
+        "genre": "name",
+        "tag": "name",
+        "developer": "name",
+        "publisher": "name",
+        "game_genre": "appid genre_name",
+        "game_tag": "appid tag_name",
+        "game_developer": "appid developer_name",
+        "game_publisher": "appid publisher_name",
+        "review": "appid positive_review_count negative_review_count total_review_count",
+        "source_snapshot": "source_snapshot_id source_name source_url dataset_version file_sha256 downloaded_at imported_at observed_at",
+        "game_snapshot_metrics": "appid source_snapshot_id average_playtime_minutes median_playtime_minutes owners_lower owners_upper average_playtime_quality median_playtime_quality",
+        "monthly_player_stats": "appid month avg_concurrent_players peak_concurrent_players source_snapshot_id",
+    }
+    assert {table.name for table in metadata.tables} == set(expected)
+    for table in metadata.tables:
+        assert {column.name for column in table.columns} == set(
+            expected[table.name].split()
+        )
+        if table.name in {"genre", "tag", "developer", "publisher"}:
+            primary_key = "PRIMARY KEY (name)"
+        elif table.name in {"game", "review"}:
+            primary_key = "PRIMARY KEY (appid)"
+        elif table.name == "source_snapshot":
+            primary_key = "PRIMARY KEY (source_snapshot_id)"
+        elif table.name == "monthly_player_stats":
+            primary_key = "PRIMARY KEY (appid, month)"
+        elif table.name == "game_snapshot_metrics":
+            primary_key = "PRIMARY KEY (appid, source_snapshot_id)"
+        else:
+            primary_key = (
+                f"PRIMARY KEY (appid, {table.name.removeprefix('game_')}_name)"
             )
-            owner.execute(
-                "INSERT INTO public.review (appid, source_snapshot_id, "
-                "positive_review_count, negative_review_count, num_reviews_total) "
-                "VALUES (100, %s, %s, %s, 55)",
-                (source, positive, 10 - positive),
-            )
-        owner.execute(
-            "UPDATE public.game SET catalog_source_snapshot_id = %s", (second,)
-        )
-        owner.execute(
-            "INSERT INTO public.active_catalog (source_snapshot_id) VALUES (%s)",
-            (second,),
-        )
-        assert owner.execute("SELECT count(*) FROM public.review").fetchone() == (2,)
-        assert owner.execute(
-            "SELECT count_pair_total, num_reviews_total, positive_percentage "
-            "FROM public.active_review"
-        ).fetchone() == (10, 55, 80)
-        assert owner.execute(
-            "SELECT source_tag_votes FROM public.active_game_tag"
-        ).fetchone() == (20,)
-        assert owner.execute("SELECT appid FROM public.active_game").fetchone() == (
-            100,
-        )
-        for table in ("game", "source_snapshot"):
-            with pytest.raises(psycopg.errors.ForeignKeyViolation), owner.transaction():
-                owner.execute(
-                    sql.SQL("DELETE FROM public.{}").format(sql.Identifier(table))
-                )
-    with psycopg.connect(**database.connection_options()) as reader:
-        assert reader.execute(
-            "SELECT positive_percentage FROM public.active_review"
-        ).fetchone() == (80,)
-        for table in ("import_attempt", "import_staging", "alembic_version"):
-            with (
-                pytest.raises(psycopg.errors.InsufficientPrivilege),
-                reader.transaction(),
-            ):
-                reader.execute(
-                    sql.SQL("SELECT * FROM public.{}").format(sql.Identifier(table))
-                )
+        assert [
+            key.definition for key in table.constraints if key.kind == "primary_key"
+        ] == [primary_key]
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        # Check the entire schema, including relations hidden from the reader.
+        assert {
+            row[0]
+            for row in owner.execute(
+                "SELECT table_name FROM information_schema.tables "
+                "WHERE table_schema = 'public' AND table_name <> 'alembic_version'"
+            ).fetchall()
+        } == set(expected)
 
 
 def test_monthly_measurements_allow_independently_missing_values(
@@ -92,36 +84,3 @@ def test_monthly_measurements_allow_independently_missing_values(
             "SELECT avg_concurrent_players IS NULL, peak_concurrent_players IS NULL "
             "FROM public.monthly_player_stats ORDER BY month"
         ).fetchall() == [(True, False), (False, True)]
-
-
-def test_lookup_upgrade_preserves_associations_and_blocks_unprovenanced_tags(
-    empty_database: Settings,
-) -> None:
-    migrate(empty_database, "0003_application_schema")
-    with psycopg.connect(
-        **empty_database.connection_options(maintenance=True)
-    ) as owner:
-        owner.execute("INSERT INTO public.game(appid,title) VALUES (100,'Keep')")
-        owner.execute("INSERT INTO public.developer(name) VALUES ('Studio')")
-        owner.execute("INSERT INTO public.game_developer VALUES (100,'Studio')")
-        owner.execute("INSERT INTO public.tag(name) VALUES ('Strategy')")
-        owner.execute("INSERT INTO public.game_tag VALUES (100,'Strategy',12)")
-    with pytest.raises(Exception, match="Legacy tag associations"):
-        migrate(empty_database)
-    with psycopg.connect(
-        **empty_database.connection_options(maintenance=True)
-    ) as owner:
-        assert owner.execute("SELECT name FROM public.tag").fetchone() == ("Strategy",)
-        # Explicitly archive/remove the unprovenanced test association before retry.
-        owner.execute("DELETE FROM public.game_tag")
-    migrate(empty_database)
-    with psycopg.connect(
-        **empty_database.connection_options(maintenance=True)
-    ) as owner:
-        assert owner.execute(
-            "SELECT name FROM public.game_developer JOIN public.developer USING(developer_id)"
-        ).fetchone() == ("Studio",)
-        owner.execute("DELETE FROM public.developer")
-        assert owner.execute(
-            "SELECT count(*) FROM public.game_developer"
-        ).fetchone() == (0,)

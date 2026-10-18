@@ -38,8 +38,7 @@ Include the ER diagram and describe the resulting tables, primary keys,
 foreign keys, and constraints. Explain how relationships map to the tables
 and record any assumptions or changes from the proposal.
 
-See the [relational mapping](diagrams/schema-design.md) and generated
-[schema SQL](../sql/schema.sql).
+Refer to `sql/schema.sql` for the implementation.
 
 ## Sample data
 
@@ -52,13 +51,12 @@ The game catalog is `games_march2025_cleaned.csv`, Kaggle version 2, selected
 in [ADR 002](decisions/002-catalog-source.md). Fronkon JSON is excluded from
 the import and is not a fallback. [Catalog validation](catalog-validation/README.md) records 89,618
 unique AppIDs, the pinned input hash, and measured coverage. The monthly join
-matches 87/98 AppIDs and 4,738/5,271 observations; unmatched observations are excluded from PostgreSQL and retained in the raw CSV.
+matches 87/98 AppIDs and 4,738/5,271 observations; unmatched handling remains #36.
 
-Catalog/monthly loading and query demonstrations are deferred. The source
-counts above do not establish imported rows. Record actual loaded counts,
-exclusions, and query results when that work is implemented. The
-[import design](design/catalog-import.md) owns the planned loading and exclusion
-rules. Currency/playtime meanings remain unverified.
+These are source measurements, not loaded database counts. No catalog loader
+is implemented in this branch. Follow the [import design](design/catalog-import.md),
+then record actual loaded counts, exclusions, and query results before sharing
+the report.
 
 ## SQL demonstrations
 

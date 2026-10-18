@@ -1,9 +1,7 @@
 # ADR 001: Separate snapshot metrics from monthly player statistics
 
-The initial metrics contract separates snapshot and monthly measurements.
-Revision 0003 in the application-database branch implements its core tables; future
-loaders must follow the source-aware import contract. [ADR 011](011-source-aware-imports.md) extends import
-retention and reprocessing without replacing this measurement model.
+Status: Accepted as the initial metrics contract. Tables and loaders remain
+unimplemented; later changes must update this record or link a successor.
 
 **Issue / review:** [#37](https://github.com/farisabujolban/lootern/issues/37) · [PR #47](https://github.com/farisabujolban/lootern/pull/47)
 

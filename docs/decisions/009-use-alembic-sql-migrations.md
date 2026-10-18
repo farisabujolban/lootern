@@ -122,7 +122,7 @@ See [database access](../design/database-access.md) for upgrade and test boundar
 
 `sql/schema.sql` is generated rather than maintained as a second schema source. Generate a consolidated snapshot from a clean migrated database
 after each successful maintenance upgrade under the
-[schema export contract](../design/database-access.md#source-aware-schema-and-schema-export).
+[schema export contract](../design/database-access.md#schema-export).
 The command implements that contract and distinguishes committed upgrades from
 export failures. Seeds and demonstration queries
-remain separate explicit artifacts. Explicit catalog/monthly imports follow [ADR 011](011-source-aware-imports.md).
+remain separate explicit artifacts.

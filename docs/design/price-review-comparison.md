@@ -65,15 +65,14 @@ scope.
 
 ## Implementation and acceptance
 
-The application schema and standalone SQL examples implement snapshot storage
-and demonstration queries. Agent comparison behavior remains future work. Initial schema work does not require
+The production schema and queries are placeholders; this document defines
+intended behavior. Initial schema work does not require
 price/review history tables. Catalog selection follows
 [ADR 002](../decisions/002-catalog-source.md), and the initial metrics contract
 is recorded in [ADR 001](../decisions/001-metrics-model.md). March field mappings
 and source verification follow the [catalog import design](catalog-import.md).
-Source-aware imports follow [ADR 011](../decisions/011-source-aware-imports.md).
-The application has retired the isolated fixture; no verified historical price or
-review observations are introduced.
+This change does not alter those decisions or the isolated proof-of-concept
+fixture. It creates no production tables, queries, or migrations.
 
 For the SQL demonstration, verify both titles' AppIDs and usable fields in
 the adopted catalog, check percentages against the source counts, and report

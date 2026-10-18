@@ -14,8 +14,8 @@ concurrent players.
 The initial contract separates those periods, preserves source identity, and keeps
 unknown values distinguishable from measured zeros. It covers metrics imports
 and query semantics, not catalog adoption, publisher ranking policy, historical
-price/review collection, or the complete schema. Tables and their constraints are implemented in revision
-`0003_application_schema`; catalog/monthly loaders and analytical agent tools remain future work.
+price/review collection, or the complete schema. Tables and loaders are not yet
+implemented.
 
 ## Approach and data lifecycle
 
@@ -240,7 +240,8 @@ Absent months are absent records, not invented zero-player months.
 
 ## Validation and delivery
 
-Source definitions and the Fronkon mapping above have been inspected; schema constraints now have executable tests; loader/query checks remain proposed. Validate these behaviors before
+Source definitions and the Fronkon mapping above have been inspected; executable
+schema/loader/query checks remain proposed. Validate these behaviors before
 using metrics in demonstrations:
 
 | Requirement | Proposed acceptance check |
@@ -254,8 +255,8 @@ using metrics in demonstrations:
 Implement approved keys/constraints first, then transformations and example
 queries under #23, #26, #27, #24, #29, and #32. Verify an initial import in an
 isolated database before loading the demonstration database; preserve existing
-raw inputs and database volumes. The implemented monthly and snapshot tables are separate; no PlayerStats table
-exists. If later schema work introduces one, document migration/recovery before
+raw inputs and database volumes. There is no implemented PlayerStats table to
+migrate. If later schema work introduces one, document migration/recovery before
 replacing its data.
 
 The model in [ADR 001](../decisions/001-metrics-model.md) is the initial
@@ -291,13 +292,3 @@ catalog requires its own verified mapping. If an isolated import fails its
 acceptance checks, stop before loading the demonstration database and preserve
 the raw artifact and diagnostics for correction. Recovery for later populated
 schemas must be designed against their actual data rather than assumed here.
-
-## Import-policy follow-through
-
-[ADR 011](../decisions/011-source-aware-imports.md) and the
-[import lifecycle](catalog-import.md#import-lifecycle-and-failure-boundaries)
-resolve import failures and reprocessing. Unmatched monthly AppIDs are excluded
-from PostgreSQL with reported counts and preserved raw CSV. Conflicting matched
-measurements are staged, retain their accepted value, and require an explicit
-source-conditional correction. The game/month key and measurement definitions
-above remain unchanged.

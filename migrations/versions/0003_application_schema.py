@@ -23,7 +23,6 @@ def upgrade() -> None:
             ADD COLUMN mac BOOLEAN,
             ADD COLUMN linux BOOLEAN,
             ADD COLUMN price NUMERIC(12, 2) CHECK (price >= 0),
-            ADD COLUMN price_currency TEXT CHECK (price_currency ~ '^[A-Z]{3}$'),
             ADD COLUMN required_age SMALLINT CHECK (required_age >= 0)
     """)
     op.execute("""
@@ -70,7 +69,6 @@ def upgrade() -> None:
         CREATE TABLE public.game_tag (
             appid BIGINT REFERENCES public.game(appid),
             tag_name TEXT REFERENCES public.tag(name),
-            weight BIGINT CHECK (weight >= 0),
             PRIMARY KEY (appid, tag_name)
         )
     """)
@@ -91,12 +89,11 @@ def upgrade() -> None:
     op.execute("""
         CREATE TABLE public.review (
             appid BIGINT REFERENCES public.game(appid),
-            source_snapshot_id BIGINT REFERENCES public.source_snapshot,
             positive_review_count BIGINT NOT NULL CHECK (positive_review_count >= 0),
             negative_review_count BIGINT NOT NULL CHECK (negative_review_count >= 0),
             total_review_count BIGINT GENERATED ALWAYS AS
                 (positive_review_count + negative_review_count) STORED,
-            PRIMARY KEY (appid, source_snapshot_id)
+            PRIMARY KEY (appid)
         )
     """)
     op.execute("""

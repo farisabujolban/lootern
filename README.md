@@ -13,8 +13,8 @@ inspection and catalog migrations are implemented; game search and analysis rema
 
 The React/FastAPI/LangChain application inspects the catalog schema in the
 normal PostgreSQL database. Follow [application setup](#application-setup).
-Alembic owns schema creation and upgrades. No March catalog loader is implemented,
-and setup inserts no sample games. A migrated database can be empty.
+Alembic implements the [agreed ER diagram](docs/diagrams/README.md#full-proposed-diagram).
+Setup creates an empty schema.
 
 ## Project documents
 
@@ -27,7 +27,7 @@ and setup inserts no sample games. A migrated database can be empty.
   implemented schema and database access.
 - [Catalog decision](docs/decisions/002-catalog-source.md): March 2025 cleaned CSV
   as the sole catalog, with [source evidence](docs/catalog-validation/README.md) and a
-  [import design](docs/design/catalog-import.md). Fronkon JSON is excluded
+  [planned import design](docs/design/catalog-import.md). Fronkon JSON is excluded
   from the import and is not a fallback; no catalog loader is implemented.
 - [Monthly metrics](docs/design/metrics.md#monthly-player-source-evidence): source
   findings and mappings; [dataset-profile.json](docs/dataset-profile.json) preserves
@@ -55,7 +55,7 @@ lootern/
 ├── compose.yaml                  Normal project PostgreSQL service
 ├── data/{raw,cleaned}/            Ignored inputs and generated outputs
 ├── scripts/                      Data validation and database maintenance
-├── sql/                          SQL submission artifacts, explicit seeds, and query demonstrations
+├── sql/                          Generated schema and existing seed/query placeholders
 ├── tests/test_poc.py              Backend API and agent tests
 └── docs/
     ├── decisions/                Catalog and application ADRs
@@ -310,19 +310,6 @@ the application's permitted tables. `db:check` verifies the current revision,
 reader permissions, schema metadata, and game count. Zero games is a valid
 empty database, not proof of an import. No command in this sequence loads sample
 rows or the March catalog. Data loading is deferred.
-
-### Catalog data loading is deferred
-
-The schema includes source provenance, active-catalog views, and maintenance-only
-journal/staging tables for the [planned import contract](docs/design/catalog-import.md#agreed-import-contract).
-No catalog/monthly import command is supplied. Migrations create empty tables;
-loading the selected sources, handling import failures, and validating catalog
-coverage remain later work.
-
-Revision 0004 safely converts existing lookup names and associations to numeric IDs.
-It refuses legacy tag associations without source provenance rather than inventing
-an artifact. Preserve/export those associations and resolve their provenance in a
-reviewed migration before retrying; all changes roll back on that failure.
 
 Keep `GOOGLE_API_KEY` or `GEMINI_API_KEY` in the ignored root `.env`, then run:
 
