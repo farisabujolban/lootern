@@ -589,9 +589,9 @@ links dated container checks and their limits.
 [ADR 009](../decisions/009-use-alembic-sql-migrations.md) selects Alembic for
 handwritten SQL revisions. Root `migrations/` and `alembic.ini` now own the
 application history. `pnpm db:migrate` upgrades the configured database through
-`scripts/database.py`; dependencies remain in the root uv project. The two
-historical revisions are unchanged; the successor creates the catalog schema
-and removes the exact synthetic row. See [upgrade behavior](database-access.md#existing-revisions-and-safe-upgrades).
+`scripts/database.py`; dependencies remain in the root uv project.
+`0001_application_schema` creates the agreed model directly in `public`.
+See [application migration history](database-access.md#application-migration-history).
 
 SQLAlchemy supplies the synchronous migration connection using Psycopg 3;
 application tools continue to use Psycopg directly.
