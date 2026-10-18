@@ -27,18 +27,11 @@ class ConnectionOptions(TypedDict):
 
 class _ApplicationSource(DotEnvSettingsSource):
     def _load_env_vars(self) -> Mapping[str, str | None]:
-        process_source = EnvSettingsSource(self.settings_cls, case_sensitive=True)
-        # Windows uses case-insensitive matching. Restore our uppercase aliases
-        # after Pydantic preprocesses values, without changing dotenv name casing.
-        process_values = {
-            name if process_source.case_sensitive else name.upper(): value
-            for name, value in process_source.env_vars.items()
-        }
         # Merge sources before AliasChoices resolves the provider key. Otherwise a
         # process GEMINI_API_KEY would incorrectly outrank a dotenv GOOGLE_API_KEY.
         values = {
             **super()._load_env_vars(),
-            **process_values,
+            **EnvSettingsSource(self.settings_cls, case_sensitive=True).env_vars,
         }
         # A bare dotenv entry overrides lower sources just like an empty value.
         # Keep the existing uppercase-only environment names. Python field names
