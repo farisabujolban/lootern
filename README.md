@@ -484,6 +484,8 @@ uv run --locked vulture
 uv run --locked python scripts/verify_python_checks.py
 ```
 
+Ruff's `PTH` rules enforce pathlib alternatives for supported filesystem operations;
+they do not guarantee that filenames, external tools, or scripts work on every OS.
 The Ruff configuration targets Python 3.10-compatible syntax and excludes
 downloaded data and Markdown; SQL is outside these checks. See the
 [verification workflow](#git-hooks-and-commit-messages) for pre-push and CI coverage.

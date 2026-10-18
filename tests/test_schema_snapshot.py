@@ -50,7 +50,7 @@ def test_failed_atomic_replace_preserves_file_and_cleans_temporary(
     def fail(*_):
         raise OSError("replace failed")
 
-    monkeypatch.setattr(schema_snapshot.os, "replace", fail)
+    monkeypatch.setattr(Path, "replace", fail)
     with pytest.raises(OSError, match="replace failed"):
         schema_snapshot.publish(None, "revision", target)  # type: ignore[arg-type]
     assert target.read_text() == "previous\n"
