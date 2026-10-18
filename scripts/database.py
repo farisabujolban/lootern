@@ -1,4 +1,4 @@
-"""Explicit database setup, schema upgrades, seed loading, and readiness checks."""
+"""Explicit database setup, schema upgrades and readiness checks."""
 
 import argparse
 import asyncio
@@ -160,19 +160,6 @@ def upgrade_and_export(settings: Settings, revision: str = "head") -> None:
             ) from exc
 
 
-def seed(settings: Settings) -> None:
-    content = (ROOT / "sql" / "seed.sql").read_text()
-    if not any(
-        line.strip() and not line.lstrip().startswith("--")
-        for line in content.splitlines()
-    ):
-        raise ValueError(
-            "sql/seed.sql is a placeholder; add reviewed inserts before loading."
-        )
-    with psycopg.connect(**settings.connection_options(maintenance=True)) as connection:
-        connection.execute(content)
-
-
 async def check(settings: Settings) -> None:
     from app.tools import get_database_schema
 
@@ -208,7 +195,6 @@ def main() -> None:
             "setup",
             "roles",
             "migrate",
-            "seed",
             "check",
             "schema-export",
             "schema-check",
@@ -227,9 +213,6 @@ def main() -> None:
         elif args.action == "migrate":
             upgrade_and_export(settings, args.revision)
             print("Database migration complete.")
-        elif args.action == "seed":
-            seed(settings)
-            print("Seed SQL loaded.")
         elif args.action in {"schema-export", "schema-check"}:
             with schema_snapshot.maintenance_lock(settings):
                 if args.action == "schema-check":

@@ -15,7 +15,7 @@ The initial contract separates those periods, preserves source identity, and kee
 unknown values distinguishable from measured zeros. It covers metrics imports
 and query semantics, not catalog adoption, publisher ranking policy, historical
 price/review collection, or the complete schema. Tables and their constraints are implemented in revision
-`0003_application_schema`; explicit loaders implement the import contract; analytical agent tools remain future work.
+`0003_application_schema`; catalog/monthly loaders and analytical agent tools remain future work.
 
 ## Approach and data lifecycle
 

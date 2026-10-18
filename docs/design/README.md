@@ -17,9 +17,8 @@ The [chat design](chat-application.md) covers the API, admission, settings, and
 planned search/analytics. The [database design](database-access.md) owns schema,
 upgrade, and permission boundaries; root [setup](../../README.md#application-setup)
 owns commands. March 2025 cleaned CSV version 2 is the sole catalog under
-[ADR 002](../decisions/002-catalog-source.md), and explicit catalog/monthly loaders implement the source-aware import contract.
-Migrations create the schema; generated schema SQL and read-only query examples
-are available. Seed SQL remains a separate explicit loading artifact. Migrated tables do not establish loaded catalog data.
+[ADR 002](../decisions/002-catalog-source.md), with catalog/monthly loaders deferred under the source-aware import contract.
+Migrations create the schema; generated schema SQL is available. Seed SQL and demonstration queries remain placeholders. Migrated tables do not establish loaded catalog data.
 DLC relationships and analytics are deferred under
 [ADR 003](../decisions/003-defer-dlc.md). Preserve the original proposal and ER
 source as historical records.

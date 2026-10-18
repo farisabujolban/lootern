@@ -220,17 +220,10 @@ It is not a second schema source for normal setup. If a standalone schema SQL
 submission is required, export it from a clean migrated database, excluding
 Alembic's bookkeeping table. Do not apply both creation paths to one database.
 
-`sql/seed.sql` and `sql/queries.sql` remain explicit data-loading and query
-demonstration files. They currently contain instructions only. After reviewed
-seed inserts are supplied, run `pnpm db:seed`. It executes the file in one
-transaction; seed authors must define repeat-run behavior. March ingestion is
-separate work. Run reviewed demonstration queries explicitly through psql:
-
-```sh
-docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/queries.sql
-```
-
-The application does not execute these demonstration scripts on startup.
+`sql/seed.sql` and `sql/queries.sql` remain placeholders for later data loading
+and query demonstrations. Catalog/monthly loaders and a seed-loading command
+are deferred. The application starts against an empty migrated schema; schema
+inspection does not establish catalog coverage.
 
 ### Application and maintenance connections
 
@@ -316,37 +309,15 @@ New reader provisioning needs a maintenance role authorized to create roles.
 the application's permitted tables. `db:check` verifies the current revision,
 reader permissions, schema metadata, and game count. Zero games is a valid
 empty database, not proof of an import. No command in this sequence loads sample
-rows or the March catalog. `db:seed` remains a separate explicit operation.
+rows or the March catalog. Data loading is deferred.
 
-### Import the selected sources
+### Catalog data loading is deferred
 
-Acquire and verify the pinned files under
-[the source instructions](docs/catalog-validation/README.md#reproduce-the-selected-source-validation).
-Imports never download or modify them. After migration, explicitly run:
-
-```sh
-pnpm db:import catalog data/raw/games_march2025_cleaned.csv
-pnpm db:import monthly data/raw/Valve_Player_Data.csv
-```
-
-The commands require the exact documented SHA-256 hashes. They report accepted,
-excluded, staged, and conflicting records. Catalog import selects its snapshot
-and updates current metadata atomically. Monthly import excludes unmatched AppIDs
-without creating games or staging those records. Incomplete reviews are staged;
-conflicting measurements stop analytical loading and preserve the accepted values.
-Maintenance journals/staging are hidden from the reader and application schema tool.
-Application-facing `active_*` views select one catalog's measurements and tags.
-Currency and playtime definitions remain unverified; source values are not assumed
-USD or labeled as verified minutes. Use the [query examples](sql/queries.sql).
-
-Identical successful artifact/processing reruns are a no-op. After fixing loader
-logic, use `--reprocess --processing-version <new-version>` to record a new attempt;
-conflicts are still reported, not overwritten. Monthly correction additionally
-requires `--correct-source <accepted-source-snapshot-id>` and only replaces a
-conflicting value if its currently accepted source matches that identifier. Inspect
-maintenance tables with owner credentials before choosing a correction. Never put
-owner credentials in the application or reset its volume to recover an import.
-See the [import contract](docs/design/catalog-import.md#agreed-import-contract).
+The schema includes source provenance, active-catalog views, and maintenance-only
+journal/staging tables for the [planned import contract](docs/design/catalog-import.md#agreed-import-contract).
+No catalog/monthly import command is supplied. Migrations create empty tables;
+loading the selected sources, handling import failures, and validating catalog
+coverage remain later work.
 
 Revision 0004 safely converts existing lookup names and associations to numeric IDs.
 It refuses legacy tag associations without source provenance rather than inventing

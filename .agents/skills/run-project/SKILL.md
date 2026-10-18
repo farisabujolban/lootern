@@ -37,6 +37,6 @@ Use `pnpm test:integration` or `pnpm test:coverage` for disposable PostgreSQL
 verification. These commands never use developer volumes and clean up only
 their generated test resources. Live AI checks are separate and opt-in.
 
-`sql/seed.sql` and `sql/queries.sql` remain explicit loading and demonstration
-artifacts. Inspect their contents and run only when requested. Never load test
+`sql/seed.sql` and `sql/queries.sql` remain placeholders for later loading and
+demonstration work. No seed or catalog/monthly loading command is provided. Never load test
 fixtures into a developer database. Do not reset data to fix a startup failure.

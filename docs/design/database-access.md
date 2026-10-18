@@ -5,7 +5,8 @@ database through Psycopg 3. Alembic owns schema changes under root `migrations/`
 and `alembic.ini`. Follow root [setup](../../README.md#application-setup) for
 commands and [settings](../../README.md#application-settings) for credentials.
 Search, analytical SQL tools, and conversation history remain
-future work. March ingestion is an explicit maintenance operation. Schema inspection does not establish catalog coverage.
+future work. March ingestion is deferred to a later explicit maintenance
+command. Schema inspection does not establish catalog coverage.
 
 ## Schema and data boundaries
 
@@ -95,11 +96,9 @@ The [chat design](chat-application.md) owns request admission and the API contra
 
 ## Seeds and test fixtures
 
-`sql/seed.sql` remains an explicit loading artifact. `pnpm db:seed` executes
-reviewed contents transactionally and refuses its current comments-only
-placeholder. Seed authors must define repeat-run behavior. `sql/queries.sql`
-remains the course query-demonstration artifact. Neither runs during startup
-or migrations. The explicit March/monthly loader runs separately under the import contract.
+`sql/seed.sql` and `sql/queries.sql` remain placeholders for later explicit
+loading and demonstration work. No seed or catalog/monthly loading command is
+provided. Neither data loading nor demonstrations run during startup or migrations.
 
 Invented records live under `tests/fixtures/` and inline test cases only.
 `test:integration` creates a temporary PostgreSQL server, generates separate
@@ -112,9 +111,8 @@ created-database boundary. No developer volume or root credentials are used.
 
 Automated PostgreSQL checks cover fresh creation without samples; upgrades
 from both old revisions; preservation of unrelated Game rows; exact synthetic
-row removal; repeat upgrades; transaction rollback; schema constraints; explicit
-seed reruns and failed-seed rollback; hidden unrelated tables; and reader write
-denial. Agent/API integration uses deterministic provider substitutes against
+row removal; repeat upgrades; transaction rollback; schema constraints; hidden
+unrelated tables; and reader write denial. Agent/API integration uses deterministic provider substitutes against
 the migrated database. Missing Docker fails these checks rather than skipping.
 
 A live provider request remains manual and opt-in. It must exercise the real

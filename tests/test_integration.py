@@ -257,33 +257,6 @@ def test_schema_rejects_invalid_catalog_and_metrics_values(database: Settings) -
         ).fetchone() == (0,)
 
 
-def test_seed_loading_is_explicit_repeatable_and_transactional(
-    database: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import scripts.database as maintenance
-
-    monkeypatch.setattr(maintenance, "ROOT", tmp_path)
-    (tmp_path / "sql").mkdir()
-    path = tmp_path / "sql" / "seed.sql"
-    path.write_text("-- No actual seed has been supplied.\n")
-    with pytest.raises(ValueError, match="placeholder"):
-        maintenance.seed(database)
-    path.write_text(
-        "INSERT INTO public.game (appid, title) VALUES (101, 'Seed Test') ON CONFLICT DO NOTHING;"
-    )
-    maintenance.seed(database)
-    maintenance.seed(database)
-    path.write_text(
-        "INSERT INTO public.game (appid, title) VALUES (102, 'Rollback Test'); INSERT INTO public.game (appid, title) VALUES (0, 'Invalid');"
-    )
-    with pytest.raises(psycopg.IntegrityError):
-        maintenance.seed(database)
-    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
-        assert owner.execute(
-            "SELECT appid FROM public.game ORDER BY appid"
-        ).fetchall() == [(100,), (101,)]
-
-
 def test_failed_upgrade_preserves_legacy_data_and_version_location(
     empty_database: Settings,
 ) -> None:

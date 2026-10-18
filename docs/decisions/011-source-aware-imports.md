@@ -61,7 +61,8 @@ operations. Queries must select a catalog artifact before joining its reviews,
 tags, and snapshot metrics. Raw inputs remain immutable. Source definitions that
 are not verified remain analytical NULL with a reason, reducing usable coverage.
 
-Revision 0004 and the explicit import commands implement these contracts. A
-schema upgrade alone does not establish a successful catalog load. The six optional discovery/display
+Revision 0004 implements the supporting tables and views. Import commands,
+reprocessing, and correction behavior remain deferred. A schema upgrade alone
+does not establish a successful catalog load. The six optional discovery/display
 fields remain deferred. Preserve applied revisions and evolve the schema through
 successor migrations; the linked designs own contracts and acceptance checks.

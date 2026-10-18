@@ -54,14 +54,11 @@ the import and is not a fallback. [Catalog validation](catalog-validation/README
 unique AppIDs, the pinned input hash, and measured coverage. The monthly join
 matches 87/98 AppIDs and 4,738/5,271 observations; unmatched observations are excluded from PostgreSQL and retained in the raw CSV.
 
-An October 17, 2026 disposable PostgreSQL 17.11 import verified 89,618 games,
-89,618 review count pairs, 89,618 snapshot-metric rows, 1,008,987 tag associations,
-and 4,738 monthly observations across 87 matched AppIDs. It excluded 533 monthly
-observations across 11 AppIDs without staging them. The post-2020 Strategy query
-with positive share above 90% returned 2,856 games. These are measured disposable
-import results, not a claim that a developer database is populated. Exact hashes
-are recorded in catalog validation; the [import design](design/catalog-import.md)
-owns the loading and exclusion rules. Currency/playtime meanings remain unverified.
+Catalog/monthly loading and query demonstrations are deferred. The source
+counts above do not establish imported rows. Record actual loaded counts,
+exclusions, and query results when that work is implemented. The
+[import design](design/catalog-import.md) owns the planned loading and exclusion
+rules. Currency/playtime meanings remain unverified.
 
 ## SQL demonstrations
 

@@ -3,9 +3,10 @@
 The game catalog will use `games_march2025_cleaned.csv`, Kaggle version 2,
 as selected in [ADR 002](../decisions/002-catalog-source.md). It contains the
 proposal's example titles and supports discovery queries without a second
-catalog. This design explains the explicit import for engineers maintaining
-the database. Root Alembic revisions implement the catalog schema; explicit loaders implement
-the agreed contract below.
+catalog. This design describes the planned import for engineers implementing the
+loaders.
+Root Alembic revisions implement the catalog schema. Catalog/monthly loaders
+and seed loading are deferred; the contract below is not executable import behavior.
 
 ## Scope and current behavior
 
@@ -14,9 +15,9 @@ associations using Steam AppIDs as stable identifiers. Join the separate
 monthly-player data by AppID. Fronkon JSON, automatic source fallback, and
 cross-catalog reconciliation are outside this import.
 
-Migrations create the relational catalog schema in `public`. The schema snapshot and read-only query examples are generated/maintained
-separately; seed inserts remain explicit. See the [database design](database-access.md)
-for implemented fields and constraints. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
+Migrations create the relational catalog schema in `public`, and the schema
+snapshot is generated separately. Seed and demonstration SQL remain placeholders.
+See the [database design](database-access.md) for implemented fields and constraints. The earlier [inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
 describes the 2019 source; its semicolon mappings and GBP price provenance do
 not apply to March. The [validator](../../scripts/validate_catalogs.py) profiles
 CSV data and writes evidence; it is not a database loader.
@@ -52,9 +53,8 @@ free-to-play definitions remain #40.
 
 ## Data flow and failures
 
-The explicit loader checks the fingerprint, parses records, validates selected
-fields, and prepares games plus deduplicated associations. It then inserts
-them according to the final schema. For example, Stardew Valley's AppID 413150
+The planned loader must check the fingerprint, parse records, validate selected
+fields, and prepare games plus deduplicated associations before inserting them. For example, Stardew Valley's AppID 413150
 identifies one game; its genre and tag names create association rows rather
 than storing a literal collection in a relational field.
 
@@ -114,9 +114,9 @@ Revisit ADR 002 if usable coverage or measured effort fails the project's needs.
 ## Agreed import contract
 
 [ADR 011](../decisions/011-source-aware-imports.md) owns source retention and
-reprocessing rationale. The explicit loader implements this contract; a migrated schema alone does not
-establish that a particular database has imported the catalog. The primary readers are teammates implementing
-and reviewing the database.
+reprocessing rationale. Schema tables and views support this contract; loader
+behavior remains deferred. A migrated schema does not establish imported catalog
+data. The primary readers are teammates implementing and reviewing the database.
 
 Use generated INTEGER lookup IDs and unique trimmed names for developers,
 publishers, genres, and tags. Exact source labels are not verified corporate
@@ -139,8 +139,8 @@ Currency and observation dates remain unknown until supported by evidence.
 ### Import lifecycle and failure boundaries
 
 1. Verify the selected source's pinned hash and required structure before loading.
-   Production commands accept the selected March v2 and monthly v1 artifacts;
-   test fixtures may call the loader API directly without claiming source coverage.
+   Future production commands must accept the selected March v2 and monthly v1
+   artifacts; synthetic tests must not claim source coverage.
 2. Acquire the maintenance lock. Register the artifact and an import attempt with
    a processing version. Preserve the original file outside Git. A successful
    identical artifact/version rerun does no analytical work. Reprocessing requires
@@ -170,9 +170,9 @@ raw files retain all fields, including deferred metadata, DLC, and catalog peak 
 
 ### Delivery and acceptance
 
-Implement in this order: document the contract; add a successor schema revision;
-add typed parsers and transactional loaders; add schema export/check commands;
-then verify fixture failures and a disposable full-source load. Keep already
+The contract, schema revisions, and schema export/check commands are implemented.
+Next add typed parsers and transactional loaders, then verify failure handling
+and a disposable full-source load. Keep already
 applied migrations unchanged. Existing unprovenanced tag votes must cause an
 explicit upgrade failure rather than be assigned a fabricated source. Inspect
 and resolve that legacy condition before retrying; never reset a populated DB.
@@ -184,4 +184,4 @@ conflict preservation; conditional corrections; ordinary no-ops; explicit
 reprocessing; reader exclusion; and reconciliation against pinned source coverage.
 Raw files and existing settings/volumes must remain unchanged. The six optional
 fields remain deferred. Store seed SQL and demonstration queries separately from
-schema migrations; bulk catalog loading uses the explicit loader command.
+schema migrations; bulk catalog loading needs a later explicit loader command.
