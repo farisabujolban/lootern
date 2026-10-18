@@ -54,6 +54,13 @@ async def test_schema_matches_agreed_er_diagram(empty_database: Settings) -> Non
     with psycopg.connect(
         **empty_database.connection_options(maintenance=True)
     ) as owner:
+        assert (
+            owner.execute(
+                "SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' "
+                "AND nspname NOT IN ('public', 'information_schema')"
+            ).fetchall()
+            == []
+        )
         # Check the entire schema, including relations hidden from the reader.
         assert {
             row[0]

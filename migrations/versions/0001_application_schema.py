@@ -1,29 +1,25 @@
-"""Evolve the integration database into the catalog application schema.
-
-Keep historical revisions unchanged. Only the exact documented synthetic row
-is removed; other preexisting Game rows retain their identifiers and titles.
-"""
+"""Create the application schema from the agreed ER diagram."""
 
 from alembic import op
 
-revision = "0003_application_schema"
-down_revision = "0002_defer_dlc"
+revision = "0001_application_schema"
+down_revision = None
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("DELETE FROM poc.game WHERE game_id = 1 AND title = 'Fixture Game'")
-    op.execute("ALTER TABLE poc.game SET SCHEMA public")
-    op.execute("ALTER TABLE public.game RENAME COLUMN game_id TO appid")
     op.execute("""
-        ALTER TABLE public.game
-            ADD COLUMN release_date DATE,
-            ADD COLUMN windows BOOLEAN,
-            ADD COLUMN mac BOOLEAN,
-            ADD COLUMN linux BOOLEAN,
-            ADD COLUMN price NUMERIC(12, 2) CHECK (price >= 0),
-            ADD COLUMN required_age SMALLINT CHECK (required_age >= 0)
+        CREATE TABLE public.game (
+            appid BIGINT PRIMARY KEY CHECK (appid > 0),
+            title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+            release_date DATE,
+            windows BOOLEAN,
+            mac BOOLEAN,
+            linux BOOLEAN,
+            price NUMERIC(12, 2) CHECK (price >= 0),
+            required_age SMALLINT CHECK (required_age >= 0)
+        )
     """)
     op.execute("""
         CREATE TABLE public.source_snapshot (
@@ -129,18 +125,9 @@ def upgrade() -> None:
             CHECK (avg_concurrent_players <= peak_concurrent_players)
         )
     """)
-    # Moving Game preserves its ACL. Retire only the old fixture reader's grant.
-    op.execute("""
-        DO $$ BEGIN
-            IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'lootern_poc_reader') THEN
-                REVOKE ALL ON public.game FROM lootern_poc_reader;
-            END IF;
-        END $$
-    """)
 
 
 def downgrade() -> None:
     raise RuntimeError(
-        "The application migration removes synthetic data and adds catalog tables. "
         "Restore a verified backup instead of dropping application data."
     )

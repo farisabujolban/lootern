@@ -56,7 +56,7 @@ lootern/
 ├── data/{raw,cleaned}/            Ignored inputs and generated outputs
 ├── scripts/                      Data validation and database maintenance
 ├── sql/                          Generated schema and existing seed/query placeholders
-├── tests/test_poc.py              Backend API and agent tests
+├── tests/test_app.py              Backend API and agent tests
 └── docs/
     ├── decisions/                Catalog and application ADRs
     ├── design/                   Design index, application and data designs
@@ -340,23 +340,13 @@ Replace only the app with `docker compose --profile app up -d --build
 --force-recreate --no-deps --wait app`. Stop only the app with
 `docker compose --profile app stop app`. Preserve existing database volumes.
 
-### Upgrade an existing integration database
+### Application migration history
 
-The two original revisions remain unchanged under root `migrations/`. Revision
-`0003_application_schema` moves `poc.game` to `public.game`, renames `game_id`
-to `appid`, adds catalog tables, and deletes only `(1, 'Fixture Game')`.
-Other game identifiers and titles survive. Migration tracking moves from
-`poc.alembic_version` to `public.alembic_version` in the same transaction.
-Conflicting histories or table names fail rather than overwrite existing data.
-Downgrades explicitly reject unsupported data recovery.
-
-No command transfers rows between distinct databases. To upgrade the former
-integration database in place, configure its existing host, port, database,
-maintenance user/password under the settings below, run `pnpm db:roles` to
-provision the reader without starting Compose, then run `pnpm db:migrate`. Keep its original volume and take a backup before
-maintenance. Existing ignored experiment `.env` files and old Compose volumes
-are not moved or deleted. They are no longer loaded automatically. A fresh
-normal database follows the same history without inserting the synthetic row.
+`0001_application_schema` creates the agreed ER model directly in `public`, with
+revision tracking in `public.alembic_version`. The application has its own
+migration history; earlier integration revisions remain in Git history.
+Existing tables or unknown revision IDs cause migration failure rather than
+an automatic reset or version stamp. Existing databases and volumes are preserved.
 
 ## Application settings
 

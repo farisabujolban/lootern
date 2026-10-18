@@ -5,6 +5,7 @@ import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.util.exc import CommandError
 from app.agent import ChatService
 from app.contracts import LIMITATION, AppError
 from app.database import read_session
@@ -71,55 +72,14 @@ async def test_fresh_migration_has_no_synthetic_data_and_repeat_preserves_rows(
     await check(empty_database)
 
 
-def test_legacy_upgrade_preserves_rows_and_removes_only_exact_fixture(
-    empty_database: Settings,
-) -> None:
-    migrate(empty_database, "0002_defer_dlc")
-    with psycopg.connect(
-        **empty_database.connection_options(maintenance=True)
-    ) as owner:
-        # Reproduce the version-table location used by the original migration environment.
-        owner.execute("ALTER TABLE public.alembic_version SET SCHEMA poc")
-        owner.execute(
-            "INSERT INTO poc.game VALUES (1, 'Fixture Game'), (999, 'Keep Me')"
-        )
-    migrate(empty_database)
-    with psycopg.connect(
-        **empty_database.connection_options(maintenance=True)
-    ) as owner:
-        assert owner.execute("SELECT appid, title FROM public.game").fetchall() == [
-            (999, "Keep Me")
-        ]
-        assert owner.execute(
-            "SELECT to_regclass('poc.game'), to_regclass('poc.alembic_version')"
-        ).fetchone() == (None, None)
-
-
-def test_legacy_upgrade_keeps_a_nonfixture_row_with_id_one(
-    empty_database: Settings,
-) -> None:
-    migrate(empty_database, "0001_initial")
-    with psycopg.connect(
-        **empty_database.connection_options(maintenance=True)
-    ) as owner:
-        owner.execute("INSERT INTO poc.game VALUES (1, 'Real Title')")
-    migrate(empty_database)
-    with psycopg.connect(
-        **empty_database.connection_options(maintenance=True)
-    ) as owner:
-        assert owner.execute("SELECT appid, title FROM public.game").fetchall() == [
-            (1, "Real Title")
-        ]
-
-
 def test_failed_migration_rolls_back_ddl_and_revision(
     database: Settings, tmp_path: Path
 ) -> None:
     migrate(database)
     shutil.copytree(ROOT / "migrations", tmp_path / "migrations")
-    (tmp_path / "migrations" / "versions" / "0004_failure.py").write_text(
-        'from alembic import op\nrevision="0004_failure"\n'
-        'down_revision="0003_application_schema"\n'
+    (tmp_path / "migrations" / "versions" / "0002_failure.py").write_text(
+        'from alembic import op\nrevision="0002_failure"\n'
+        'down_revision="0001_application_schema"\n'
         "def upgrade():\n"
         '    op.execute("CREATE TABLE public.must_rollback (id INT)")\n'
         '    op.execute("SELECT missing_column FROM public.game")\n'
@@ -138,7 +98,30 @@ def test_failed_migration_rolls_back_ddl_and_revision(
         revision = connection.execute(
             "SELECT version_num FROM public.alembic_version"
         ).fetchone()
-        assert revision is not None and revision[0] == "0003_application_schema"
+        assert revision is not None and revision[0] == "0001_application_schema"
+
+
+def test_unknown_revision_is_preserved_without_restamping(
+    empty_database: Settings,
+) -> None:
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        owner.execute(
+            "CREATE TABLE public.alembic_version (version_num VARCHAR(32) PRIMARY KEY)"
+        )
+        owner.execute(
+            "INSERT INTO public.alembic_version VALUES ('unrecognized_revision')"
+        )
+    with pytest.raises(CommandError, match="unrecognized_revision"):
+        migrate(empty_database)
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        assert owner.execute(
+            "SELECT version_num FROM public.alembic_version"
+        ).fetchone() == ("unrecognized_revision",)
+        assert owner.execute("SELECT to_regclass('public.game')").fetchone() == (None,)
 
 
 @pytest.mark.asyncio
@@ -259,30 +242,25 @@ def test_schema_rejects_invalid_catalog_and_metrics_values(database: Settings) -
         ).fetchone() == (0,)
 
 
-def test_failed_upgrade_preserves_legacy_data_and_version_location(
+def test_initial_migration_preserves_conflicting_existing_table(
     empty_database: Settings,
 ) -> None:
-    migrate(empty_database, "0002_defer_dlc")
     with psycopg.connect(
         **empty_database.connection_options(maintenance=True)
     ) as owner:
-        owner.execute("ALTER TABLE public.alembic_version SET SCHEMA poc")
-        owner.execute("INSERT INTO poc.game VALUES (1, 'Fixture Game')")
         owner.execute("CREATE TABLE public.genre (unrelated TEXT)")
+        owner.execute("INSERT INTO public.genre VALUES ('Keep this row')")
     with pytest.raises(ProgrammingError):
         migrate(empty_database)
     with psycopg.connect(
         **empty_database.connection_options(maintenance=True)
     ) as owner:
-        assert owner.execute("SELECT * FROM poc.game").fetchall() == [
-            (1, "Fixture Game")
+        assert owner.execute("SELECT * FROM public.genre").fetchall() == [
+            ("Keep this row",)
         ]
         assert owner.execute(
-            "SELECT version_num FROM poc.alembic_version"
-        ).fetchone() == ("0002_defer_dlc",)
-        assert owner.execute(
-            "SELECT to_regclass('public.alembic_version')"
-        ).fetchone() == (None,)
+            "SELECT to_regclass('public.game'), to_regclass('public.alembic_version')"
+        ).fetchone() == (None, None)
 
 
 @pytest.mark.asyncio

@@ -84,7 +84,6 @@ def dump_schema(settings: Settings) -> str:
         "--no-owner",
         "--no-acl",
         "--schema=public",
-        "--schema=poc",
         "--exclude-table=public.alembic_version",
         "--host",
         host,

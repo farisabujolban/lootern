@@ -27,7 +27,7 @@ __pycache__/
 *.swp
 Thumbs.db
 
-# Integration proof-of-concept build and test outputs.
+# Application build and test outputs.
 node_modules/
 dist/
 .turbo/

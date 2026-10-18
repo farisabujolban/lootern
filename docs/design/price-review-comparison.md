@@ -65,14 +65,14 @@ scope.
 
 ## Implementation and acceptance
 
-The production schema and queries are placeholders; this document defines
-intended behavior. Initial schema work does not require
+Comparison queries remain unimplemented; this document defines intended
+behavior. Initial schema work does not require
 price/review history tables. Catalog selection follows
 [ADR 002](../decisions/002-catalog-source.md), and the initial metrics contract
 is recorded in [ADR 001](../decisions/001-metrics-model.md). March field mappings
 and source verification follow the [catalog import design](catalog-import.md).
-This change does not alter those decisions or the isolated proof-of-concept
-fixture. It creates no production tables, queries, or migrations.
+This design preserves those decisions. Its comparison behavior remains separate
+from the implemented ER schema.
 
 For the SQL demonstration, verify both titles' AppIDs and usable fields in
 the adopted catalog, check percentages against the source counts, and report

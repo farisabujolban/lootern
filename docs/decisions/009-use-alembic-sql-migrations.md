@@ -114,9 +114,9 @@ decision in a linked successor ADR.
 
 ## Application implementation status
 
-Root `alembic.ini` and `migrations/` now own the application history. The first
-two revisions are preserved from the integration database. Their successor
-implements the catalog schema and removes only the known synthetic row.
+Root `alembic.ini` and `migrations/` own the application history.
+`0001_application_schema` creates the agreed ER schema directly in `public`.
+Earlier integration migrations remain in Git history.
 `pnpm db:migrate` explicitly upgrades the configured database; startup does not.
 See [database access](../design/database-access.md) for upgrade and test boundaries.
 

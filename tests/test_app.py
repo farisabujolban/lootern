@@ -139,7 +139,7 @@ async def test_database_tool_failure_remains_a_typed_failure(
     from pydantic import SecretStr
 
     async def unavailable(_settings: Settings) -> SchemaResult:
-        raise AppError("database_unavailable", "Fixture unavailable.")
+        raise AppError("database_unavailable", "Database unavailable.")
 
     monkeypatch.setattr(module, "get_database_schema", unavailable)
     settings = Settings(

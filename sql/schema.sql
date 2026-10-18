@@ -20,13 +20,6 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
--- Name: poc; Type: SCHEMA; Schema: -; Owner: -
---
-
-CREATE SCHEMA poc;
-
-
---
 -- Name: public; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -67,7 +60,7 @@ CREATE TABLE public.game (
     linux boolean,
     price numeric(12,2),
     required_age smallint,
-    CONSTRAINT game_game_id_check CHECK ((appid > 0)),
+    CONSTRAINT game_appid_check CHECK ((appid > 0)),
     CONSTRAINT game_price_check CHECK ((price >= (0)::numeric)),
     CONSTRAINT game_required_age_check CHECK ((required_age >= 0)),
     CONSTRAINT game_title_check CHECK ((length(TRIM(BOTH FROM title)) > 0))

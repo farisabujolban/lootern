@@ -28,22 +28,6 @@ def run_migrations() -> None:
             connection.exec_driver_sql("SET LOCAL lock_timeout = '5s'")
             connection.exec_driver_sql("SET LOCAL statement_timeout = '10s'")
             connection.exec_driver_sql("SELECT pg_advisory_xact_lock(412009)")
-            legacy = connection.exec_driver_sql(
-                "SELECT to_regclass('poc.alembic_version')"
-            ).scalar_one()
-            current = connection.exec_driver_sql(
-                "SELECT to_regclass('public.alembic_version')"
-            ).scalar_one()
-            if legacy and current:
-                raise RuntimeError(
-                    "Conflicting migration histories; inspect before proceeding."
-                )
-            if legacy:
-                connection.exec_driver_sql(
-                    "ALTER TABLE poc.alembic_version SET SCHEMA public"
-                )
-            # Immutable 0001/0002 revisions need this namespace on fresh databases.
-            connection.exec_driver_sql("CREATE SCHEMA IF NOT EXISTS poc")
             context.configure(
                 connection=connection,
                 target_metadata=None,

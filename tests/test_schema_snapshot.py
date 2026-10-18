@@ -105,7 +105,7 @@ def test_post_commit_export_failure_is_explicit_and_does_not_undo_migration(
     ) as connection:
         assert connection.execute(
             "SELECT version_num FROM public.alembic_version"
-        ).fetchone() == ("0003_application_schema",)
+        ).fetchone() == ("0001_application_schema",)
 
 
 @pytest.mark.integration
@@ -117,7 +117,7 @@ def test_export_is_deterministic_independent_and_restorable(
     with psycopg.connect(**database.connection_options(maintenance=True)) as connection:
         connection.execute("CREATE TABLE public.unrelated_target_object (secret TEXT)")
     target = tmp_path / "schema.sql"
-    schema_snapshot.publish(database, "0003_application_schema", target)
+    schema_snapshot.publish(database, "0001_application_schema", target)
     first = target.read_text()
     assert "unrelated_target_object" not in first
     assert "alembic_version" not in first
@@ -166,11 +166,3 @@ def test_export_is_deterministic_independent_and_restorable(
             assert connection.execute(
                 "SELECT to_regclass('public.review')"
             ).fetchone() == ("review",)
-
-
-@pytest.mark.integration
-def test_export_uses_the_requested_historical_revision(database: Settings) -> None:
-    earlier = schema_snapshot.generate(database, "0002_defer_dlc")
-    assert "CREATE TABLE poc.game" in earlier
-    assert "CREATE TABLE public.game" not in earlier
-    assert "source_snapshot" not in earlier

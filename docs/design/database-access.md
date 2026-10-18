@@ -10,7 +10,7 @@ command. Schema inspection does not establish catalog coverage.
 
 ## Schema and data boundaries
 
-Revision `0003_application_schema` implements the relational mapping of the
+Revision `0001_application_schema` implements the relational mapping of the
 [agreed ER diagram](../diagrams/README.md#full-proposed-diagram), with the
 [metrics contract](metrics.md) and [DLC deferral](../decisions/003-defer-dlc.md). Application tables live in `public`.
 
@@ -35,30 +35,21 @@ application table definitions or mutable SQL files. Application query access
 remains direct Psycopg under [ADR 004](../decisions/004-use-psycopg3.md);
 SQLAlchemy supplies Alembic connectivity only.
 
-## Existing revisions and safe upgrades
+## Application migration history
 
-The original `0001_initial` and `0002_defer_dlc` files remain byte-for-byte
-unchanged. The first creates the small historical `poc` schema; the second
-removes HasDLC. Fresh setup runs this same history without inserting test data.
+`0001_application_schema` creates the agreed model directly in `public`, with
+revision tracking in `public.alembic_version`. Application setup does not replay
+earlier integration migrations. Those revisions remain in Git history.
 
-The successor moves Game to `public`, renames its key to `appid`, and adds the
-catalog schema. It removes only the known synthetic `(1, 'Fixture Game')` row.
-Other identifiers and titles survive, including a different title at ID 1.
-It retires the old fixture reader's Game grant if that role exists. It does
-not drop cluster roles or existing database volumes.
+Unexpected existing tables or unknown revision IDs cause migration failure;
+maintenance does not reset tables or automatically stamp another history. A
+failed revision rolls back DDL and version tracking together. A repeat upgrade
+at head preserves existing rows. Downgrades reject unsupported data recovery.
 
-The environment recognizes the historical `poc.alembic_version` table and
-moves it to `public` within the migration transaction. Two simultaneous
-histories fail explicitly. Unexpected existing tables cause a migration failure,
-not an overwrite or automatic version stamp. A failed revision rolls back DDL,
-row deletion, and version-table movement together. A repeat upgrade at head is
-a no-op for schema and data. Downgrades reject unsupported data recovery.
-
-The original `poc` namespace can remain empty for historical revisions; the
-application neither reads it nor exposes it. Before upgrading a populated
-database, inspect its actual state and take a backup. The target database name
-is configurable and checked against `current_database()`. Migrations hold a
-transaction advisory lock and use bounded connection, lock, and statement timeouts.
+The target database name is configurable and checked against
+`current_database()`. Migrations hold a transaction advisory lock and use bounded
+connection, lock, and statement timeouts. Existing databases and volumes are
+never removed to resolve a migration failure.
 
 ## Restricted access and schema lookup
 
@@ -101,10 +92,9 @@ created-database boundary. No developer volume or root credentials are used.
 
 ## Minimum acceptance checks and handoff
 
-Automated PostgreSQL checks cover fresh creation without samples; upgrades
-from both old revisions; preservation of unrelated Game rows; exact synthetic
-row removal; repeat upgrades; transaction rollback; schema constraints; hidden
-unrelated tables; and reader write denial. Agent/API integration uses deterministic provider substitutes against
+Automated PostgreSQL checks cover fresh creation without samples; repeat
+upgrades preserving rows; conflicting existing tables; transaction rollback;
+schema constraints; hidden unrelated tables; and reader write denial. Agent/API integration uses deterministic provider substitutes against
 the migrated database. Missing Docker fails these checks rather than skipping.
 
 A live provider request remains manual and opt-in. It must exercise the real
@@ -150,7 +140,7 @@ commit, commands, platform, live-provider use, and any untested boundaries.
 
 After a successful target upgrade, resolve its exact applied revision and rebuild
 that revision from migration history in a fresh, uniquely named temporary database.
-Export the managed public and historical poc schemas as plain SQL, excluding
+Export the managed public schema as plain SQL, excluding
 Alembic tracking, ownership,
 and privileges. Use a pinned PostgreSQL client, deterministic dump normalization,
 and no target data. Write a temporary file beside `sql/schema.sql`; replace the
