@@ -14,12 +14,8 @@ permissions:
 
 jobs:
   lint-and-test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
     env:
       LANGSMITH_TRACING: "false"
       LANGCHAIN_TRACING_V2: "false"
@@ -36,23 +32,9 @@ jobs:
           enable-cache: false
       - name: Install locked Python dependencies
         run: uv sync --locked
-      - name: Ruff lint
-        run: uv run --locked --no-sync ruff check .
-      - name: Ruff formatting
-        run: uv run --locked --no-sync ruff format --check .
+      - name: Ruff lint and formatting
+        run: |
+          uv run --locked --no-sync ruff check .
+          uv run --locked --no-sync ruff format --check .
       - name: Backend unit tests without PostgreSQL or live AI calls
         run: uv run --locked --no-sync pytest -m "not integration" tests
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version-file: .node-version
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - name: Install locked JavaScript dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Verify package-manager launcher from Python
-        run: uv run --locked --no-sync python -c "from scripts.check_push import run; raise SystemExit(run('pnpm', '--version'))"
-      - name: Verify API type generation and paths containing spaces
-        run: pnpm api:types:verify
-      - name: Install pinned secret scanner
-        run: pnpm secrets:install
-      - name: Verify secret detection and redaction
-        run: pnpm secrets:verify

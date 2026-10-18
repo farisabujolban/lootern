@@ -590,13 +590,11 @@ made in GitHub or dependency-bot branches. For those PRs, check out the branch
 and run the suite before merging. If checks must be bypassed, document the
 skipped checks, reason, and alternative verification in the PR description.
 
-CI runs `lint-and-test` on Ubuntu and Windows for pull requests targeting `main`
-or manual dispatch. Each job installs locked Python and JavaScript dependencies,
-runs Ruff lint/format and backend unit tests with provider substitutes, verifies
-API-type generation in a temporary path containing spaces, and installs and
-verifies the pinned secret scanner. These jobs use Node but no PostgreSQL or Docker.
+CI runs one `lint-and-test` job for Ruff lint/format and backend unit tests on
+pull requests targeting `main` or manual dispatch. It installs locked Python
+dependencies and uses provider substitutes, without PostgreSQL, Node, or Docker.
 There is no push trigger; superseded runs are cancelled and each job has a
-ten-minute timeout. CI does not replace the full local suite. Installed hooks
+three-minute timeout. CI does not replace the full local suite. Installed hooks
 and passing CI do not establish remote merge enforcement; see
 [dependency updates and pull requests](#dependency-updates-and-pull-requests).
 
