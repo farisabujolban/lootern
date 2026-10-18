@@ -16,6 +16,11 @@
 
 ## Working conventions
 
+- Supported development environments are macOS, Linux, and WSL 2 on Windows.
+  On Windows, run repository commands and Git hooks inside WSL 2 with Linux-installed
+  tools. Follow the [WSL 2 setup](README.md#windows-setup-with-wsl-2); native Windows
+  execution is outside the supported scope.
+
 - Check code and configuration before claiming a feature, schema, or tool exists.
   Distinguish proposed behavior, accepted decisions, and verified implementation.
   Do not infer a populated database from a healthy container.
