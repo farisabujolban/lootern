@@ -80,3 +80,46 @@ def test_lookup_ids_preserve_existing_associations(
             (1, "Renamed"),
             (2, "Renamed"),
         ]
+
+
+def test_exported_review_fields_preserve_existing_counts(
+    empty_database: Settings,
+) -> None:
+    migrate(empty_database, "0003_lookup_ids")
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        owner.execute("INSERT INTO public.game (appid, title) VALUES (1, 'Existing')")
+        owner.execute(
+            "INSERT INTO public.review (appid, positive_review_count, negative_review_count) VALUES (1, 7, 3)"
+        )
+    migrate(empty_database)
+    query = "SELECT positive_review_count, negative_review_count, total_review_count, num_reviews_total, pct_pos_total FROM public.review WHERE appid = 1"
+    with psycopg.connect(**empty_database.connection_options()) as reader:
+        assert reader.execute(query).fetchone() == (7, 3, 10, None, None)
+    with psycopg.connect(
+        **empty_database.connection_options(maintenance=True)
+    ) as owner:
+        # Exported measurement families may disagree with the count pair.
+        owner.execute(
+            "UPDATE public.review SET num_reviews_total = 200, pct_pos_total = 65 WHERE appid = 1"
+        )
+        for column, value in (
+            ("num_reviews_total", -1),
+            ("pct_pos_total", -1),
+            ("pct_pos_total", 101),
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation), owner.transaction():
+                owner.execute(
+                    sql.SQL("UPDATE public.review SET {} = %s WHERE appid = 1").format(
+                        sql.Identifier(column)
+                    ),
+                    (value,),
+                )
+    migrate(empty_database)
+    with psycopg.connect(**empty_database.connection_options()) as reader:
+        assert reader.execute(query).fetchone() == (7, 3, 10, 200, 65)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), reader.transaction():
+            reader.execute(
+                "UPDATE public.review SET num_reviews_total = 0 WHERE appid = 1"
+            )

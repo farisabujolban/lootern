@@ -64,7 +64,7 @@ async def test_schema_matches_agreed_er_diagram(empty_database: Settings) -> Non
         "game_tag": "appid tag_id",
         "game_developer": "appid developer_id",
         "game_publisher": "appid publisher_id",
-        "review": "appid positive_review_count negative_review_count total_review_count",
+        "review": "appid positive_review_count negative_review_count total_review_count num_reviews_total pct_pos_total",
         "source_snapshot": "source_snapshot_id source_name source_url dataset_version file_sha256 downloaded_at imported_at observed_at",
         "game_snapshot_metrics": "appid source_snapshot_id average_playtime_minutes median_playtime_minutes owners_lower owners_upper average_playtime_quality median_playtime_quality",
         "monthly_player_stats": "appid month avg_concurrent_players peak_concurrent_players source_snapshot_id",

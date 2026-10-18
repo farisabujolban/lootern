@@ -242,7 +242,11 @@ CREATE TABLE public.review (
     positive_review_count bigint NOT NULL,
     negative_review_count bigint NOT NULL,
     total_review_count bigint GENERATED ALWAYS AS ((positive_review_count + negative_review_count)) STORED,
+    num_reviews_total bigint,
+    pct_pos_total numeric,
     CONSTRAINT review_negative_review_count_check CHECK ((negative_review_count >= 0)),
+    CONSTRAINT review_num_reviews_total_check CHECK ((num_reviews_total >= 0)),
+    CONSTRAINT review_pct_pos_total_check CHECK (((pct_pos_total >= (0)::numeric) AND (pct_pos_total <= (100)::numeric))),
     CONSTRAINT review_positive_review_count_check CHECK ((positive_review_count >= 0))
 );
 

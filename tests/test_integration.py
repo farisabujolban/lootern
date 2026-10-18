@@ -80,7 +80,7 @@ def test_failed_migration_rolls_back_ddl_and_revision(
     shutil.copytree(ROOT / "migrations", tmp_path / "migrations")
     (tmp_path / "migrations" / "versions" / "0003_failure.py").write_text(
         'from alembic import op\nrevision="0003_failure"\n'
-        'down_revision="0003_lookup_ids"\n'
+        'down_revision="0004_review_source_fields"\n'
         "def upgrade():\n"
         '    op.execute("CREATE TABLE public.must_rollback (id INT)")\n'
         '    op.execute("SELECT missing_column FROM public.game")\n'
@@ -99,7 +99,7 @@ def test_failed_migration_rolls_back_ddl_and_revision(
         revision = connection.execute(
             "SELECT version_num FROM public.alembic_version"
         ).fetchone()
-        assert revision is not None and revision[0] == "0003_lookup_ids"
+        assert revision is not None and revision[0] == "0004_review_source_fields"
 
 
 def test_unknown_revision_is_preserved_without_restamping(

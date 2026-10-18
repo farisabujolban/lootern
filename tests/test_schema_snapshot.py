@@ -105,7 +105,7 @@ def test_post_commit_export_failure_is_explicit_and_does_not_undo_migration(
     ) as connection:
         assert connection.execute(
             "SELECT version_num FROM public.alembic_version"
-        ).fetchone() == ("0003_lookup_ids",)
+        ).fetchone() == ("0004_review_source_fields",)
 
 
 @pytest.mark.integration
@@ -145,7 +145,7 @@ def test_successful_upgrade_preserves_rows_revision_and_snapshot(
         ).fetchall() == [(100, "Existing Game", None)]
         assert owner.execute(
             "SELECT version_num FROM public.alembic_version"
-        ).fetchone() == ("0003_lookup_ids",)
+        ).fetchone() == ("0004_review_source_fields",)
         owner.execute(
             "UPDATE public.game SET short_description = %s WHERE appid = %s",
             ("Preserve this description", 100),
@@ -164,7 +164,7 @@ def test_successful_upgrade_preserves_rows_revision_and_snapshot(
     ) as owner:
         assert owner.execute(
             "SELECT version_num FROM public.alembic_version"
-        ).fetchone() == ("0003_lookup_ids",)
+        ).fetchone() == ("0004_review_source_fields",)
     with psycopg.connect(**empty_database.connection_options()) as reader:
         assert reader.execute(
             "SELECT appid, title, short_description FROM public.game"
@@ -197,7 +197,7 @@ def test_older_upgrade_target_exports_the_actual_applied_revision(
     ) as owner:
         assert owner.execute(
             "SELECT version_num FROM public.alembic_version"
-        ).fetchone() == ("0003_lookup_ids",)
+        ).fetchone() == ("0004_review_source_fields",)
         assert owner.execute("SELECT title FROM public.game").fetchall() == [
             ("Existing Game",)
         ]
@@ -217,7 +217,7 @@ def test_export_is_deterministic_independent_and_restorable(
     with psycopg.connect(**database.connection_options(maintenance=True)) as connection:
         connection.execute("CREATE TABLE public.unrelated_target_object (secret TEXT)")
     target = tmp_path / "schema.sql"
-    schema_snapshot.publish(database, "0003_lookup_ids", target)
+    schema_snapshot.publish(database, "0004_review_source_fields", target)
     first = target.read_text()
     assert "unrelated_target_object" not in first
     assert "alembic_version" not in first
