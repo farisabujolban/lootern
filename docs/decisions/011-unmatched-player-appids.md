@@ -1,7 +1,7 @@
 # ADR 011: Exclude unmatched monthly player-data AppIDs
 
-**Status:** Accepted  
-**Date:** 2026-10-16  
+**Status:** Accepted
+**Date:** 2026-10-16
 **Related issues:** #35, #36, #24, #29, #30, #31, #32
 
 This decision was originally numbered 004. It is renumbered 011 to avoid
@@ -10,9 +10,9 @@ application schema; the exclusion policy is unchanged.
 
 ## Context
 
-Lootern uses `games_march2025_cleaned.csv` (Kaggle version 2) as its selected game catalog and `Valve_Player_Data.csv` for monthly player observations. 
-The Issue #35 validation report measured 5,271 monthly observations across 98 distinct AppIDs. 
-Matching by AppID against the March 2025 catalog found 87 matched AppIDs (4,738 observations) and 11 unmatched AppIDs (533 observations). 
+Lootern uses `games_march2025_cleaned.csv` (Kaggle version 2) as its selected game catalog and `Valve_Player_Data.csv` for monthly player observations.
+The Issue #35 validation report measured 5,271 monthly observations across 98 distinct AppIDs.
+Matching by AppID against the March 2025 catalog found 87 matched AppIDs (4,738 observations) and 11 unmatched AppIDs (533 observations).
 The older 2019-catalog numbers in Issue #36 (60 matched AppIDs and 623 excluded observations) are superseded.
 
 The unmatched AppIDs identified in the report are `10`, `480`, `550`, `8930`, `1100600`, `1225330`, `1259970`, `1281930`, `1293830`, `1329410`, and `1644960`.
@@ -49,7 +49,7 @@ These are **expected source measurements**, not actual loaded database counts.
 2. Calculate and log source observation count, distinct AppID count, matching/unmatched AppIDs, eligible/excluded observation counts, and the unmatched AppID list.
 3. Require `eligible + excluded = source observations`; do not silently drop or remap rows.
 4. Compare the counts and unmatched AppIDs against the baseline above. If they differ, stop for investigation or explicitly document and approve a changed input/version before importing.
-5. Import eligible rows only after validating the intended `(appid, month)` key (including monthly date normalization and duplicate handling) and all relevant field constraints. 
+5. Import eligible rows only after validating the intended `(appid, month)` key (including monthly date normalization and duplicate handling) and all relevant field constraints.
    The Issue #35 report did not establish this uniqueness condition.
 6. After loading, record actual inserted counts and any separate data-quality exclusions. Do not claim that 4,738 rows were inserted until a fresh import verifies it.
 7. Keep the original CSV available for audit and future reprocessing. Report excluded observations in the midterm report rather than treating them as missing silently.

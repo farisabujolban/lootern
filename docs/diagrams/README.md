@@ -110,10 +110,13 @@ flowchart TB
 This is the revised conceptual model with the metrics adjustment and the
 accepted DLC deferral applied. Revision `0002_discovery_fields` adds an optional
 Game description and many-to-many category relationships for discovery filters.
+Revision `0003_lookup_ids` gives the four original lookups numeric keys; revision
+`0004_review_source_fields` retains separate exported review totals and percentages.
+The [relational mapping](schema-design.md) describes the current 15 tables.
 Decision rationale: [ADR 001](../decisions/001-metrics-model.md).
 
 ```mermaid
-%% Current conceptual ER diagram based on PR #47 and discovery-field revision 0002.
+%% Current conceptual ER diagram at application revision 0004.
 %% Preserves non-metrics relationships except DLC, deferred under ADR 003.
 %% Metrics replace PlayerStats; exact keys, types, and NULL rules are in design/metrics.md.
 %% Underline = entity key; dashed underline = partial key relative to Game.
@@ -145,23 +148,35 @@ flowchart TB
     Game --- Price
     Game --- RequiredAge
 
-    GenreName(["<u>GenreName</u>"])
+    GenreName([GenreName])
     CategoryName(["<u>CategoryName</u>"])
-    TagName(["<u>TagName</u>"])
-    PublisherName(["<u>PublisherName</u>"])
-    DeveloperName(["<u>DeveloperName</u>"])
+    TagName([TagName])
+    PublisherName([PublisherName])
+    DeveloperName([DeveloperName])
+    GenreID(["<u>genre_id</u>"])
+    Genre --- GenreID
     Genre --- GenreName
     Category --- CategoryName
+    TagID(["<u>tag_id</u>"])
+    Tag --- TagID
     Tag --- TagName
+    PublisherID(["<u>publisher_id</u>"])
+    Publisher --- PublisherID
     Publisher --- PublisherName
+    DeveloperID(["<u>developer_id</u>"])
+    Developer --- DeveloperID
     Developer --- DeveloperName
 
     PositiveReviewCount([PositiveReviewCount])
     NegativeReviewCount([NegativeReviewCount])
-    TotalReviewCount([TotalReviewCount])
+    TotalReviewCount(["total_review_count: count-pair sum"])
+    ExportedReviewTotal([num_reviews_total])
+    ExportedReviewPercentage([pct_pos_total])
     Review --- PositiveReviewCount
     Review --- NegativeReviewCount
     Review --- TotalReviewCount
+    Review --- ExportedReviewTotal
+    Review --- ExportedReviewPercentage
 
     Month_year(["<span style='border-bottom: 1px dashed'>month</span>"])
     AvgConcurrentPlayers([avg_concurrent_players])
@@ -234,3 +249,11 @@ flowchart TB
     class TotalReviewCount derived;
     class Category,CategoryName,HasCategory,ShortDescription changed;
 ```
+
+## Earlier team diagram
+
+The [Draw.io source](Steam_ER_diagram.drawio) and [PNG export](Steam_ER_diagram.png)
+preserve the earlier eleven-table proposal contributed with the original schema
+mapping. They show numeric lookup IDs, PlayerStats, and DLC counts, but do not
+describe the current schema. Use the Mermaid diagram above and the
+[relational mapping](schema-design.md) for current implementation work.

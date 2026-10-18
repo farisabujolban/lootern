@@ -14,8 +14,8 @@ concurrent players.
 The initial contract separates those periods, preserves source identity, and keeps
 unknown values distinguishable from measured zeros. It covers metrics imports
 and query semantics, not catalog adoption, publisher ranking policy, historical
-price/review collection, or the complete schema. Tables and loaders are not yet
-implemented.
+price/review collection, or the complete schema. Application migrations implement
+the tables and constraints; loaders and analytical queries remain unimplemented.
 
 ## Approach and data lifecycle
 
@@ -241,8 +241,9 @@ Absent months are absent records, not invented zero-player months.
 
 ## Validation and delivery
 
-Source definitions and the Fronkon mapping above have been inspected; executable
-schema/loader/query checks remain proposed. Validate these behaviors before
+Source definitions and the Fronkon mapping above have been inspected. The
+application test suite verifies schema constraints; loader and analytical-query
+acceptance checks remain proposed. Validate these behaviors before
 using metrics in demonstrations:
 
 | Requirement | Proposed acceptance check |

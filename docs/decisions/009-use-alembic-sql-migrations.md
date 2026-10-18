@@ -118,7 +118,10 @@ Root `alembic.ini` and `migrations/` own the application history.
 `0001_application_schema` creates the initial ER schema directly in `public`.
 `0002_discovery_fields` extends it with descriptions and category relationships,
 preserving existing game rows and the original revision.
-Earlier integration migrations remain in Git history.
+`0003_lookup_ids` preserves associations while adding numeric lookup keys.
+`0004_review_source_fields` retains exported review totals and percentages
+independently of the generated count-pair total. Earlier revisions remain
+unchanged; earlier integration migrations remain in Git history.
 `pnpm db:migrate` explicitly upgrades the configured database; startup does not.
 See [database access](../design/database-access.md) for upgrade and test boundaries.
 

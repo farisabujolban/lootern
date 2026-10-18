@@ -592,7 +592,9 @@ application history. `pnpm db:migrate` upgrades the configured database through
 `scripts/database.py`; dependencies remain in the root uv project.
 `0001_application_schema` creates the initial model directly in `public`.
 `0002_discovery_fields` adds descriptions and category relationships for future
-discovery filters; the current agent still exposes only schema inspection.
+discovery filters. `0003_lookup_ids` adds generated numeric lookup keys, and
+`0004_review_source_fields` adds optional exported review measurements. The
+current agent still exposes only schema inspection.
 See [application migration history](database-access.md#application-migration-history).
 
 SQLAlchemy supplies the synchronous migration connection using Psycopg 3;

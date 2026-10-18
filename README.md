@@ -345,7 +345,10 @@ Replace only the app with `docker compose --profile app up -d --build
 `0001_application_schema` creates the initial ER model directly in `public`, with
 revision tracking in `public.alembic_version`. `0002_discovery_fields` adds an
 optional game description and category relationships for future discovery filters.
-Existing game rows remain intact. The application has its own
+`0003_lookup_ids` adds generated integer keys to developers, publishers, genres,
+and tags while preserving names and associations. `0004_review_source_fields`
+adds optional exported review totals and percentages independently of the
+generated count-pair total. Existing rows remain intact. The application has its own
 migration history; earlier integration revisions remain in Git history.
 Existing tables or unknown revision IDs cause migration failure rather than
 an automatic reset or version stamp. Existing databases and volumes are preserved.

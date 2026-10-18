@@ -89,9 +89,7 @@ async def test_schema_matches_agreed_er_diagram(empty_database: Settings) -> Non
         elif table.name == "game_snapshot_metrics":
             primary_key = "PRIMARY KEY (appid, source_snapshot_id)"
         else:
-            primary_key = (
-                f"PRIMARY KEY (appid, {table.name.removeprefix('game_')}_id)"
-            )
+            primary_key = f"PRIMARY KEY (appid, {table.name.removeprefix('game_')}_id)"
         assert [
             key.definition for key in table.constraints if key.kind == "primary_key"
         ] == [primary_key]

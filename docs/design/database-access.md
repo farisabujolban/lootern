@@ -10,7 +10,7 @@ command. Schema inspection does not establish catalog coverage.
 
 ## Schema and data boundaries
 
-Revisions `0001_application_schema` and `0002_discovery_fields` implement the
+Revisions `0001_application_schema` through `0004_review_source_fields` implement the
 relational mapping of the
 [agreed ER diagram](../diagrams/README.md#full-proposed-diagram), with the
 [metrics contract](metrics.md) and [DLC deferral](../decisions/003-defer-dlc.md). Application tables live in `public`.
@@ -18,20 +18,22 @@ relational mapping of the
 | Tables | Implemented keys and representation |
 | --- | --- |
 | `game` | Positive Steam `appid` primary key, nonblank `title`; nullable release date, Windows/macOS/Linux booleans, nonnegative decimal price and nonnegative age; optional text `short_description`. |
-| `category`, `genre`, `tag`, `developer`, `publisher` | Trimmed, nonblank name primary keys; company matching is exact. |
-| `game_category`, `game_genre`, `game_tag`, `game_developer`, `game_publisher` | Composite game/name primary keys and foreign keys. |
+| `genre`, `tag`, `developer`, `publisher` | Generated integer primary keys; unique, required, trimmed, nonblank names. Company matching is exact. |
+| `category` | Trimmed, nonblank name primary key. |
+| `game_category`, `game_genre`, `game_tag`, `game_developer`, `game_publisher` | Composite game/lookup keys and foreign keys. Category uses its name; the other four use integer IDs. |
 | `source_snapshot` | Generated identifier; unique source-name/file-SHA-256 pair; source URL, optional version/download/observation times, import timestamp. |
-| `review` | One row per game; nonnegative positive/negative counts and a generated total. |
+| `review` | One row per game; nonnegative positive/negative counts and a generated count-pair total; optional exported total and percentage stored independently. |
 | `game_snapshot_metrics` | One game/source-artifact pair; nullable nonnegative minute values, independent quality reasons, paired nullable owner bounds with lower <= upper. |
 | `monthly_player_stats` | Game/first-of-month primary key; source foreign key, nullable nonnegative average/peak concurrency, average <= peak when both are known. |
 
 Unknown release/platform/price/age values remain NULL. Snapshot and monthly
 measurements have distinct keys and foreign keys to SourceSnapshot, as agreed
 in the diagram. Review belongs to Game; its total is generated from the positive
-and negative counts. Lookup names are primary keys, and each Game relationship
-uses a composite game/name key. No DLC relationship is introduced.
+and negative counts. The four original lookups have numeric primary keys;
+Category retains its name key. Each Game association uses a composite game/lookup
+key. No DLC relationship is introduced.
 
-The new revision contains its own fixed SQL. It does not import current
+Each revision contains its own fixed SQL. It does not import current
 application table definitions or mutable SQL files. Application query access
 remains direct Psycopg under [ADR 004](../decisions/004-use-psycopg3.md);
 SQLAlchemy supplies Alembic connectivity only.
@@ -42,9 +44,17 @@ SQLAlchemy supplies Alembic connectivity only.
 revision tracking in `public.alembic_version`. Its successor,
 `0002_discovery_fields`, adds nullable `game.short_description`, `category`, and
 `game_category` without changing existing rows. A game can have multiple categories,
-and a category can belong to multiple games. Category labels use the same trimmed,
-nonblank name keys as genres and tags. These support the planned filter tool;
-the agent still performs schema inspection only.
+and a category can belong to multiple games. Category labels use trimmed,
+nonblank name keys. These support the planned filter tool; the agent still
+performs schema inspection only.
+
+Revision `0003_lookup_ids` gives Developer, Publisher, Genre, and Tag generated
+integer keys, preserves unique names, and rewrites existing junction rows.
+Revision `0004_review_source_fields` adds nullable `num_reviews_total` and
+`pct_pos_total` without changing existing counts or the generated
+`total_review_count`. The generated value is the count-pair sum; the exported
+measurements may differ. The [table mapping](../diagrams/schema-design.md)
+describes all 15 tables and the unchanged default NO ACTION deletion behavior.
 
 Application setup does not replay
 earlier integration migrations. Those revisions remain in Git history.
