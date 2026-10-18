@@ -16,6 +16,7 @@ from app.tools import get_database_schema
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from psycopg import sql
 from sqlalchemy.exc import ProgrammingError
 
 from scripts.database import check, migrate
@@ -291,3 +292,31 @@ async def test_readiness_rejects_unexpected_reader_write_grants(
         owner.execute("GRANT INSERT ON public.game TO lootern_reader")
     with pytest.raises(RuntimeError, match="write access"):
         await check(database)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("privilege", ["INSERT", "UPDATE", "REFERENCES"])
+async def test_readiness_rejects_column_level_reader_write_grants(
+    database: Settings, privilege: str
+) -> None:
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute(
+            sql.SQL("GRANT {} (title) ON public.game TO {}").format(
+                sql.SQL(privilege), sql.Identifier(database.reader_user)
+            )
+        )
+        assert owner.execute(
+            "SELECT has_table_privilege(%s, 'public.game', %s), "
+            "has_column_privilege(%s, 'public.game', 'title', %s)",
+            (database.reader_user, privilege, database.reader_user, privilege),
+        ).fetchone() == (False, True)
+    with pytest.raises(RuntimeError, match="write access"):
+        await check(database)
+
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute(
+            sql.SQL("REVOKE {} (title) ON public.game FROM {}").format(
+                sql.SQL(privilege), sql.Identifier(database.reader_user)
+            )
+        )
+    await check(database)

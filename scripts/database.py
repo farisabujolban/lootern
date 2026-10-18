@@ -178,8 +178,15 @@ async def check(settings: Settings) -> None:
         validate_reader(connection, settings)
         for table in APPLICATION_TABLES:
             writable = connection.execute(
-                "SELECT has_table_privilege(%s, %s, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')",
-                (settings.reader_user, f"public.{table}"),
+                "SELECT has_table_privilege(%s, %s, "
+                "'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') "
+                "OR has_any_column_privilege(%s, %s, 'INSERT,UPDATE,REFERENCES')",
+                (
+                    settings.reader_user,
+                    f"public.{table}",
+                    settings.reader_user,
+                    f"public.{table}",
+                ),
             ).fetchone()
             if writable is None or writable[0]:
                 raise RuntimeError("Application reader has unexpected write access.")
