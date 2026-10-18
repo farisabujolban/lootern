@@ -55,6 +55,7 @@ setup and check commands.
 | [008](../decisions/008-use-pnpm-uv-turborepo.md) | Use pnpm, uv, and Turborepo in one repository. |
 | [009](../decisions/009-use-alembic-sql-migrations.md) | Use Alembic with handwritten SQL revisions. |
 | [010](../decisions/010-containerize-built-application.md) | Deliver one built FastAPI/React image beside PostgreSQL. |
+| [011](../decisions/011-unmatched-player-appids.md) | Exclude unmatched monthly observations from PostgreSQL and preserve the original CSV. |
 
 ## Decision tracking
 
@@ -64,7 +65,7 @@ GitHub. A recorded choice does not establish implementation.
 | Decision | Issue |
 | --- | --- |
 | March 2025 catalog — [ADR 002](../decisions/002-catalog-source.md), [import design](catalog-import.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
-| Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
+| Accepted unmatched player-data exclusion, [ADR 011](../decisions/011-unmatched-player-appids.md) | [#36](https://github.com/farisabujolban/lootern/issues/36) |
 | Snapshot metrics and monthly player statistics, [design](metrics.md) and [ADR 001](../decisions/001-metrics-model.md) | [#37](https://github.com/farisabujolban/lootern/issues/37) |
 | Accepted DLC deferral, [ADR 003](../decisions/003-defer-dlc.md) and [design](dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
 | Initial price/review snapshot comparison, [design](price-review-comparison.md) | [#39](https://github.com/farisabujolban/lootern/issues/39) |

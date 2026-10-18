@@ -1,8 +1,12 @@
-# ADR 004: Exclude unmatched monthly player-data AppIDs
+# ADR 011: Exclude unmatched monthly player-data AppIDs
 
 **Status:** Accepted  
 **Date:** 2026-10-16  
 **Related issues:** #35, #36, #24, #29, #30, #31, #32
+
+This decision was originally numbered 004. It is renumbered 011 to avoid
+confusion with the Psycopg decision. Table references now use the implemented
+application schema; the exclusion policy is unchanged.
 
 ## Context
 
@@ -18,10 +22,10 @@ The unmatched AppIDs identified in the report are `10`, `480`, `550`, `8930`, `1
 Adopt **Option A — exclude unmatched observations from the PostgreSQL import**.
 
 - Match player observations to catalog games **only by `appid`**, not by game title.
-- Load into `player_stats` only observations whose `appid` exists in the selected March 2025 `game` catalog.
+- Load into `monthly_player_stats` only observations whose `appid` exists in the selected March 2025 `game` catalog.
 - Do **not** insert placeholder `game` rows, fabricate missing metadata, or reassign observations to a different AppID.
 - Exclude the 533 unmatched observations from PostgreSQL; **retain the unmodified source CSV** as the audit/reprocessing record. A staging table is not required under this policy.
-- Preserve the `player_stats.appid` → `game.appid` foreign-key relationship when Issue #27 implements it.
+- Preserve the `monthly_player_stats.appid` → `game.appid` foreign-key relationship implemented by the application migrations.
 - Revisit this decision only if a verified catalog update or additional approved source provides the missing game identities.
 
 ## Expected coverage (source-validation baseline)
@@ -45,8 +49,8 @@ These are **expected source measurements**, not actual loaded database counts.
 2. Calculate and log source observation count, distinct AppID count, matching/unmatched AppIDs, eligible/excluded observation counts, and the unmatched AppID list.
 3. Require `eligible + excluded = source observations`; do not silently drop or remap rows.
 4. Compare the counts and unmatched AppIDs against the baseline above. If they differ, stop for investigation or explicitly document and approve a changed input/version before importing.
-5. Import eligible rows only after validating the intended `(appid, month_year)` key (including monthly date normalization and duplicate handling) and all relevant field constraints. 
-6. The Issue #35 report did not establish this uniqueness condition.
+5. Import eligible rows only after validating the intended `(appid, month)` key (including monthly date normalization and duplicate handling) and all relevant field constraints. 
+   The Issue #35 report did not establish this uniqueness condition.
 6. After loading, record actual inserted counts and any separate data-quality exclusions. Do not claim that 4,738 rows were inserted until a fresh import verifies it.
 7. Keep the original CSV available for audit and future reprocessing. Report excluded observations in the midterm report rather than treating them as missing silently.
 
