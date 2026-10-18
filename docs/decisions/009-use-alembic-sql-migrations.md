@@ -115,7 +115,9 @@ decision in a linked successor ADR.
 ## Application implementation status
 
 Root `alembic.ini` and `migrations/` own the application history.
-`0001_application_schema` creates the agreed ER schema directly in `public`.
+`0001_application_schema` creates the initial ER schema directly in `public`.
+`0002_discovery_fields` extends it with descriptions and category relationships,
+preserving existing game rows and the original revision.
 Earlier integration migrations remain in Git history.
 `pnpm db:migrate` explicitly upgrades the configured database; startup does not.
 See [database access](../design/database-access.md) for upgrade and test boundaries.

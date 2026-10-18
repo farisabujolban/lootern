@@ -38,6 +38,16 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
+-- Name: category; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.category (
+    name text NOT NULL,
+    CONSTRAINT category_name_check CHECK (((name = TRIM(BOTH FROM name)) AND (length(name) > 0)))
+);
+
+
+--
 -- Name: developer; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -60,10 +70,21 @@ CREATE TABLE public.game (
     linux boolean,
     price numeric(12,2),
     required_age smallint,
+    short_description text,
     CONSTRAINT game_appid_check CHECK ((appid > 0)),
     CONSTRAINT game_price_check CHECK ((price >= (0)::numeric)),
     CONSTRAINT game_required_age_check CHECK ((required_age >= 0)),
     CONSTRAINT game_title_check CHECK ((length(TRIM(BOTH FROM title)) > 0))
+);
+
+
+--
+-- Name: game_category; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.game_category (
+    appid bigint NOT NULL,
+    category_name text NOT NULL
 );
 
 
@@ -225,11 +246,27 @@ CREATE TABLE public.tag (
 
 
 --
+-- Name: category category_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.category
+    ADD CONSTRAINT category_pkey PRIMARY KEY (name);
+
+
+--
 -- Name: developer developer_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.developer
     ADD CONSTRAINT developer_pkey PRIMARY KEY (name);
+
+
+--
+-- Name: game_category game_category_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.game_category
+    ADD CONSTRAINT game_category_pkey PRIMARY KEY (appid, category_name);
 
 
 --
@@ -334,6 +371,22 @@ ALTER TABLE ONLY public.source_snapshot
 
 ALTER TABLE ONLY public.tag
     ADD CONSTRAINT tag_pkey PRIMARY KEY (name);
+
+
+--
+-- Name: game_category game_category_appid_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.game_category
+    ADD CONSTRAINT game_category_appid_fkey FOREIGN KEY (appid) REFERENCES public.game(appid);
+
+
+--
+-- Name: game_category game_category_category_name_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.game_category
+    ADD CONSTRAINT game_category_category_name_fkey FOREIGN KEY (category_name) REFERENCES public.category(name);
 
 
 --

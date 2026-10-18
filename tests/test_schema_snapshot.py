@@ -1,14 +1,12 @@
 """Schema publication must not corrupt a prior file or misreport a committed upgrade."""
 
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import psycopg
 import pytest
-from alembic.config import Config
 from app.settings import Settings
 
 from scripts import database, schema_snapshot
@@ -107,7 +105,7 @@ def test_post_commit_export_failure_is_explicit_and_does_not_undo_migration(
     ) as connection:
         assert connection.execute(
             "SELECT version_num FROM public.alembic_version"
-        ).fetchone() == ("0001_application_schema",)
+        ).fetchone() == ("0002_discovery_fields",)
 
 
 @pytest.mark.integration
@@ -116,40 +114,29 @@ def test_successful_upgrade_preserves_rows_revision_and_snapshot(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    database.migrate(empty_database)
+    database.migrate(empty_database, "0001_application_schema")
     with psycopg.connect(
         **empty_database.connection_options(maintenance=True)
     ) as owner:
-        owner.execute("INSERT INTO public.game VALUES (100, 'Existing Game')")
+        owner.execute(
+            "INSERT INTO public.game (appid, title) VALUES (100, 'Existing Game')"
+        )
         assert owner.execute(
             "SELECT version_num FROM public.alembic_version"
         ).fetchone() == ("0001_application_schema",)
+        assert owner.execute("SELECT to_regclass('public.category')").fetchone() == (
+            None,
+        )
 
-    # Add a real successor only to the test's migration directory. Database writes
-    # and schema export still run through the actual maintenance implementation.
-    migrations = tmp_path / "migrations"
-    shutil.copytree(database.ROOT / "migrations", migrations)
-    (migrations / "versions" / "0002_description.py").write_text(
-        'from alembic import op\nrevision = "0002_description"\n'
-        'down_revision = "0001_application_schema"\n'
-        "def upgrade():\n"
-        '    op.execute("ALTER TABLE public.game ADD COLUMN short_description TEXT")\n'
-        "def downgrade():\n"
-        '    raise RuntimeError("Unsupported test downgrade")\n'
-    )
-
-    def configuration(settings: Settings) -> Config:
-        config = Config()
-        config.set_main_option("script_location", str(migrations))
-        config.attributes["settings"] = settings
-        return config
-
+    # Use the actual checked-in successor. Redirect only the snapshot output so
+    # testing the maintenance command cannot overwrite the committed SQL file.
     monkeypatch.setattr(database, "ROOT", tmp_path)
-    monkeypatch.setattr(database, "migration_config", configuration)
-    monkeypatch.setattr(schema_snapshot, "config_for", configuration)
+    monkeypatch.setattr(database, "migration_config", schema_snapshot.config_for)
     database.upgrade_and_export(empty_database)
     snapshot = tmp_path / "sql" / "schema.sql"
     assert "short_description text" in snapshot.read_text()
+    assert "CREATE TABLE public.category" in snapshot.read_text()
+    assert "CREATE TABLE public.game_category" in snapshot.read_text()
     with psycopg.connect(
         **empty_database.connection_options(maintenance=True)
     ) as owner:
@@ -158,10 +145,16 @@ def test_successful_upgrade_preserves_rows_revision_and_snapshot(
         ).fetchall() == [(100, "Existing Game", None)]
         assert owner.execute(
             "SELECT version_num FROM public.alembic_version"
-        ).fetchone() == ("0002_description",)
+        ).fetchone() == ("0002_discovery_fields",)
         owner.execute(
             "UPDATE public.game SET short_description = %s WHERE appid = %s",
             ("Preserve this description", 100),
+        )
+        owner.execute(
+            "INSERT INTO public.category VALUES ('Single-player'), ('Multi-player')"
+        )
+        owner.execute(
+            "INSERT INTO public.game_category VALUES (100, 'Single-player'), (100, 'Multi-player')"
         )
 
     database.upgrade_and_export(empty_database)
@@ -171,11 +164,15 @@ def test_successful_upgrade_preserves_rows_revision_and_snapshot(
     ) as owner:
         assert owner.execute(
             "SELECT version_num FROM public.alembic_version"
-        ).fetchone() == ("0002_description",)
+        ).fetchone() == ("0002_discovery_fields",)
     with psycopg.connect(**empty_database.connection_options()) as reader:
         assert reader.execute(
             "SELECT appid, title, short_description FROM public.game"
         ).fetchall() == [(100, "Existing Game", "Preserve this description")]
+        assert reader.execute(
+            "SELECT c.name FROM public.category c JOIN public.game_category gc "
+            "ON gc.category_name = c.name WHERE gc.appid = 100 ORDER BY c.name"
+        ).fetchall() == [("Multi-player",), ("Single-player",)]
 
 
 @pytest.mark.integration
@@ -187,7 +184,7 @@ def test_export_is_deterministic_independent_and_restorable(
     with psycopg.connect(**database.connection_options(maintenance=True)) as connection:
         connection.execute("CREATE TABLE public.unrelated_target_object (secret TEXT)")
     target = tmp_path / "schema.sql"
-    schema_snapshot.publish(database, "0001_application_schema", target)
+    schema_snapshot.publish(database, "0002_discovery_fields", target)
     first = target.read_text()
     assert "unrelated_target_object" not in first
     assert "alembic_version" not in first
@@ -236,3 +233,14 @@ def test_export_is_deterministic_independent_and_restorable(
             assert connection.execute(
                 "SELECT to_regclass('public.review')"
             ).fetchone() == ("review",)
+
+
+@pytest.mark.integration
+def test_export_can_rebuild_revision_one_without_discovery_fields(
+    database: Settings,
+) -> None:
+    earlier = schema_snapshot.generate(database, "0001_application_schema")
+    assert "CREATE TABLE public.game" in earlier
+    assert "short_description" not in earlier
+    assert "CREATE TABLE public.category" not in earlier
+    assert "CREATE TABLE public.game_category" not in earlier

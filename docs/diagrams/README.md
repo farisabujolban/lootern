@@ -108,10 +108,12 @@ flowchart TB
 ## Full proposed diagram
 
 This is the revised conceptual model with the metrics adjustment and the
-accepted DLC deferral applied. Decision rationale: [ADR 001](../decisions/001-metrics-model.md).
+accepted DLC deferral applied. Revision `0002_discovery_fields` adds an optional
+Game description and many-to-many category relationships for discovery filters.
+Decision rationale: [ADR 001](../decisions/001-metrics-model.md).
 
 ```mermaid
-%% Revised conceptual ER diagram for PR #47.
+%% Current conceptual ER diagram based on PR #47 and discovery-field revision 0002.
 %% Preserves non-metrics relationships except DLC, deferred under ADR 003.
 %% Metrics replace PlayerStats; exact keys, types, and NULL rules are in design/metrics.md.
 %% Underline = entity key; dashed underline = partial key relative to Game.
@@ -119,6 +121,7 @@ accepted DLC deferral applied. Decision rationale: [ADR 001](../decisions/001-me
 flowchart TB
     Game[Game]
     Genre[Genre]
+    Category[Category]
     Tag[Tag]
     Publisher[Publisher]
     Developer[Developer]
@@ -129,22 +132,26 @@ flowchart TB
 
     GameID(["<u>GameID</u>"])
     Title([Title])
+    ShortDescription([short_description])
     ReleaseDate([ReleaseDate])
     SupportedPlatforms(["Supported<br/>Platforms"])
     Price([Price])
     RequiredAge([RequiredAge])
     Game --- GameID
     Game --- Title
+    Game --- ShortDescription
     Game --- ReleaseDate
     Game --- SupportedPlatforms
     Game --- Price
     Game --- RequiredAge
 
     GenreName(["<u>GenreName</u>"])
+    CategoryName(["<u>CategoryName</u>"])
     TagName(["<u>TagName</u>"])
     PublisherName(["<u>PublisherName</u>"])
     DeveloperName(["<u>DeveloperName</u>"])
     Genre --- GenreName
+    Category --- CategoryName
     Tag --- TagName
     Publisher --- PublisherName
     Developer --- DeveloperName
@@ -198,6 +205,7 @@ flowchart TB
     SourceSnapshot --- ObservedAt
 
     HasGenre{HasGenre}
+    HasCategory{HasCategory}
     HasTag{HasTag}
     HasPublishers{HasPublishers}
     HasDevelopers{HasDevelopers}
@@ -208,6 +216,7 @@ flowchart TB
     SuppliesMonthlyPlayerStats{SuppliesMonthlyPlayerStats}
 
     Game --- HasGenre --- Genre
+    Game --- HasCategory --- Category
     Game --- HasTag --- Tag
     Game --- HasPublishers --- Publisher
     Game --- HasDevelopers --- Developer
@@ -223,4 +232,5 @@ flowchart TB
     classDef changed fill:#e8f0fe,color:#102a43,stroke:#2563eb,stroke-width:3px;
     class GameSnapshotMetrics,MonthlyPlayerStats,SourceSnapshot,HasSnapshotMetrics,HasMonthlyPlayerStats,SuppliesSnapshotMetrics,SuppliesMonthlyPlayerStats changed;
     class TotalReviewCount derived;
+    class Category,CategoryName,HasCategory,ShortDescription changed;
 ```

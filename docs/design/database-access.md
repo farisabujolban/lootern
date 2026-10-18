@@ -10,15 +10,16 @@ command. Schema inspection does not establish catalog coverage.
 
 ## Schema and data boundaries
 
-Revision `0001_application_schema` implements the relational mapping of the
+Revisions `0001_application_schema` and `0002_discovery_fields` implement the
+relational mapping of the
 [agreed ER diagram](../diagrams/README.md#full-proposed-diagram), with the
 [metrics contract](metrics.md) and [DLC deferral](../decisions/003-defer-dlc.md). Application tables live in `public`.
 
 | Tables | Implemented keys and representation |
 | --- | --- |
-| `game` | Positive Steam `appid` primary key, nonblank `title`; nullable release date, Windows/macOS/Linux booleans, nonnegative decimal price and nonnegative age. |
-| `genre`, `tag`, `developer`, `publisher` | Trimmed, nonblank name primary keys; company matching is exact. |
-| `game_genre`, `game_tag`, `game_developer`, `game_publisher` | Composite game/name primary keys and foreign keys. |
+| `game` | Positive Steam `appid` primary key, nonblank `title`; nullable release date, Windows/macOS/Linux booleans, nonnegative decimal price and nonnegative age; optional text `short_description`. |
+| `category`, `genre`, `tag`, `developer`, `publisher` | Trimmed, nonblank name primary keys; company matching is exact. |
+| `game_category`, `game_genre`, `game_tag`, `game_developer`, `game_publisher` | Composite game/name primary keys and foreign keys. |
 | `source_snapshot` | Generated identifier; unique source-name/file-SHA-256 pair; source URL, optional version/download/observation times, import timestamp. |
 | `review` | One row per game; nonnegative positive/negative counts and a generated total. |
 | `game_snapshot_metrics` | One game/source-artifact pair; nullable nonnegative minute values, independent quality reasons, paired nullable owner bounds with lower <= upper. |
@@ -38,7 +39,14 @@ SQLAlchemy supplies Alembic connectivity only.
 ## Application migration history
 
 `0001_application_schema` creates the agreed model directly in `public`, with
-revision tracking in `public.alembic_version`. Application setup does not replay
+revision tracking in `public.alembic_version`. Its successor,
+`0002_discovery_fields`, adds nullable `game.short_description`, `category`, and
+`game_category` without changing existing rows. A game can have multiple categories,
+and a category can belong to multiple games. Category labels use the same trimmed,
+nonblank name keys as genres and tags. These support the planned filter tool;
+the agent still performs schema inspection only.
+
+Application setup does not replay
 earlier integration migrations. Those revisions remain in Git history.
 
 Unexpected existing tables or unknown revision IDs cause migration failure;

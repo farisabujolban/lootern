@@ -10,17 +10,57 @@ from scripts.database import migrate
 pytestmark = pytest.mark.integration
 
 
+def test_categories_support_multiple_games_and_reader_filtering(
+    database: Settings,
+) -> None:
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute(
+            "INSERT INTO public.game (appid, title) VALUES (101, 'Other Game')"
+        )
+        owner.execute(
+            "INSERT INTO public.category VALUES ('Single-player'), ('Multi-player')"
+        )
+        owner.execute(
+            "INSERT INTO public.game_category VALUES "
+            "(100, 'Single-player'), (100, 'Multi-player'), (101, 'Single-player')"
+        )
+        for statement in (
+            "INSERT INTO public.category VALUES ('')",
+            "INSERT INTO public.category VALUES (' Single-player ')",
+            "INSERT INTO public.category VALUES ('Single-player')",
+            "INSERT INTO public.game_category VALUES (100, 'Single-player')",
+            "INSERT INTO public.game_category VALUES (999, 'Single-player')",
+            "INSERT INTO public.game_category VALUES (100, 'Missing')",
+        ):
+            with pytest.raises(psycopg.IntegrityError), owner.transaction():
+                owner.execute(statement)
+    with psycopg.connect(**database.connection_options()) as reader:
+        assert reader.execute(
+            "SELECT g.appid FROM public.game g JOIN public.game_category gc USING (appid) "
+            "WHERE gc.category_name = %s ORDER BY g.appid",
+            ("Single-player",),
+        ).fetchall() == [(100,), (101,)]
+        assert reader.execute(
+            "SELECT category_name FROM public.game_category WHERE appid = %s ORDER BY category_name",
+            (100,),
+        ).fetchall() == [("Multi-player",), ("Single-player",)]
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), reader.transaction():
+            reader.execute("INSERT INTO public.category VALUES ('Forbidden')")
+
+
 @pytest.mark.asyncio
 async def test_schema_matches_agreed_er_diagram(empty_database: Settings) -> None:
     migrate(empty_database)
     metadata = await get_database_schema(empty_database)
     expected = {
-        "game": "appid title release_date windows mac linux price required_age",
+        "game": "appid title release_date windows mac linux price required_age short_description",
+        "category": "name",
         "genre": "name",
         "tag": "name",
         "developer": "name",
         "publisher": "name",
         "game_genre": "appid genre_name",
+        "game_category": "appid category_name",
         "game_tag": "appid tag_name",
         "game_developer": "appid developer_name",
         "game_publisher": "appid publisher_name",
@@ -34,7 +74,7 @@ async def test_schema_matches_agreed_er_diagram(empty_database: Settings) -> Non
         assert {column.name for column in table.columns} == set(
             expected[table.name].split()
         )
-        if table.name in {"genre", "tag", "developer", "publisher"}:
+        if table.name in {"category", "genre", "tag", "developer", "publisher"}:
             primary_key = "PRIMARY KEY (name)"
         elif table.name in {"game", "review"}:
             primary_key = "PRIMARY KEY (appid)"
