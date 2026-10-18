@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -8,7 +7,6 @@ import openapiTS, { astToString, COMMENT_HEADER } from 'openapi-typescript'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const target = path.join(root, 'apps/web/src/generated/api.d.ts')
-const webRequire = createRequire(path.join(root, 'apps/web/package.json'))
 const mode = process.argv[2]
 if (!['generate', 'check'].includes(mode)) {
     throw new Error('Usage: node scripts/api-types.mjs generate|check')
@@ -39,12 +37,8 @@ try {
     await writeFile(output, COMMENT_HEADER + astToString(ast))
     // Resolve formatting as if this were the committed target, including .editorconfig.
     const formatted = spawnSync(
-        process.execPath,
-        [
-            webRequire.resolve('prettier/bin/prettier.cjs'),
-            '--stdin-filepath',
-            target,
-        ],
+        'pnpm',
+        ['exec', 'prettier', '--stdin-filepath', target],
         {
             cwd: path.join(root, 'apps/web'),
             input: await readFile(output, 'utf8'),

@@ -1,0 +1,34 @@
+#!/bin/sh
+# Run from the repository root. Pre-commit is the sole Git hook coordinator.
+set -eu
+
+if ! docker info >/dev/null 2>&1; then
+    echo 'Pre-push requires running Docker. Start Docker, then retry pnpm verify:push.' >&2
+    exit 1
+fi
+
+# Reuse installed tools and deterministic providers, including in pnpm wrappers.
+export UV_NO_SYNC=1 LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false
+
+uv run --locked --no-sync pre-commit validate-config
+pnpm check
+pnpm api:types:verify
+pnpm knip
+pnpm knip:verify
+pnpm --filter @lootern/api check:verify
+pnpm --filter @lootern/web lint:verify
+pnpm secrets:staged
+pnpm secrets:verify
+pnpm secrets:history
+pnpm audit:python
+pnpm test:coverage
+pnpm build
+
+# Remove only this invocation's image tag; test runners clean their containers.
+image="lootern-pre-push:run-$$"
+trap 'docker image rm "$image" >/dev/null 2>&1 || true' 0
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+docker build --tag "$image" .
+uv run --locked --no-sync python scripts/check_image.py "$image"

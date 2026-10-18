@@ -3,11 +3,8 @@
 import hashlib
 import io
 import os
-import shlex
 import subprocess
 import sys
-import tarfile
-import zipfile
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -33,7 +30,7 @@ def test_commit_preserves_temporary_hook_index(tmp_path, arguments):
     git("config", "user.email", "security-test@example.invalid")
     git("config", "user.name", "Security test")
     git("config", "commit.gpgsign", "false")
-    git("config", "core.hooksPath", str(repo / "disabled-hooks"))
+    git("config", "core.hooksPath", "/dev/null")
     fixture = repo / "probe.txt"
     fixture.write_text("Original content.\n")
     git("add", "probe.txt")
@@ -44,8 +41,8 @@ def test_commit_preserves_temporary_hook_index(tmp_path, arguments):
     hooks.mkdir()
     hook = hooks / "pre-commit"
     # Exercise the scanner's subprocess boundary without requiring Gitleaks in CI.
-    probe = hooks / "probe.py"
-    probe.write_text(
+    hook.write_text(
+        f"#!{sys.executable}\n"
         "import sys\n"
         "from pathlib import Path\n"
         f"sys.path.insert(0, {str(check_secrets.ROOT)!r})\n"
@@ -56,9 +53,6 @@ def test_commit_preserves_temporary_hook_index(tmp_path, arguments):
         "    print('Hook detected pending change')\n"
         "raise SystemExit(result.returncode)\n"
     )
-    interpreter = shlex.quote(Path(sys.executable).as_posix())
-    script = shlex.quote(probe.as_posix())
-    hook.write_bytes(f"#!/bin/sh\nexec {interpreter} {script}\n".encode())
     hook.chmod(0o755)
     git("config", "core.hooksPath", str(hooks))
     fixture.write_text("The hook must inspect this pending change.\n")
@@ -234,48 +228,3 @@ def test_failed_redaction_does_not_echo_secret(capsys):
         )
     assert marker not in str(error.value)
     assert marker not in str(capsys.readouterr())
-
-
-@pytest.mark.parametrize("machine", ["AMD64", "x86"])
-def test_installer_reads_verified_windows_zip(monkeypatch, tmp_path, machine):
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as bundle:
-        bundle.writestr("gitleaks.exe", b"windows executable")
-        bundle.writestr("../unwanted.txt", b"must never be extracted")
-    data = archive.getvalue()
-    binary = tmp_path / ".tools" / "gitleaks.exe"
-    monkeypatch.setattr(check_secrets, "BINARY", binary)
-    monkeypatch.setattr(check_secrets.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(check_secrets.platform, "machine", lambda: machine)
-    name, _ = check_secrets.ARCHIVES[("Windows", machine)]
-    monkeypatch.setitem(
-        check_secrets.ARCHIVES,
-        ("Windows", machine),
-        (name, hashlib.sha256(data).hexdigest()),
-    )
-    urls = []
-
-    def download(url, **kwargs):
-        urls.append(url)
-        return io.BytesIO(data)
-
-    monkeypatch.setattr(check_secrets.urllib.request, "urlopen", download)
-    version = Mock()
-    monkeypatch.setattr(check_secrets, "require_version", version)
-    check_secrets.install()
-    assert binary.read_bytes() == b"windows executable"
-    assert urls[0].endswith(f"_{name}.zip")
-    assert not (tmp_path / "unwanted.txt").exists()
-    version.assert_called_once()
-
-
-def test_installer_still_reads_unix_tar(tmp_path):
-    payload = tmp_path / "gitleaks"
-    payload.write_bytes(b"unix executable")
-    archive = io.BytesIO()
-    with tarfile.open(fileobj=archive, mode="w:gz") as bundle:
-        bundle.add(payload, arcname="gitleaks")
-    assert (
-        check_secrets.unpack_binary(archive.getvalue(), windows=False)
-        == b"unix executable"
-    )

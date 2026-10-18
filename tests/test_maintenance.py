@@ -1,6 +1,5 @@
 """Local setup must preserve existing configuration and never add test data."""
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -60,5 +59,4 @@ def test_new_setup_generates_both_local_passwords(
     content = (tmp_path / ".env").read_text()
     assert "replace-with-a-local" not in content
     assert content.count("\nLOOTERN_READER_PASSWORD=") == 1
-    if os.name != "nt":
-        assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / ".env").stat().st_mode & 0o777 == 0o600

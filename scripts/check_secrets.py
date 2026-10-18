@@ -8,26 +8,17 @@ import platform
 import subprocess
 import tarfile
 import urllib.request
-import zipfile
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "8.30.0"
-BINARY = ROOT / ".tools" / ("gitleaks.exe" if os.name == "nt" else "gitleaks")
+BINARY = ROOT / ".tools" / "gitleaks"
 CONFIG = ROOT / ".gitleaks.toml"
 LEAK_STATUS = 42
 # SHA-256 values from the upstream v8.30.0 release checksums, pinned here.
 ARCHIVES = {
-    ("Windows", "AMD64"): (
-        "windows_x64",
-        "54fe94f644b832dd08e8c3a5915efb3bfa862386d59fb27ca0792cb687a83573",
-    ),
-    ("Windows", "x86"): (
-        "windows_x32",
-        "35b08db8fc11f4cec66fe54227a9bbd8ecfd7456941d31837f9137edb77ee60e",
-    ),
     ("Linux", "x86_64"): (
         "linux_x64",
         "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e",
@@ -62,41 +53,29 @@ def install() -> None:
     if target not in ARCHIVES:
         raise RuntimeError(f"No pinned Gitleaks archive for {target}")
     archive, expected_hash = ARCHIVES[target]
-    extension = "zip" if target[0] == "Windows" else "tar.gz"
     url = (
         f"https://github.com/gitleaks/gitleaks/releases/download/v{VERSION}/"
-        f"gitleaks_{VERSION}_{archive}.{extension}"
+        f"gitleaks_{VERSION}_{archive}.tar.gz"
     )
     # Fixed HTTPS release URL, with a pinned checksum checked before extraction.
     with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310
         data = response.read()
     if hashlib.sha256(data).hexdigest() != expected_hash:
         raise RuntimeError("Gitleaks archive checksum mismatch")
-    binary = unpack_binary(data, windows=target[0] == "Windows")
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as bundle:
+        member = bundle.getmember("gitleaks")
+        if not member.isfile():
+            raise RuntimeError("Expected a regular Gitleaks binary")
+        source = bundle.extractfile(member)
+        if source is None:
+            raise RuntimeError("Gitleaks archive has no binary")
+        with source:
+            binary = source.read()
     BINARY.parent.mkdir(exist_ok=True)
     BINARY.write_bytes(binary)
     BINARY.chmod(0o755)
     require_version()
     print(f"Installed Gitleaks {VERSION} in .tools/gitleaks")
-
-
-def unpack_binary(data: bytes, *, windows: bool) -> bytes:
-    # Read only the expected member; never extract archive paths to the filesystem.
-    if windows:
-        with zipfile.ZipFile(io.BytesIO(data)) as bundle:
-            member = bundle.getinfo("gitleaks.exe")
-            if member.is_dir():
-                raise RuntimeError("Expected a regular Gitleaks binary")
-            return bundle.read(member)
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as bundle:
-        entry = bundle.getmember("gitleaks")
-        if not entry.isfile():
-            raise RuntimeError("Expected a regular Gitleaks binary")
-        source = bundle.extractfile(entry)
-        if source is None:
-            raise RuntimeError("Gitleaks archive has no binary")
-        with source:
-            return source.read()
 
 
 def require_version() -> None:
@@ -146,7 +125,7 @@ def verify() -> None:
             ("init", "--quiet"),
             ("config", "user.email", "security-test@example.invalid"),
             ("config", "user.name", "Security test"),
-            ("config", "core.hooksPath", str(repo / "disabled-hooks")),
+            ("config", "core.hooksPath", "/dev/null"),
             ("config", "commit.gpgsign", "false"),
         ]
         for command in git_commands:
