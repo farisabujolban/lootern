@@ -1,0 +1,23 @@
+{
+  "source": {
+    "name": "games_march2025_cleaned.csv",
+    "version": "2",
+    "url": "https://www.kaggle.com/datasets/artermiloff/steam-games-dataset",
+    "file_sha256": "04d8df2778aaa8f8b575934b7072d55224d37a2ded23e8261583f0fcf668dfab",
+    "data_record": 14
+  },
+  "row": {
+    "appid": "413150",
+    "name": "Stardew Valley",
+    "release_date": "2016-02-26",
+    "windows": "True",
+    "mac": "True",
+    "linux": "True",
+    "price": "14.99",
+    "required_age": "0",
+    "positive": "841413",
+    "negative": "13440",
+    "num_reviews_total": "733626",
+    "pct_pos_total": "98"
+  }
+}
