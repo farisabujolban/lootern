@@ -807,6 +807,14 @@ Remove these overrides/extensions when upstream dependencies provide the fixes,
 then rerun the audit and full push suite. The low/moderate policy above still
 applies; these overrides do not suppress findings.
 
+The scoped `uuid` 11.1.1 override fixes Lighthouse CI's buffer-bounds advisory.
+`sprintf-js` 1.0.3 remains through `@lhci/utils` → `js-yaml` 3 → `argparse` 1.
+The audit lists no patched `sprintf-js` release. Forcing `argparse` 2.0.1 makes
+`js-yaml --version` return no version output; upgrading to `js-yaml` 4 would
+remove the `safeLoad` API used by Lighthouse CI. Keep this dependency chain to
+preserve the tooling's existing behavior. Its moderate advisory remains visible
+under the policy above; no advisory exception or suppression is configured.
+
 History scans and network-dependent audits stay outside `pnpm check`, builds, and
 application startup, following [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
