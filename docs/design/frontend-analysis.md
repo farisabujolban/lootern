@@ -86,8 +86,9 @@ checks; they do not establish that customized components are accessible.
 `pnpm --filter @lootern/web test` uses Vitest 5.0.5, jsdom 29.0.0, and React
 Testing Library with user-event. It covers empty/blank input rejection, pending
 controls, duplicate sends, successful answers, typed errors and manual retry,
-malformed JSON/responses, and network errors. Every request has empty history;
-answers render as literal text, including Markdown and HTML-like strings.
+malformed JSON/responses, and network errors. Empty/blank cases explicitly clear
+the initial question before supplying their test value. Every request has empty
+history; answers render as literal text, including Markdown and HTML-like strings.
 The test configuration reuses Vite plugins and aliases. Vitest 5 supports the
 pinned Vite 8 and Node 22.22.0. jsdom 29 supports that Node version; jsdom 30.1.3
 requires a newer Node release. Dependencies are pinned in the web manifest and
@@ -149,9 +150,12 @@ must not attach to an unrelated server. Every exit path, including interruption,
 terminates only the runner's child processes and preserves diagnostics.
 Use explicit finite startup and test timeouts in the checked-in configuration.
 
-For a successful scenario, Playwright opens `/`, fills the labeled question
-field, and submits. The request reaches the normal FastAPI chat route, which
-calls the injected service and returns the existing typed envelope. The test
+For a successful scenario, Playwright opens `/` and waits for the labeled question
+field to contain the initial question. Test both submitting that question unchanged
+and replacing its value with a synthetic question before submitting. Replace the
+whole value with `fill()` rather than appending to the initial text. The request
+reaches the normal FastAPI chat route, which calls the injected service and returns
+the existing typed envelope. The test
 waits for the answer and limitation note before asserting behavior and scanning
 the page. Pending fixtures hold a response until the test observes the disabled
 controls; error fixtures raise the existing application error type. Fixture
@@ -178,10 +182,25 @@ do not make this increment silently implement the future Enter-to-send contract.
 Keep explicit keyboard/focus assertions alongside axe, because scanning alone
 does not prove usable interaction.
 
+[App.tsx](../../apps/web/src/App.tsx) initializes `message` through `useState`
+to `What tables and columns are available?`. This is the textarea's controlled
+value, not a placeholder. On a fresh page, assert that value, the enabled
+`Ask Lootern` button, and the absence of an automatic chat request. The
+[form](../../apps/web/src/components/chat/question-form.tsx) disables submission
+when the value is blank or a request is pending.
+
+Empty and whitespace-only scenarios must therefore establish their own state.
+Clear the labeled textbox for the empty case; replace its value with spaces for
+the whitespace-only case. Assert each resulting value, the disabled send button,
+and no chat request. Restore valid text and verify that the button becomes enabled
+again. A fresh browser context isolates tests, but does not make the initialized
+textbox empty. Do not change or mock the React initializer to prepare these cases.
+
 | Scenario | Required browser evidence | Axe scan state |
 | --- | --- | --- |
-| Initial page | Labeled editable question, reachable send control, and current scope explanation | Initial rendered page |
-| Blank question | Empty/whitespace input cannot send a request | Blank-input page |
+| Initial page | Textbox contains the default question, send is enabled, scope explanation is visible, and no chat request occurs automatically | Initial page with the default question |
+| Default and replacement question | Submit the default unchanged in one case; replace the whole value in another. Each sends exactly the expected question once, without appending to the default. | Resulting answer page |
+| Empty and whitespace-only question | Explicitly clear or replace the initial value; verify the resulting value, disabled send, and no chat request. Valid replacement text re-enables send. | Each explicitly prepared blank-input state |
 | Pending request | Question/send controls disabled, progress visible, and no duplicate request | Pending page while the fixture holds the response |
 | Successful answer | Literal answer and limitation note visible; controls enabled again | Answer page, including a long-answer fixture |
 | Failed request and resubmission | Alert visible, question retained, and resubmission works without a separate retry control | Error page and recovered answer |
@@ -213,8 +232,9 @@ slow interaction, but require a separate interpretation workflow rather than
 the selected repeatable page-audit reports. Reassess measurement tools if remote
 locations or externally hosted delivery become requirements.
 
-Audit `/` before submitting a question, using the same built FastAPI test server
-with synthetic services. Select only the performance category for this command;
+Audit `/` in its normal initial state with the prefilled question, without
+clearing the field or submitting, using the same built FastAPI test server with
+synthetic services. Select only the performance category for this command;
 axe remains responsible for automated accessibility checks. A normal navigation
 audit measures initial-page behavior, not time to an agent answer. If answer
 latency becomes a requirement, measure submission-to-result separately and
