@@ -500,8 +500,12 @@ The root README owns [hook setup and the complete verification workflow](../../R
 [Python check commands and exceptions](../../README.md#python-environment-and-quality-checks),
 and [security checks](../../README.md#security-checks). The
 [frontend analysis record](frontend-analysis.md) owns lint and test scope,
-reviewed findings, and advisory React Doctor use. Keep check commands and CI
-coverage in those documents rather than maintaining another inventory here.
+reviewed findings, advisory React Doctor use, and the
+[planned Playwright/axe and Lighthouse verification](frontend-analysis.md#planned-browser-accessibility-and-performance-verification)
+under [ADR 012](../decisions/012-browser-accessibility-testing.md).
+Those browser and performance checks remain implementation work.
+Keep check commands and CI coverage in those documents rather than maintaining
+another inventory here.
 
 Development runs Vite and FastAPI as independent persistent tasks, with
 `cache: false` and no dependency between their long-running `dev` tasks.

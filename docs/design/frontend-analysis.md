@@ -1,10 +1,23 @@
-# Frontend checks and advisory React review
+# Frontend checks, browser verification, and performance audits
 
 The frontend analysis tools extend the repository workflow under
 [ADR 007](../decisions/007-use-react-typescript-vite.md) and
 [ADR 008](../decisions/008-use-pnpm-uv-turborepo.md). Knip runs in the local
 pre-push suite. React Doctor is an explicit advisory scan. The root README owns
 [hook setup and local-versus-CI coverage](../../README.md#git-hooks-and-commit-messages).
+
+[ADR 012](../decisions/012-browser-accessibility-testing.md) adds Playwright and
+axe as the browser/accessibility strategy. The
+[planned verification](#planned-browser-accessibility-and-performance-verification)
+below also specifies Lighthouse performance audits. Those tools and commands
+are not implemented in the inspected baseline. Existing checks below remain
+the current workflow.
+
+Use [component-test scope](#behavior-test-scope-and-dependencies) for today's
+tests, [browser setup](#built-application-and-test-isolation) for the proposed
+test boundary, [accessibility checks](#browser-scenarios-and-accessibility-rules)
+for required scenarios, and [performance measurements](#lighthouse-performance-measurements)
+for Lighthouse conditions and limits.
 
 ## Reproduce the checks
 
@@ -79,6 +92,231 @@ The test configuration reuses Vite plugins and aliases. Vitest 5 supports the
 pinned Vite 8 and Node 22.22.0. jsdom 29 supports that Node version; jsdom 30.1.3
 requires a newer Node release. Dependencies are pinned in the web manifest and
 pnpm lockfile. Tests and setup files receive the existing type-aware lint checks.
+
+## Planned browser, accessibility, and performance verification
+
+This proposal is for CSE412 teammates implementing and reviewing the checks.
+At [main revision 9288045](https://github.com/farisabujolban/lootern/tree/92880456c86deecc1629a4ce27119036e2c543f6),
+the [web manifest](../../apps/web/package.json) contains Vitest but no Playwright
+or axe integration. The [push runner](../../scripts/check_push.sh) builds the
+application and checks its image over HTTP. The
+[CI workflow](../../.github/workflows/python-quality.yaml) runs Python checks
+and backend unit tests, without Node or browser checks. No Lighthouse baseline
+or performance budget has been measured for this proposal.
+
+Add browser verification to catch interaction and rendered-accessibility
+regressions, and Lighthouse to establish reproducible frontend performance
+measurements. Retain the existing component, backend, database, and image tests.
+This increment does not implement future history, reset, Markdown rendering,
+Enter-to-send behavior, live-provider benchmarks, load testing, or a browser
+support policy. The [chat design](chat-application.md#react-and-shadcnui-interface)
+distinguishes today's UI from those planned capabilities.
+
+| Check | Responsibility | Evidence it cannot supply |
+| --- | --- | --- |
+| Vitest and React Testing Library | Focused component behavior and response handling in jsdom | Actual browser rendering or rendered contrast |
+| Playwright Test | Built-page interactions, focus, keyboard operation, and browser-to-API flow | Live provider, database, or agent-tool correctness with a substitute service |
+| `@axe-core/playwright` | Automated rules against each selected rendered state | Complete accessibility or screen-reader usability |
+| Lighthouse via Lighthouse CI | Repeatable lab performance reports for the built initial page | Chat-answer latency, concurrent capacity, or real-user Core Web Vitals |
+
+### Built application and test isolation
+
+Use the built Vite assets served by FastAPI, rather than Vite's development
+server, for the repeatable browser and performance commands. This exercises
+the delivery boundary in [ADR 010](../decisions/010-containerize-built-application.md).
+Retain the separate production-image checks; a local test server does not
+prove container packaging or production startup configuration.
+
+Add a test-only Python application factory under `tests/` that reuses
+[`create_app`](../../apps/api/app/main.py) with `require_web_assets=True`, the
+fresh build directory, explicit admission settings, and an injected synthetic
+answer service. Injection prevents lifespan from loading provider/database
+settings, but it does not by itself prevent every configuration read. Today,
+importing `app.main` also constructs its module-level application, whose
+[`AdmissionSettings`](../../apps/api/app/admission.py) reads the root `.env`.
+Move the reusable factory into a module without application construction at
+import time, while retaining `app.main:app` and its existing production settings
+behavior. The test factory imports that reusable module and constructs admission
+settings with `_env_file=None` and explicit values in a sanitized environment.
+Verify that importing and starting the fixture reads no developer configuration.
+Do not introduce a production environment switch or public endpoint for selecting
+fake answers. Test helpers remain outside the production image.
+
+A runner builds the web app, starts this server on loopback, waits for
+`/health` to return ready, then starts the browser checks. It fails promptly
+on missing assets, startup failure, readiness timeout, or port collision; it
+must not attach to an unrelated server. Every exit path, including interruption,
+terminates only the runner's child processes and preserves diagnostics.
+Use explicit finite startup and test timeouts in the checked-in configuration.
+
+For a successful scenario, Playwright opens `/`, fills the labeled question
+field, and submits. The request reaches the normal FastAPI chat route, which
+calls the injected service and returns the existing typed envelope. The test
+waits for the answer and limitation note before asserting behavior and scanning
+the page. Pending fixtures hold a response until the test observes the disabled
+controls; error fixtures raise the existing application error type. Fixture
+controls belong only to the test process. Prefer explicit readiness signals
+over arbitrary sleeps.
+
+Each test gets a fresh browser context and deterministic synthetic content.
+Reset service and admission state between scenarios so shared rate budgets
+cannot cause unrelated failures. Start with one worker and Chromium, at a
+desktop viewport and a narrow viewport. Emulation does not establish physical
+mobile-device coverage. Record exact viewport values in configuration; add
+Firefox/WebKit when a compatibility requirement justifies their cost.
+
+Use the real local API for the main success/error flow. Browser interception
+may cover malformed responses and network failures that the normal service
+does not generate. Name those cases as browser-client tests, and fail unexpected
+external requests. Neither type may contact an AI provider or PostgreSQL, load
+developer `.env` settings, or reset a database.
+
+### Browser scenarios and accessibility rules
+
+Use role and accessible-name locators. Preserve native textarea newline behavior;
+do not make this increment silently implement the future Enter-to-send contract.
+Keep explicit keyboard/focus assertions alongside axe, because scanning alone
+does not prove usable interaction.
+
+| Scenario | Required browser evidence | Axe scan state |
+| --- | --- | --- |
+| Initial page | Labeled editable question, reachable send control, and current scope explanation | Initial rendered page |
+| Blank question | Empty/whitespace input cannot send a request | Blank-input page |
+| Pending request | Question/send controls disabled, progress visible, and no duplicate request | Pending page while the fixture holds the response |
+| Successful answer | Literal answer and limitation note visible; controls enabled again | Answer page, including a long-answer fixture |
+| Failed request and resubmission | Alert visible, question retained, and resubmission works without a separate retry control | Error page and recovered answer |
+| Keyboard and narrow layout | Tab order permits submission, textarea accepts newlines, focus remains usable after completion, and content fits the narrow viewport | Corresponding rendered states at the narrow viewport |
+
+Run the pinned axe version's default enabled rules on the whole application
+page in each specified state, after waiting for that state. This includes
+applicable contrast checks. Assert no reported violations; retain `incomplete`
+results for manual review. The implementation must document any scan scope or
+rule change. Do not silently discard minor findings or broadly exclude the
+chat container. Fix initial findings before enabling the blocking check; any
+necessary exception must name its rule, affected target/state, reason, and
+linked follow-up, and keep unrelated checks active.
+
+[Playwright's accessibility guidance](https://playwright.dev/docs/accessibility-testing)
+explains state-specific scans and their limits. Passing default rules is not
+a claim of WCAG conformance. Supplement automation with manual keyboard and
+screen-reader checks for labels, announcements, focus recovery, and long-answer
+scrolling. Record the browser, assistive technology, tested states, and remaining
+gaps in implementation PR evidence rather than claiming those checks occurred.
+
+### Lighthouse performance measurements
+
+Use a pinned `@lhci/cli` development dependency for repeatable Lighthouse
+collection and local reports. It adds repeated collection and a route to later
+budget assertions beyond a one-off DevTools run. DevTools audits remain useful
+for investigation. Detailed browser traces are better for explaining a specific
+slow interaction, but require a separate interpretation workflow rather than
+the selected repeatable page-audit reports. Reassess measurement tools if remote
+locations or externally hosted delivery become requirements.
+
+Audit `/` before submitting a question, using the same built FastAPI test server
+with synthetic services. Select only the performance category for this command;
+axe remains responsible for automated accessibility checks. A normal navigation
+audit measures initial-page behavior, not time to an agent answer. If answer
+latency becomes a requirement, measure submission-to-result separately and
+distinguish synthetic-service timing from live-provider timing.
+
+Configure separate mobile and desktop profiles, each with three fresh-profile
+runs. Use fixed Lighthouse/Chrome versions, viewport, CPU/network settings,
+locale, and cold-cache behavior. Keep the same runner class for comparisons,
+run audits sequentially, and avoid competing builds or test workloads. Record
+the commit, build, versions, profile settings, and individual reports, with the
+median for each metric. Do not compare a local score directly to a CI score
+or combine mobile and desktop results into one baseline.
+
+Retain the performance score and raw measurements, including First Contentful
+Paint, Largest Contentful Paint, Total Blocking Time, and Cumulative Layout
+Shift. These are lab observations; they do not establish real-user Interaction
+to Next Paint or field Core Web Vitals. Lighthouse's
+[variability guidance](https://github.com/GoogleChrome/lighthouse/blob/main/docs/variability.md)
+supports repeated collection. Its [CI configuration](https://github.com/GoogleChrome/lighthouse-ci/blob/main/docs/configuration.md)
+defines collection, reports, and assertions.
+
+Initially report performance without a numeric pass/fail budget. Collection
+errors, a missing report, or an unreachable page must still fail the command.
+Choose metric/resource budgets only after comparable baseline runs establish
+normal variation and teammates agree on a target. Record the baseline evidence
+and rationale in the PR for that configuration change, linking its reports;
+no score threshold or measured performance improvement is implied here.
+
+### Tool ownership, execution, and diagnostic output
+
+Add exact development versions of `@playwright/test` and `@axe-core/playwright`
+to the web workspace, and `@lhci/cli` to the root tooling workspace, with pnpm's
+lockfile. Verify compatibility with the repository's Node version and supported
+macOS, Linux, and WSL 2 environments before selecting versions. Install the
+browser matching Playwright's version and provision a compatible Chrome for
+Lighthouse explicitly. Do not assume a Playwright browser executable works
+unchanged with Lighthouse. Keep browser binaries outside the application image.
+
+Put Playwright configuration in `apps/web/playwright.config.ts` and browser
+specifications in `apps/web/tests/browser/` using `.spec.ts` names. Keep Vitest's
+`.test.ts`/`.test.tsx` discovery separate. Include new test/configuration files
+in TypeScript, ESLint, Prettier, and Knip checks, including reachable helpers.
+Root orchestration owns the Python test server and Lighthouse configuration.
+Keep every browser/server/audit task uncached and sequence its fresh build
+explicitly; a task-cache hit must not replace a browser run.
+
+The following task names are proposed interfaces, not available commands:
+
+| Proposed root task | Completion and failure behavior |
+| --- | --- |
+| `test:browser` | Builds and owns the test server, runs Playwright with axe, and exits nonzero for any scenario or scan failure. |
+| `test:performance` | Builds and owns the test server, collects both Lighthouse profiles, and fails on collection/setup errors; scores initially remain advisory. |
+
+Write Playwright reports/traces to `apps/web/playwright-report/` and
+`apps/web/test-results/`, and Lighthouse reports to `artifacts/lighthouse/`.
+Ignore those generated directories in Git and exclude them from the Docker
+context. Keep axe JSON as test attachments and capture Playwright traces and
+screenshots on failure. Use synthetic prompts and responses because traces
+can include DOM and network content. Retain reports locally or as repository
+CI artifacts with explicit retention; do not upload them to public Lighthouse
+storage. Keep diagnostic artifact handling separate from test exit status.
+
+### Validation, delivery, and maintenance
+
+Implement the fixtures and command interfaces first, then add the browser/axe
+scenarios and performance collection. Update the root README with installation,
+browser provisioning, commands, reports, and the actual local-versus-CI coverage
+only after verifying them. This documentation change installs no tools and
+changes no hook, CI job, or branch-protection rule.
+
+Once implemented and verified, add browser/axe checks after the fresh build in
+the local push suite and in a separate Node/Python browser job on pull requests
+to `main`. The synthetic server needs no Docker, provider credentials, or
+database. Give the new job its own measured timeout; do not assume it fits the
+existing Python job's three-minute limit. Initially run Lighthouse explicitly
+or through manual workflow dispatch, outside the push hook. Promote it to PR
+execution or blocking performance budgets only after reviewing baseline
+stability and execution cost. Issue [#44](https://github.com/farisabujolban/lootern/issues/44)
+continues to own remote merge enforcement.
+
+| Requirement | Acceptance evidence for the implementation |
+| --- | --- |
+| Reproducible and isolated execution | Locked fresh-checkout setup, browser provisioning, ready built server, and successful scenarios with provider/database access unavailable. |
+| Useful interaction and accessibility failures | Temporarily break a send interaction and introduce a known detectable accessibility violation in disposable fixtures; require nonzero results naming each fault, then remove the fixtures. |
+| Reliable lifecycle | Missing build, occupied port, server failure, and interrupted run produce clear failures and leave no owned server running. |
+| Honest performance reporting | Both profiles produce three reports with recorded settings; missing Chrome/server/report fails, while numeric scores do not block the initial baseline command. |
+| Existing checks remain effective | Component/API tests, source checks, Knip, and the applicable existing verification suite still pass; the factory refactor preserves production startup and admission behavior, and browser specs are discovered only by Playwright. |
+| Safe artifacts | Reports contain synthetic content, are untracked, survive failures as intended, and do not enter the production image or public storage. |
+
+Keep Playwright retries disabled initially so failures stay visible; diagnose
+flaky readiness, state, or timing rather than masking it with automatic retries.
+When changing tool/browser versions, rerun scenarios and collect a new comparable
+performance baseline. Contributors changing UI states maintain the corresponding
+fixtures and scans; the implementation PR must identify who maintains CI and
+who performs the manual accessibility checks.
+
+Rollback removes the new runner integration and development dependencies without
+changing application data or serving behavior. Keep the previous tests active
+and report the lost browser/performance coverage. Performance budgets, report
+retention, exact version/viewport/timeout values, and manual-check ownership
+remain implementation follow-ups; their absence does not imply enforcement
+or successful verification today.
 
 ## Knip scope and reviewed findings
 

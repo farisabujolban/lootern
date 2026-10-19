@@ -3,7 +3,7 @@
 Related decisions: [007, frontend](007-use-react-typescript-vite.md),
 [008, repository tooling](008-use-pnpm-uv-turborepo.md), and
 [010, built application](010-containerize-built-application.md).
-Implementation design: [Frontend verification](../design/frontend-analysis.md).
+Implementation design: [Frontend verification](../design/frontend-analysis.md#planned-browser-accessibility-and-performance-verification).
 
 ## Context and decision drivers
 
@@ -48,7 +48,7 @@ list does not prove complete accessibility or WCAG conformance.
 The browser driver and axe integration share fixtures, execution, and failure
 reporting, so this record keeps their rationale together. Lighthouse is also
 selected for performance audits, with its measurement workflow and local
-alternatives in the [frontend design](../design/frontend-analysis.md).
+alternatives in the [frontend design](../design/frontend-analysis.md#lighthouse-performance-measurements).
 It has an independent measurement lifecycle and can change without replacing
 this browser/accessibility decision. It does not replace state-specific axe scans.
 

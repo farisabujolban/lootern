@@ -644,6 +644,14 @@ Run the corresponding enforcement probe after changing check configuration.
 [the frontend analysis record](docs/design/frontend-analysis.md) explains its
 scope, reviewed findings, and upgrade checks.
 
+Playwright Test with `@axe-core/playwright` is selected in
+[ADR 012](docs/decisions/012-browser-accessibility-testing.md).
+[The frontend verification design](docs/design/frontend-analysis.md#planned-browser-accessibility-and-performance-verification)
+specifies browser/accessibility checks and Lighthouse performance audits.
+These additions are not installed or included in the hook or CI yet. Continue
+using the commands above; implementation will add verified setup and run
+instructions here. No Lighthouse performance threshold is currently configured.
+
 ## Security checks
 
 After the locked uv and pnpm installs, install Gitleaks once per checkout and
