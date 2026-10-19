@@ -38,3 +38,8 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 docker build --tag "$image" .
 uv run --locked --no-sync python scripts/check_image.py "$image"
+
+# Explicit opt-in scans the same image before the existing EXIT cleanup.
+if [ "${SCAN_IMAGE:-0}" = 1 ]; then
+    uv run --locked --no-sync python scripts/scan_image.py --image "$image"
+fi
