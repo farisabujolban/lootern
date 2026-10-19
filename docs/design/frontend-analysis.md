@@ -108,6 +108,8 @@ or performance budget has been measured for this proposal.
 Add browser verification to catch interaction and rendered-accessibility
 regressions, and Lighthouse to establish reproducible frontend performance
 measurements. Retain the existing component, backend, database, and image tests.
+All new checks run locally in pre-push to preserve GitHub Actions allowance.
+This proposal adds no GitHub Actions job or workflow for any of these tools.
 This increment does not implement future history, reset, Markdown rendering,
 Enter-to-send behavior, live-provider benchmarks, load testing, or a browser
 support policy. The [chat design](chat-application.md#react-and-shadcnui-interface)
@@ -116,9 +118,9 @@ distinguishes today's UI from those planned capabilities.
 | Check | Responsibility | Evidence it cannot supply |
 | --- | --- | --- |
 | Vitest and React Testing Library | Focused component behavior and response handling in jsdom | Actual browser rendering or rendered contrast |
-| Playwright Test | Built-page interactions, focus, keyboard operation, and browser-to-API flow | Live provider, database, or agent-tool correctness with a substitute service |
+| Playwright Test in local pre-push | Built-page interactions, focus, keyboard operation, and browser-to-API flow | Live provider, database, or agent-tool correctness with a substitute service |
 | `@axe-core/playwright` | Automated rules against each selected rendered state | Complete accessibility or screen-reader usability |
-| Lighthouse via Lighthouse CI | Repeatable lab performance reports for the built initial page | Chat-answer latency, concurrent capacity, or real-user Core Web Vitals |
+| Lighthouse through a local CLI | Repeatable lab performance reports during pre-push for the built initial page | Chat-answer latency, concurrent capacity, or real-user Core Web Vitals |
 
 ### Built application and test isolation
 
@@ -224,9 +226,16 @@ gaps in implementation PR evidence rather than claiming those checks occurred.
 
 ### Lighthouse performance measurements
 
+Run Lighthouse locally as part of `pnpm verify:push` to preserve the project's
+GitHub Actions allowance on its free plan. Lighthouse adds no pull-request job,
+manual-dispatch workflow, or hosted report upload. The existing CI workflow is
+not the performance runner.
+
 Use a pinned `@lhci/cli` development dependency for repeatable Lighthouse
-collection and local reports. It adds repeated collection and a route to later
-budget assertions beyond a one-off DevTools run. DevTools audits remain useful
+collection and local reports. Although the package is named Lighthouse CI,
+its CLI runs on the contributor's machine without GitHub Actions or a hosted
+Lighthouse server. It adds repeated collection and a route to later budget
+assertions beyond a one-off DevTools run. DevTools audits remain useful
 for investigation. Detailed browser traces are better for explaining a specific
 slow interaction, but require a separate interpretation workflow rather than
 the selected repeatable page-audit reports. Reassess measurement tools if remote
@@ -245,7 +254,8 @@ runs. Use fixed Lighthouse/Chrome versions, viewport, CPU/network settings,
 locale, and cold-cache behavior. Keep the same runner class for comparisons,
 run audits sequentially, and avoid competing builds or test workloads. Record
 the commit, build, versions, profile settings, and individual reports, with the
-median for each metric. Do not compare a local score directly to a CI score
+median for each metric. Keep baselines specific to the contributor's machine
+and profile; do not treat measurements from different hardware as equivalent
 or combine mobile and desktop results into one baseline.
 
 Retain the performance score and raw measurements, including First Contentful
@@ -253,15 +263,16 @@ Paint, Largest Contentful Paint, Total Blocking Time, and Cumulative Layout
 Shift. These are lab observations; they do not establish real-user Interaction
 to Next Paint or field Core Web Vitals. Lighthouse's
 [variability guidance](https://github.com/GoogleChrome/lighthouse/blob/main/docs/variability.md)
-supports repeated collection. Its [CI configuration](https://github.com/GoogleChrome/lighthouse-ci/blob/main/docs/configuration.md)
+supports repeated collection. Its [CLI configuration](https://github.com/GoogleChrome/lighthouse-ci/blob/main/docs/configuration.md)
 defines collection, reports, and assertions.
 
 Initially report performance without a numeric pass/fail budget. Collection
-errors, a missing report, or an unreachable page must still fail the command.
+errors, a missing report, or an unreachable page must fail the command and
+stop the local pre-push suite. Numeric scores initially remain advisory.
 Choose metric/resource budgets only after comparable baseline runs establish
-normal variation and teammates agree on a target. Record the baseline evidence
-and rationale in the PR for that configuration change, linking its reports;
-no score threshold or measured performance improvement is implied here.
+normal variation and teammates agree on a target. Summarize baseline evidence
+and rationale in the PR for that configuration change and retain full reports
+locally. No score threshold or measured performance improvement is implied here.
 
 ### Tool ownership, execution, and diagnostic output
 
@@ -285,17 +296,18 @@ The following task names are proposed interfaces, not available commands:
 
 | Proposed root task | Completion and failure behavior |
 | --- | --- |
-| `test:browser` | Builds and owns the test server, runs Playwright with axe, and exits nonzero for any scenario or scan failure. |
-| `test:performance` | Builds and owns the test server, collects both Lighthouse profiles, and fails on collection/setup errors; scores initially remain advisory. |
+| `test:browser` | Local standalone entry point for the same Playwright/axe checks used by pre-push. Builds and owns the test server and exits nonzero for any scenario or scan failure. |
+| `test:performance` | Local standalone entry point for the same Lighthouse collection used by pre-push. Builds and owns the test server, collects both profiles, and fails on collection/setup errors; scores initially remain advisory. |
 
 Write Playwright reports/traces to `apps/web/playwright-report/` and
 `apps/web/test-results/`, and Lighthouse reports to `artifacts/lighthouse/`.
 Ignore those generated directories in Git and exclude them from the Docker
 context. Keep axe JSON as test attachments and capture Playwright traces and
 screenshots on failure. Use synthetic prompts and responses because traces
-can include DOM and network content. Retain reports locally or as repository
-CI artifacts with explicit retention; do not upload them to public Lighthouse
-storage. Keep diagnostic artifact handling separate from test exit status.
+can include DOM and network content. Keep all reports locally, with commit and
+machine/profile metadata for comparison. No runner uploads reports to GitHub
+Actions artifacts, a Lighthouse server, or public storage. Keep diagnostic
+artifact handling separate from test exit status.
 
 ### Validation, delivery, and maintenance
 
@@ -305,31 +317,40 @@ browser provisioning, commands, reports, and the actual local-versus-CI coverage
 only after verifying them. This documentation change installs no tools and
 changes no hook, CI job, or branch-protection rule.
 
-Once implemented and verified, add browser/axe checks after the fresh build in
-the local push suite and in a separate Node/Python browser job on pull requests
-to `main`. The synthetic server needs no Docker, provider credentials, or
-database. Give the new job its own measured timeout; do not assume it fits the
-existing Python job's three-minute limit. Initially run Lighthouse explicitly
-or through manual workflow dispatch, outside the push hook. Promote it to PR
-execution or blocking performance budgets only after reviewing baseline
-stability and execution cost. Issue [#44](https://github.com/farisabujolban/lootern/issues/44)
-continues to own remote merge enforcement.
+Once implemented and verified, run browser/axe checks and Lighthouse collection
+in local `pnpm verify:push`, after the fresh web build and before production-image
+checks. Build once in that suite, then invoke the underlying browser and
+performance runners sequentially against those assets. Standalone commands
+still build their own assets. Keep collection uncached and stop the push on
+setup, browser/axe, or Lighthouse collection failures. Later performance budgets
+belong in this same local workflow after baseline stability is established.
+
+The new checks use local compute and add time to each push rather than consume
+GitHub Actions allowance. The synthetic server needs no Docker, provider
+credentials, or database; the existing full push suite still requires Docker
+for its other checks. Keep the existing Python CI workflow unchanged, with no
+new browser, axe, or Lighthouse job, dispatch trigger, or artifact upload.
+Local hooks can be bypassed and do not run for GitHub edits or bot pushes;
+contributors must check out those branches and run the local suite before
+merging, following the root README. Passing local checks does not establish
+remote merge enforcement, which remains under
+[#44](https://github.com/farisabujolban/lootern/issues/44).
 
 | Requirement | Acceptance evidence for the implementation |
 | --- | --- |
 | Reproducible and isolated execution | Locked fresh-checkout setup, browser provisioning, ready built server, and successful scenarios with provider/database access unavailable. |
 | Useful interaction and accessibility failures | Temporarily break a send interaction and introduce a known detectable accessibility violation in disposable fixtures; require nonzero results naming each fault, then remove the fixtures. |
 | Reliable lifecycle | Missing build, occupied port, server failure, and interrupted run produce clear failures and leave no owned server running. |
-| Honest performance reporting | Both profiles produce three reports with recorded settings; missing Chrome/server/report fails, while numeric scores do not block the initial baseline command. |
+| Local performance enforcement and reporting | Pre-push invokes both Lighthouse profiles and produces three reports per profile with recorded settings. Missing Chrome/server/report fails the push; numeric scores do not block the initial baseline. No Lighthouse GitHub Actions job or upload is added. |
 | Existing checks remain effective | Component/API tests, source checks, Knip, and the applicable existing verification suite still pass; the factory refactor preserves production startup and admission behavior, and browser specs are discovered only by Playwright. |
-| Safe artifacts | Reports contain synthetic content, are untracked, survive failures as intended, and do not enter the production image or public storage. |
+| Local browser enforcement and safe artifacts | Pre-push runs Playwright/axe and fails on a broken scenario or accessibility violation. Reports contain synthetic content, remain local and untracked, survive failures, and do not enter production images. No new GitHub Actions workflow or upload is added. |
 
 Keep Playwright retries disabled initially so failures stay visible; diagnose
 flaky readiness, state, or timing rather than masking it with automatic retries.
 When changing tool/browser versions, rerun scenarios and collect a new comparable
 performance baseline. Contributors changing UI states maintain the corresponding
-fixtures and scans; the implementation PR must identify who maintains CI and
-who performs the manual accessibility checks.
+fixtures and scans; the implementation PR must identify who maintains the local
+runners and who performs the manual accessibility checks.
 
 Rollback removes the new runner integration and development dependencies without
 changing application data or serving behavior. Keep the previous tests active

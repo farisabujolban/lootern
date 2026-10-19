@@ -60,8 +60,10 @@ setup and check commands.
 
 ADR 012 records the selected strategy. Its
 [implementation design](frontend-analysis.md#planned-browser-accessibility-and-performance-verification)
-also specifies Lighthouse performance audits. Browser/axe checks and Lighthouse
-collection are not installed or enforced by this documentation change.
+also specifies local pre-push Lighthouse performance audits. Browser/axe checks
+and Lighthouse collection are not installed or enforced by this documentation
+change. All new checks stay in local pre-push to preserve GitHub Actions
+allowance; no new GitHub Actions workflow is proposed.
 
 ## Decision tracking
 

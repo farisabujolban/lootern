@@ -23,8 +23,10 @@ The team needs reproducible checks for the initial chat, pending request,
 answer, and error states. Tests should use the existing TypeScript workflow,
 exercise actual browser rendering, and avoid live AI calls or developer data.
 Accessibility scans should share the interaction suite's page setup rather
-than maintain a second set of state fixtures. This is a maintained verification
-strategy affecting usability and accessibility, beyond installing a package.
+than maintain a second set of state fixtures. Run the new checks in local
+pre-push to preserve GitHub Actions allowance on the project's free plan.
+This is a maintained verification strategy affecting usability and accessibility,
+beyond installing a package.
 
 ## Decision and rationale
 
@@ -47,7 +49,8 @@ list does not prove complete accessibility or WCAG conformance.
 
 The browser driver and axe integration share fixtures, execution, and failure
 reporting, so this record keeps their rationale together. Lighthouse is also
-selected for performance audits, with its measurement workflow and local
+selected for local pre-push performance audits to preserve the project's
+GitHub Actions allowance, with its measurement workflow and local
 alternatives in the [frontend design](../design/frontend-analysis.md#lighthouse-performance-measurements).
 It has an independent measurement lifecycle and can change without replacing
 this browser/accessibility decision. It does not replace state-specific axe scans.
@@ -77,7 +80,8 @@ cannot test this application.
 The suite adds repeatable checks across browser interactions and rendered
 accessibility, with diagnostic artifacts. The accepted costs are browser
 downloads, another test configuration, synthetic service fixtures, and additional
-local and CI execution time. Browser and tool versions require coordinated
+local pre-push execution time. The new checks add no GitHub Actions jobs or
+report uploads. Browser and tool versions require coordinated
 maintenance. Reports and traces must use synthetic content and stay outside
 tracked source and production images.
 

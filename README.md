@@ -647,8 +647,11 @@ scope, reviewed findings, and upgrade checks.
 Playwright Test with `@axe-core/playwright` is selected in
 [ADR 012](docs/decisions/012-browser-accessibility-testing.md).
 [The frontend verification design](docs/design/frontend-analysis.md#planned-browser-accessibility-and-performance-verification)
-specifies browser/accessibility checks and Lighthouse performance audits.
-These additions are not installed or included in the hook or CI yet. Continue
+specifies Playwright/axe checks and Lighthouse performance audits in local
+pre-push. All new checks will run on the contributor's machine, with local
+reports, to preserve GitHub Actions allowance. The existing CI workflow stays
+unchanged; no new GitHub Actions jobs or report uploads are planned.
+These additions are not installed or included in the hook yet. Continue
 using the commands above; implementation will add verified setup and run
 instructions here. No Lighthouse performance threshold is currently configured.
 
