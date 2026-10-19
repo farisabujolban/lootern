@@ -3,7 +3,7 @@
 Related decisions: [007, frontend](007-use-react-typescript-vite.md),
 [008, repository tooling](008-use-pnpm-uv-turborepo.md), and
 [010, built application](010-containerize-built-application.md).
-Implementation design: [Frontend verification](../design/frontend-analysis.md#planned-browser-accessibility-and-performance-verification).
+Implementation design: [Frontend verification](../design/frontend-analysis.md#browser-accessibility-and-performance-verification).
 
 ## Context and decision drivers
 

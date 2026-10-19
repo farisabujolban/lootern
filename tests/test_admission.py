@@ -7,7 +7,7 @@ import httpx
 import pytest
 from app.admission import Admission, AdmissionError, AdmissionSettings
 from app.contracts import AppError
-from app.main import create_app
+from app.factory import create_app
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from starlette.types import ASGIApp

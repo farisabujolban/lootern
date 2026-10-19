@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from app.agent import ChatService
 from app.contracts import LIMITATION, AppError, SchemaResult, Table
-from app.main import create_app
+from app.factory import create_app
 from app.settings import Settings
 from fastapi.testclient import TestClient
 from pydantic import SecretStr

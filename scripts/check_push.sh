@@ -24,6 +24,11 @@ pnpm audit:python
 pnpm test:coverage
 pnpm build
 
+# Fresh assets are shared, but browser/server/audit runs are never cached.
+pnpm browser:verify
+pnpm test:browser --built
+pnpm test:performance --built
+
 # Remove only this invocation's image tag; test runners clean their containers.
 image="lootern-pre-push:run-$$"
 trap 'docker image rm "$image" >/dev/null 2>&1 || true' 0

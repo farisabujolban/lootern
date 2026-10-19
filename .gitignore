@@ -37,3 +37,9 @@ dist/
 # Local application coverage reports and measurement data.
 coverage/
 .coverage*
+
+# Local browser and audit reports, including synthetic network traces.
+apps/web/playwright-report/
+apps/web/test-results/
+artifacts/browser/
+artifacts/lighthouse/

@@ -8,13 +8,13 @@ pre-push suite. React Doctor is an explicit advisory scan. The root README owns
 
 [ADR 012](../decisions/012-browser-accessibility-testing.md) adds Playwright and
 axe as the browser/accessibility strategy. The
-[planned verification](#planned-browser-accessibility-and-performance-verification)
-below also specifies Lighthouse performance audits. Those tools and commands
-are not implemented in the inspected baseline. Existing checks below remain
-the current workflow.
+[browser verification](#browser-accessibility-and-performance-verification)
+below also specifies Lighthouse performance audits. The local commands and
+pre-push integration are implemented. The root README owns installation,
+provisioning, command usage, report retention, and contributor responsibilities.
 
-Use [component-test scope](#behavior-test-scope-and-dependencies) for today's
-tests, [browser setup](#built-application-and-test-isolation) for the proposed
+Use [component-test scope](#behavior-test-scope-and-dependencies) for component
+tests, [browser setup](#built-application-and-test-isolation) for the built-page
 test boundary, [accessibility checks](#browser-scenarios-and-accessibility-rules)
 for required scenarios, and [performance measurements](#lighthouse-performance-measurements)
 for Lighthouse conditions and limits.
@@ -94,22 +94,23 @@ pinned Vite 8 and Node 22.22.0. jsdom 29 supports that Node version; jsdom 30.1.
 requires a newer Node release. Dependencies are pinned in the web manifest and
 pnpm lockfile. Tests and setup files receive the existing type-aware lint checks.
 
-## Planned browser, accessibility, and performance verification
+## Browser, accessibility, and performance verification
 
-This proposal is for CSE412 teammates implementing and reviewing the checks.
+This section records the accepted contract for the implemented local checks.
+The original documentation baseline is preserved here for comparison.
 At [main revision 9288045](https://github.com/farisabujolban/lootern/tree/92880456c86deecc1629a4ce27119036e2c543f6),
 the [web manifest](../../apps/web/package.json) contains Vitest but no Playwright
 or axe integration. The [push runner](../../scripts/check_push.sh) builds the
 application and checks its image over HTTP. The
 [CI workflow](../../.github/workflows/python-quality.yaml) runs Python checks
-and backend unit tests, without Node or browser checks. No Lighthouse baseline
-or performance budget has been measured for this proposal.
+and backend unit tests, without Node or browser checks. That documentation
+baseline included no Lighthouse measurements or numeric performance budget. Current commands collect reports without numeric budgets.
 
-Add browser verification to catch interaction and rendered-accessibility
-regressions, and Lighthouse to establish reproducible frontend performance
-measurements. Retain the existing component, backend, database, and image tests.
+Browser verification catches interaction and rendered-accessibility regressions;
+Lighthouse collects frontend performance measurements. The existing component,
+backend, database, and image tests remain active.
 All new checks run locally in pre-push to preserve GitHub Actions allowance.
-This proposal adds no GitHub Actions job or workflow for any of these tools.
+This implementation adds no GitHub Actions job or workflow for these tools.
 This increment does not implement future history, reset, Markdown rendering,
 Enter-to-send behavior, live-provider benchmarks, load testing, or a browser
 support policy. The [chat design](chat-application.md#react-and-shadcnui-interface)
@@ -140,7 +141,10 @@ importing `app.main` also constructs its module-level application, whose
 Move the reusable factory into a module without application construction at
 import time, while retaining `app.main:app` and its existing production settings
 behavior. The test factory imports that reusable module and constructs admission
-settings with `_env_file=None` and explicit values in a sanitized environment.
+settings with dotenv disabled and explicit values in a sanitized environment.
+The test-only `BrowserAdmissionSettings` subclass sets `env_file=None`, the
+class-level equivalent of `_env_file=None`, because Pydantic's generated typed
+constructor omits the runtime-only `_env_file` keyword.
 Verify that importing and starting the fixture reads no developer configuration.
 Do not introduce a production environment switch or public endpoint for selecting
 fake answers. Test helpers remain outside the production image.
@@ -292,9 +296,9 @@ Root orchestration owns the Python test server and Lighthouse configuration.
 Keep every browser/server/audit task uncached and sequence its fresh build
 explicitly; a task-cache hit must not replace a browser run.
 
-The following task names are proposed interfaces, not available commands:
+The following root commands implement these interfaces:
 
-| Proposed root task | Completion and failure behavior |
+| Root task | Completion and failure behavior |
 | --- | --- |
 | `test:browser` | Local standalone entry point for the same Playwright/axe checks used by pre-push. Builds and owns the test server and exits nonzero for any scenario or scan failure. |
 | `test:performance` | Local standalone entry point for the same Lighthouse collection used by pre-push. Builds and owns the test server, collects both profiles, and fails on collection/setup errors; scores initially remain advisory. |
@@ -314,10 +318,10 @@ artifact handling separate from test exit status.
 Implement the fixtures and command interfaces first, then add the browser/axe
 scenarios and performance collection. Update the root README with installation,
 browser provisioning, commands, reports, and the actual local-versus-CI coverage
-only after verifying them. This documentation change installs no tools and
-changes no hook, CI job, or branch-protection rule.
+only after verifying them. The implementation adds local hooks and tools,
+while preserving the existing CI job and branch-protection boundary.
 
-Once implemented and verified, run browser/axe checks and Lighthouse collection
+Run browser/axe checks and Lighthouse collection
 in local `pnpm verify:push`, after the fresh web build and before production-image
 checks. Build once in that suite, then invoke the underlying browser and
 performance runners sequentially against those assets. Standalone commands
@@ -354,10 +358,11 @@ runners and who performs the manual accessibility checks.
 
 Rollback removes the new runner integration and development dependencies without
 changing application data or serving behavior. Keep the previous tests active
-and report the lost browser/performance coverage. Performance budgets, report
-retention, exact version/viewport/timeout values, and manual-check ownership
-remain implementation follow-ups; their absence does not imply enforcement
-or successful verification today.
+and report the lost browser/performance coverage. The root README records exact
+tool/browser versions, viewports, timeouts, report retention, and contributor responsibilities. Numeric budgets remain deferred
+until comparable baseline evidence and an agreed target exist. Manual
+screen-reader verification remains required for UI changes; automated results
+do not imply that it has occurred.
 
 ## Knip scope and reviewed findings
 
@@ -381,10 +386,12 @@ The initial scan against `main` at `ea033eb` found:
 | Exported `ScrollBar` | Keep the internal component used by ScrollArea and remove its unused export. |
 
 No dependencies or component files needed removal in that cleanup. Current
-binary exceptions are `uv` in the root and API workspaces and `prettier` at
-the root. uv is installed outside pnpm and owns Python dependencies; its
-callers remain checked by the Python checks. The root generator invokes the
-web-owned Prettier binary from `apps/web/`. Knip excludes generated declarations
+binary exceptions are `uv` in the root and API workspaces. uv is installed
+outside pnpm and owns Python dependencies; its callers remain checked by the
+Python checks. Root tooling owns pinned ESLint and Prettier dependencies for
+Lighthouse scripts/configuration, checked by `pnpm browser:check` as part of
+`pnpm check`. The API generator still invokes web-owned Prettier from `apps/web/`. Knip
+excludes generated declarations
 in `src/generated/` and includes `tests/**/*.typecheck.ts` as compile-only
 entries. The [type-generation design](chat-application.md#generated-frontend-types-and-validation)
 defines their drift and type checks. There are no ignored JavaScript
