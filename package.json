@@ -24,6 +24,7 @@
     "test:integration": "uv run --locked python scripts/test_database.py",
     "test:image": "uv run --locked python scripts/check_image.py",
     "test:isolated": "uv run --locked python scripts/test_database.py -- pnpm test",
+    "audit:javascript": "uv run --locked python scripts/audit_javascript.py",
     "audit:python": "pnpm --filter @lootern/api audit:python",
     "secrets:install": "uv run --locked python scripts/check_secrets.py install",
     "secrets:staged": "uv run --locked python scripts/check_secrets.py staged",
