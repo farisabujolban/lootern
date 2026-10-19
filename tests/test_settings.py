@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from app.contracts import AppError
-from app.main import create_app
+from app.factory import create_app
 from app.settings import DEFAULT_MODEL, Settings
 from fastapi.testclient import TestClient
 from pydantic import SecretStr

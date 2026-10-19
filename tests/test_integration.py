@@ -9,7 +9,7 @@ from alembic.util.exc import CommandError
 from app.agent import ChatService
 from app.contracts import LIMITATION, AppError
 from app.database import read_session
-from app.main import create_app
+from app.factory import create_app
 from app.schema import APPLICATION_TABLES
 from app.settings import ROOT, Settings
 from app.tools import get_database_schema
