@@ -69,6 +69,7 @@ def test_missing_docker_fails_before_running_checks(push_runner):
         "pnpm secrets:verify",
         "pnpm secrets:history",
         "pnpm audit:python",
+        "pnpm audit:javascript",
         "pnpm test:coverage",
     ],
 )
@@ -95,6 +96,7 @@ def test_failed_build_or_startup_removes_only_generated_tag(push_runner, failure
 def test_success_cleans_generated_image(push_runner):
     result, commands = push_runner("does-not-match")
     assert result.returncode == 0, result.stderr
+    assert "pnpm audit:javascript" in commands
     assert "pnpm test:coverage" in commands
     assert "pnpm api:types:verify" in commands
     assert "pnpm knip" in commands

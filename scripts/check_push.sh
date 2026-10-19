@@ -21,6 +21,7 @@ pnpm secrets:staged
 pnpm secrets:verify
 pnpm secrets:history
 pnpm audit:python
+pnpm audit:javascript
 pnpm test:coverage
 pnpm build
 
