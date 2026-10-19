@@ -590,13 +590,14 @@ links dated container checks and their limits.
 
 ### Optional local image vulnerability scan
 
-Add a local Trivy scan of the final application image to complement dependency
-audits and image startup checks. This workflow is proposed; `pnpm docker:scan`
-and the optional push integration are not implemented. It follows ADR 008's
+The local Trivy scan of the final application image complements dependency
+audits and image startup checks. `pnpm docker:scan` and the optional
+`SCAN_IMAGE=1` push integration are implemented in `scripts/scan_image.py`
+and `scripts/check_push.sh`. It follows ADR 008's
 repository command workflow and ADR 010's existing image boundary.
 
-The standalone `pnpm docker:scan` command should build the root Dockerfile from
-the current working tree under a unique local tag, then scan that exact image.
+The standalone `pnpm docker:scan` command builds the root Dockerfile from
+the current working tree under a unique local tag, then scans that exact image.
 Restrict Trivy to the local Docker image source and vulnerability scanner.
 Check the final runtime image's operating-system packages and supported
 application dependencies; build-stage dependencies and the separate PostgreSQL
@@ -607,18 +608,18 @@ Report HIGH and CRITICAL vulnerabilities and return nonzero when either is
 found, including findings without an available fix. Missing Docker or Trivy,
 build failures, database-update failures, and scan errors must also return
 nonzero with a diagnostic. Do not automatically install tools, fix packages,
-or suppress vulnerabilities. Pin the Trivy version and document installation
-for macOS, Linux, and WSL 2 when implementing the command. Trivy's
-[image command reference](https://trivy.dev/docs/latest/guide/references/configuration/cli/trivy_image/)
+or suppress vulnerabilities. Trivy is pinned to 0.75.0; the root README documents installation
+for macOS, Linux, and WSL 2. Trivy's
+[image command reference](https://trivy.dev/docs/latest/references/configuration/cli/trivy_image/)
 defines local image selection, scanner selection, severity filtering, and
 finding exit codes.
 
 Running the scan is optional. Keep it outside default `pnpm check`, builds,
-startup, and `pnpm verify:push`. A later opt-in `SCAN_IMAGE=1 git push` path
-should scan the push suite's already-built unique image before its cleanup,
+startup, and `pnpm verify:push`. The opt-in `SCAN_IMAGE=1 git push` path
+scans the push suite's already-built unique image before its cleanup,
 without rebuilding it. Once requested, a failed scan must fail the push.
 Ordinary pushes must not require Trivy. No GitHub Actions job or report upload
-is part of this proposal.
+is part of this workflow.
 
 The scan executes locally, but vulnerability database updates normally need
 network access. Reuse Trivy's database and analysis caches as supported; never
@@ -627,12 +628,14 @@ scanned image identity and preserve failure diagnostics. Remove only the image
 tag created by the invocation, including after failure, and preserve existing
 images, containers, and database volumes.
 
-Before delivery, verify a fresh build is scanned, HIGH/CRITICAL findings fail,
+Acceptance checks verify a fresh build is scanned, HIGH/CRITICAL findings fail,
 lower severities do not fail, and tool, build, update, and scanner errors cannot
-appear as a passing result. Verify cleanup after success and failure. If push
-integration is added, verify both the default path without Trivy and the opt-in
-path's image reuse and failure propagation. These are planned acceptance checks,
-not obtained scan results. The root README owns installation and usage guidance.
+appear as a passing result. Checks also cover cleanup after success and failure,
+the default push path without Trivy, and the opt-in path's image reuse and failure propagation.
+`tests/test_scan_image.py` and `tests/test_push_checks.py` exercise those
+contracts with disposable process substitutes. A passing test suite does not
+establish a clean vulnerability report for an image. The root README owns
+installation and usage guidance.
 
 ## Schema migrations
 

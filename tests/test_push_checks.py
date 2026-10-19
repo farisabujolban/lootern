@@ -31,7 +31,7 @@ def push_runner(tmp_path):
         )
         tool.chmod(0o700)
 
-    def run(failure):
+    def run(failure, *, scan_image="0"):
         # Fixed local script; PATH substitutes only its developer tools for this test.
         result = subprocess.run(  # noqa: S603
             ["/bin/sh", str(SCRIPT)],
@@ -41,6 +41,7 @@ def push_runner(tmp_path):
                 "PATH": str(tools),
                 "PUSH_TEST_LOG": str(log),
                 "PUSH_TEST_FAIL": failure,
+                "SCAN_IMAGE": scan_image,
             },
             capture_output=True,
             text=True,
@@ -103,4 +104,35 @@ def test_success_cleans_generated_image(push_runner):
     assert "pnpm knip:verify" in commands
     assert not any("react-doctor" in command for command in commands)
     assert "scripts/check_image.py lootern-pre-push:run-" in commands[-2]
+    assert commands[-1].startswith("docker image rm lootern-pre-push:run-")
+
+
+def test_default_push_does_not_invoke_trivy(push_runner):
+    result, commands = push_runner("does-not-match")
+    assert result.returncode == 0
+    assert not any(
+        "scan_image.py" in command or "trivy" in command for command in commands
+    )
+
+
+def test_opt_in_scans_the_existing_push_image_once(push_runner):
+    result, commands = push_runner("does-not-match", scan_image="1")
+    assert result.returncode == 0, result.stderr
+    builds = [command for command in commands if command.startswith("docker build")]
+    assert len(builds) == 1
+    tag = builds[0].split()[3]
+    assert commands[-3].endswith(f"scripts/check_image.py {tag}")
+    assert (
+        commands[-2]
+        == f"uv run --locked --no-sync python scripts/scan_image.py --image {tag}"
+    )
+    assert commands[-1] == f"docker image rm {tag}"
+
+
+def test_opt_in_scan_failure_blocks_push_and_cleans_image(push_runner):
+    result, commands = push_runner(
+        "uv run --locked --no-sync python scripts/scan_image.py", scan_image="1"
+    )
+    assert result.returncode == 23
+    assert "scan_image.py --image lootern-pre-push:" in commands[-2]
     assert commands[-1].startswith("docker image rm lootern-pre-push:run-")
