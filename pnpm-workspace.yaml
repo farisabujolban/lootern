@@ -1,2 +1,18 @@
 packages:
   - apps/*
+
+# LHCI 0.15.1 still pins Lighthouse 12 and vulnerable browser/proxy/editor tools.
+# Lighthouse 13 uses Puppeteer 25, which removes extract-zip. Keep these until
+# upstream LHCI/get-uri/external-editor select the patched dependency versions.
+overrides:
+  lighthouse@12.6.1: 13.5.0
+  '@lhci/cli@0.15.1>proxy-agent': 8.0.2
+  tmp@<0.2.7: 0.2.7
+  basic-ftp@5.3.1: 6.2.1
+
+# Sentry's transitive OpenTelemetry packages require this peer. Provide it at
+# their consumer rather than adding an unused application/tooling dependency.
+packageExtensions:
+  '@sentry/node@10.76.2':
+    dependencies:
+      '@opentelemetry/core': 2.12.0

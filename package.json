@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.29.2",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "dev": "turbo run dev",
@@ -45,12 +45,13 @@
   "devDependencies": {
     "@eslint/js": "9.39.5",
     "@lhci/cli": "0.15.1",
-    "@puppeteer/browsers": "2.13.0",
+    "@puppeteer/browsers": "3.2.5",
     "eslint": "9.39.5",
     "globals": "17.13.0",
     "knip": "6.41.0",
     "openapi-typescript": "7.13.0",
     "prettier": "3.9.10",
+    "proxy-agent": "8.0.2",
     "turbo": "2.11.8",
     "typescript": "5.9.3"
   }

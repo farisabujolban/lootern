@@ -36,7 +36,7 @@ pnpm react-doctor --json --json-out /tmp/lootern-react-doctor.json
 
 Knip and React Doctor are exact development dependencies with committed lockfile entries:
 Knip 6.41.0 at the root and React Doctor 0.9.18 in `apps/web`. The root Node
-minimum is 22.13.0 to cover React Doctor's requirement; the verified version
+minimum is 22.19.0 to cover Lighthouse 13's requirement; the verified version
 remains 22.22.0. Neither command uses an unpinned download. The container's
 final runtime remains Python plus built frontend assets.
 

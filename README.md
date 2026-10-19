@@ -661,7 +661,7 @@ On Linux and WSL 2, provision Chromium system libraries with
 The library installation may require administrator access. Use a Linux Node
 installation inside WSL 2. Lighthouse's Chrome for Testing 155.0.8059.84 is
 installed under ignored `.tools/chrome/` by the pinned `@puppeteer/browsers`
-2.13.0 tool. It supports macOS ARM64/x64 and Linux/WSL 2 x64. Google does not
+3.2.5 tool. It supports macOS ARM64/x64 and Linux/WSL 2 x64. Google does not
 provide this Chrome build for Linux ARM64, so the full browser/performance push
 suite requires one of those Chrome platforms. No system Chrome is selected
 automatically. An explicit `CHROME_PATH` must report the same pinned version.
@@ -699,7 +699,7 @@ disposable broken-send and missing-image-description tests and requires both
 to fail. `browser:verify` checks server isolation/lifecycle, resolved Lighthouse
 profile identities, and report validation.
 
-Lighthouse CI CLI 0.15.1 uses locked Lighthouse 12.6.1 and the separately
+Lighthouse CI CLI 0.15.1 uses locked Lighthouse 13.5.0 and the separately
 provisioned Chrome. It collects three fresh-profile, cold-cache runs each for
 mobile and desktop, sequentially, on the built initial page. Locale, viewport,
 CPU/network simulation, and collection limits are fixed in
@@ -708,6 +708,9 @@ agent matching each profile's form factor. Reports retain individual
 scores, FCP, LCP, TBT, CLS, and per-profile medians. Collection errors, missing
 reports/metrics, missing Chrome, and unreachable pages block pre-push.
 Numeric performance scores remain advisory until a separate budget decision.
+Lighthouse 13 requires Node 22.19 or newer; the pinned setup remains Node 22.22.0.
+Treat reports from Lighthouse 13 as a new baseline when comparing earlier
+Lighthouse 12 scores.
 
 Reports stay local and untracked:
 
@@ -791,6 +794,18 @@ findings do. Missing tools, invalid or incomplete reports, and audit service or
 network errors fail the check. It installs no scanner, changes no dependencies or
 lockfiles, and adds no ignored findings or automatic fixes. Each invocation queries
 the configured registry afresh; no saved report or task cache can satisfy it.
+
+The pins in `package.json` and overrides in `pnpm-workspace.yaml` remediate the
+old Lighthouse CI dependency graph without ignoring advisories. Lighthouse 13.5.0
+and `@puppeteer/browsers` 3.2.5 remove `extract-zip`. The overrides select
+`tmp` 0.2.7 for Lighthouse CI and its editor dependency, and `basic-ftp` 6.2.1
+for proxy support.
+The root `proxy-agent` 8.0.2 provides the browser installer's optional proxy peer;
+Lighthouse CI uses the same version through an override. A package extension
+provides Sentry's required transitive `@opentelemetry/core` peer at its consumer.
+Remove these overrides/extensions when upstream dependencies provide the fixes,
+then rerun the audit and full push suite. The low/moderate policy above still
+applies; these overrides do not suppress findings.
 
 History scans and network-dependent audits stay outside `pnpm check`, builds, and
 application startup, following [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
