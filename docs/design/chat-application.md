@@ -558,6 +558,10 @@ dependency preparation, and the final runtime. It copies React's output to
 the asset location FastAPI resolves, using compatible Python build/runtime
 images for native dependencies.
 
+The dependency builder and runtime inherit one digest-pinned
+`python:3.12.15-slim-trixie` base. Keeping both stages on the same Debian 13
+and Python image preserves compatibility when copying the virtual environment.
+
 Use locked pnpm and uv installs, with pinned tool and base-image versions.
 The existing `.dockerignore` excludes host `node_modules`, `.venv`, `dist`,
 task caches, Git metadata, environment files, and datasets. The final image
@@ -636,6 +640,38 @@ the default push path without Trivy, and the opt-in path's image reuse and failu
 contracts with disposable process substitutes. A passing test suite does not
 establish a clean vulnerability report for an image. The root README owns
 installation and usage guidance.
+
+#### October 19, 2026 scan status
+
+Commit `bc24be3` replaces the Bookworm Python base with the official Python
+3.12.15 slim-trixie image. On Linux/ARM64, Trivy 0.75.0 with its October 19
+database reports 44 HIGH findings and no CRITICAL findings in the rebuilt
+application image, down from 61 HIGH and two CRITICAL findings. These are
+package/CVE pairs; the distinct CVE count falls from 16 to eight. Application
+Python dependencies have no HIGH/CRITICAL findings in either scan.
+
+One shared base-image change removes eight distinct CVEs, including the
+[SQLite integer overflow](https://security-tracker.debian.org/tracker/CVE-2025-7458)
+and [OpenSSL DTLS disclosure](https://security-tracker.debian.org/tracker/CVE-2026-84782).
+The image startup and HTTP checks and all 38 image-scan/push-enforcement tests
+pass. This dated result applies to the tested architecture and database version,
+not to every future build or platform.
+
+The remaining findings have no fixed Trixie version listed by Debian as of
+October 19. Keep each visible for a later package or base-image update:
+
+| Source package | Remaining CVEs | Package/CVE pairs |
+| --- | --- | --- |
+| ncurses | [CVE-2025-69720](https://security-tracker.debian.org/tracker/CVE-2025-69720) | 4 |
+| systemd | [CVE-2026-16742](https://security-tracker.debian.org/tracker/CVE-2026-16742) | 2 |
+| acl | [CVE-2026-54369](https://security-tracker.debian.org/tracker/CVE-2026-54369) | 1 |
+| util-linux | [CVE-2026-76642](https://security-tracker.debian.org/tracker/CVE-2026-76642), [CVE-2026-78408](https://security-tracker.debian.org/tracker/CVE-2026-78408), [CVE-2026-78409](https://security-tracker.debian.org/tracker/CVE-2026-78409), [CVE-2026-78410](https://security-tracker.debian.org/tracker/CVE-2026-78410) | 36 |
+| perl | [CVE-2026-9538](https://security-tracker.debian.org/tracker/CVE-2026-9538) | 1 |
+
+The optional scan still fails on these HIGH findings. No ignore rule, severity
+change, or unfixed-finding exclusion was added. Re-run `pnpm docker:scan` after
+each subsequent fix; an upstream update or passing startup check alone does not
+establish a clean image scan.
 
 ## Schema migrations
 
