@@ -40,6 +40,7 @@ def scanner() -> str:
         raise RuntimeError(
             "Trivy is missing. Follow README's optional image scan setup."
         )
+    binary = str(Path(binary).resolve())
     result = run(binary, "version", "--format", "json", capture_output=True)
     if json.loads(result.stdout).get("Version") != TRIVY_VERSION:
         raise RuntimeError(

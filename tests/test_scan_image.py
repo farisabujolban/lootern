@@ -116,6 +116,22 @@ def test_existing_image_is_never_rebuilt_or_removed(scan_runner):
     assert not any(command[:3] == ["docker", "image", "rm"] for command in commands)
 
 
+@pytest.mark.parametrize("arguments", [(), ("--image", "lootern-pre-push:run-123")])
+def test_relative_path_scanner_survives_directory_change(
+    scan_runner, tmp_path, arguments
+):
+    scanner_directory = tmp_path / "trivy-bin"
+    scanner_directory.mkdir()
+    (tmp_path / "bin" / "trivy").rename(scanner_directory / "trivy")
+
+    result, commands = scan_runner(
+        *arguments, PATH=os.pathsep.join([str(tmp_path / "bin"), "trivy-bin"])
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert any(command[:2] == ["trivy", "image"] for command in commands)
+
+
 @pytest.mark.parametrize("status", ["1", "2", "23"])
 def test_findings_and_scanner_or_update_errors_fail_and_clean_up(scan_runner, status):
     result, commands = scan_runner(SCAN_TEST_STATUS=status)
