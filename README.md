@@ -818,6 +818,22 @@ under the policy above; no advisory exception or suppression is configured.
 History scans and network-dependent audits stay outside `pnpm check`, builds, and
 application startup, following [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
+### Planned optional image scan
+
+The [local image-scan design](docs/design/chat-application.md#optional-local-image-vulnerability-scan)
+specifies an optional `pnpm docker:scan` command. It is not implemented yet;
+Trivy installation instructions will accompany implementation. The command
+will build a fresh application image and scan its runtime packages locally.
+HIGH/CRITICAL findings, including those without a fix, and setup or scan errors
+will return failure. Vulnerability database updates normally require network
+access. No report upload is planned.
+
+Run the command once available before opening a PR that changes the Dockerfile
+or dependencies, and before publishing an image. A later opt-in
+`SCAN_IMAGE=1 git push` integration would reuse the image already built by the
+push suite and block that push on scan failure. The opt-in path is also not
+implemented. Default push checks currently perform no Trivy scan.
+
 ## Application tests and production startup checks
 
 After the locked uv and pnpm installs above, choose the command for the needed
