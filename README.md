@@ -601,7 +601,7 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Hook configuration | Pre-commit configuration validation. |
 | Application checks | Generated API-type drift; browser-tooling lint/format; Python lint, format, types, dependencies, and Vulture; frontend types, lint, and formatting. |
 | Enforcement probes | API-type generation, Knip, Python checks, and frontend lint failure cases. Knip also scans workspace dependencies and unused code. |
-| Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python dependency audit. |
+| Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python and JavaScript dependency audits. |
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
 | Build and browser verification | Fresh frontend build; runner/report validation, Playwright/axe, and three Lighthouse runs per profile. |
 | Production startup | Production-image build and image startup checks. |
@@ -609,7 +609,7 @@ test, script, and configuration changes. The suite stops at the first failure:
 Tracked text files use LF endings through `.gitattributes`, including generated API types.
 
 Docker must be running. Install the pinned scanner with `pnpm secrets:install`,
-use a full Git checkout, and provide network access for the dependency audit.
+use a full Git checkout, and provide network access for the dependency audits.
 Hooks reuse installed uv, pnpm, and repository-local Gitleaks tools. The runner
 disables automatic uv syncing, including inside Turborepo tasks; prepare
 locked dependencies with the commands above. Docker builds perform their own
@@ -741,6 +741,9 @@ pnpm secrets:staged
 pnpm secrets:verify
 pnpm secrets:history
 pnpm audit:python
+pnpm audit:javascript
+# After changing audit or push enforcement:
+uv run --locked pytest tests/test_javascript_audit.py tests/test_push_checks.py
 ```
 
 Gitleaks 8.30.0 uses the upstream default rules through `.gitleaks.toml`.
@@ -778,7 +781,18 @@ automatic fixes. The pre-push audit requires network access. A service outage
 or collection failure blocks the push rather than counting as a clean result.
 Advisory results are never Turborepo task outputs or cached proof of a clean audit.
 
-History scans and network-dependent audits stay outside `pnpm check` and
+The root `audit:javascript` wrapper runs [pnpm's built-in audit](https://pnpm.io/10.x/cli/audit)
+`pnpm audit --json --audit-level=low --optional --ignore-registry-errors=false`
+against the shared `pnpm-lock.yaml` from the repository root. It covers every
+workspace package and the root, including production, development, and optional
+dependencies. It prints the complete JSON report with advisory details and paths.
+Low and moderate findings remain visible but do not block pushes; high or critical
+findings do. Missing tools, invalid or incomplete reports, and audit service or
+network errors fail the check. It installs no scanner, changes no dependencies or
+lockfiles, and adds no ignored findings or automatic fixes. Each invocation queries
+the configured registry afresh; no saved report or task cache can satisfy it.
+
+History scans and network-dependent audits stay outside `pnpm check`, builds, and
 application startup, following [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
 ## Application tests and production startup checks
