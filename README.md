@@ -696,13 +696,15 @@ The main success/error scenarios use the real API route and a synthetic service;
 explicit browser-client tests intercept malformed responses/network failures.
 Unexpected external browser requests fail. `browser:probe` creates and removes
 disposable broken-send and missing-image-description tests and requires both
-to fail. `browser:verify` checks server isolation/lifecycle and report validation.
+to fail. `browser:verify` checks server isolation/lifecycle, resolved Lighthouse
+profile identities, and report validation.
 
 Lighthouse CI CLI 0.15.1 uses locked Lighthouse 12.6.1 and the separately
 provisioned Chrome. It collects three fresh-profile, cold-cache runs each for
 mobile and desktop, sequentially, on the built initial page. Locale, viewport,
 CPU/network simulation, and collection limits are fixed in
-[`lighthouse.config.mjs`](lighthouse.config.mjs). Reports retain individual
+[`lighthouse.config.mjs`](lighthouse.config.mjs). Lighthouse selects the user
+agent matching each profile's form factor. Reports retain individual
 scores, FCP, LCP, TBT, CLS, and per-profile medians. Collection errors, missing
 reports/metrics, missing Chrome, and unreachable pages block pre-push.
 Numeric performance scores remain advisory until a separate budget decision.

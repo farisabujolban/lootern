@@ -37,7 +37,7 @@
     "test:browser": "uv run --locked python scripts/browser_checks.py browser",
     "test:performance": "uv run --locked python scripts/browser_checks.py performance",
     "browser:install:chrome": "node scripts/install_chrome.mjs",
-    "browser:verify": "node --test scripts/lighthouse_reports.test.mjs && uv run --locked pytest tests/test_browser_checks.py",
+    "browser:verify": "node --test scripts/lighthouse*.test.mjs && uv run --locked pytest tests/test_browser_checks.py",
     "browser:probe": "uv run --locked python -m scripts.browser_probe",
     "browser:check": "eslint scripts/lighthouse*.mjs scripts/install_chrome.mjs *.config.mjs --max-warnings=0 && prettier --check scripts/lighthouse*.mjs scripts/install_chrome.mjs *.config.mjs"
   },

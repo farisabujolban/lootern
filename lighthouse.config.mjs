@@ -2,6 +2,8 @@ export const chromeBuild = '155.0.8059.84'
 
 const common = {
     onlyCategories: ['performance'],
+    // Select the user agent matching each profile's formFactor.
+    emulatedUserAgent: true,
     locale: 'en-US',
     throttlingMethod: 'simulate',
     disableStorageReset: false,
