@@ -601,7 +601,7 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Hook configuration | Pre-commit configuration validation. |
 | Application checks | Generated API-type drift; browser-tooling lint/format; Python lint, format, types, dependencies, and Vulture; frontend types, lint, and formatting. |
 | Enforcement probes | API-type generation, Knip, Python checks, and frontend lint failure cases. Knip also scans workspace dependencies and unused code. |
-| Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python dependency audit. |
+| Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python and JavaScript dependency audits. |
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
 | Build and browser verification | Fresh frontend build; runner/report validation, Playwright/axe, and three Lighthouse runs per profile. |
 | Production startup | Production-image build and image startup checks. |
@@ -609,7 +609,7 @@ test, script, and configuration changes. The suite stops at the first failure:
 Tracked text files use LF endings through `.gitattributes`, including generated API types.
 
 Docker must be running. Install the pinned scanner with `pnpm secrets:install`,
-use a full Git checkout, and provide network access for the dependency audit.
+use a full Git checkout, and provide network access for the dependency audits.
 Hooks reuse installed uv, pnpm, and repository-local Gitleaks tools. The runner
 disables automatic uv syncing, including inside Turborepo tasks; prepare
 locked dependencies with the commands above. Docker builds perform their own
@@ -661,7 +661,7 @@ On Linux and WSL 2, provision Chromium system libraries with
 The library installation may require administrator access. Use a Linux Node
 installation inside WSL 2. Lighthouse's Chrome for Testing 155.0.8059.84 is
 installed under ignored `.tools/chrome/` by the pinned `@puppeteer/browsers`
-2.13.0 tool. It supports macOS ARM64/x64 and Linux/WSL 2 x64. Google does not
+3.2.5 tool. It supports macOS ARM64/x64 and Linux/WSL 2 x64. Google does not
 provide this Chrome build for Linux ARM64, so the full browser/performance push
 suite requires one of those Chrome platforms. No system Chrome is selected
 automatically. An explicit `CHROME_PATH` must report the same pinned version.
@@ -699,7 +699,7 @@ disposable broken-send and missing-image-description tests and requires both
 to fail. `browser:verify` checks server isolation/lifecycle, resolved Lighthouse
 profile identities, and report validation.
 
-Lighthouse CI CLI 0.15.1 uses locked Lighthouse 12.6.1 and the separately
+Lighthouse CI CLI 0.15.1 uses locked Lighthouse 13.5.0 and the separately
 provisioned Chrome. It collects three fresh-profile, cold-cache runs each for
 mobile and desktop, sequentially, on the built initial page. Locale, viewport,
 CPU/network simulation, and collection limits are fixed in
@@ -708,6 +708,9 @@ agent matching each profile's form factor. Reports retain individual
 scores, FCP, LCP, TBT, CLS, and per-profile medians. Collection errors, missing
 reports/metrics, missing Chrome, and unreachable pages block pre-push.
 Numeric performance scores remain advisory until a separate budget decision.
+Lighthouse 13 requires Node 22.19 or newer; the pinned setup remains Node 22.22.0.
+Treat reports from Lighthouse 13 as a new baseline when comparing earlier
+Lighthouse 12 scores.
 
 Reports stay local and untracked:
 
@@ -741,6 +744,9 @@ pnpm secrets:staged
 pnpm secrets:verify
 pnpm secrets:history
 pnpm audit:python
+pnpm audit:javascript
+# After changing audit or push enforcement:
+uv run --locked pytest tests/test_javascript_audit.py tests/test_push_checks.py
 ```
 
 Gitleaks 8.30.0 uses the upstream default rules through `.gitleaks.toml`.
@@ -778,7 +784,38 @@ automatic fixes. The pre-push audit requires network access. A service outage
 or collection failure blocks the push rather than counting as a clean result.
 Advisory results are never Turborepo task outputs or cached proof of a clean audit.
 
-History scans and network-dependent audits stay outside `pnpm check` and
+The root `audit:javascript` wrapper runs [pnpm's built-in audit](https://pnpm.io/10.x/cli/audit)
+`pnpm audit --json --audit-level=low --optional --ignore-registry-errors=false`
+against the shared `pnpm-lock.yaml` from the repository root. It covers every
+workspace package and the root, including production, development, and optional
+dependencies. It prints the complete JSON report with advisory details and paths.
+Low and moderate findings remain visible but do not block pushes; high or critical
+findings do. Missing tools, invalid or incomplete reports, and audit service or
+network errors fail the check. It installs no scanner, changes no dependencies or
+lockfiles, and adds no ignored findings or automatic fixes. Each invocation queries
+the configured registry afresh; no saved report or task cache can satisfy it.
+
+The pins in `package.json` and overrides in `pnpm-workspace.yaml` remediate the
+old Lighthouse CI dependency graph without ignoring advisories. Lighthouse 13.5.0
+and `@puppeteer/browsers` 3.2.5 remove `extract-zip`. The overrides select
+`tmp` 0.2.7 for Lighthouse CI and its editor dependency, and `basic-ftp` 6.2.1
+for proxy support.
+The root `proxy-agent` 8.0.2 provides the browser installer's optional proxy peer;
+Lighthouse CI uses the same version through an override. A package extension
+provides Sentry's required transitive `@opentelemetry/core` peer at its consumer.
+Remove these overrides/extensions when upstream dependencies provide the fixes,
+then rerun the audit and full push suite. The low/moderate policy above still
+applies; these overrides do not suppress findings.
+
+The scoped `uuid` 11.1.1 override fixes Lighthouse CI's buffer-bounds advisory.
+`sprintf-js` 1.0.3 remains through `@lhci/utils` → `js-yaml` 3 → `argparse` 1.
+The audit lists no patched `sprintf-js` release. Forcing `argparse` 2.0.1 makes
+`js-yaml --version` return no version output; upgrading to `js-yaml` 4 would
+remove the `safeLoad` API used by Lighthouse CI. Keep this dependency chain to
+preserve the tooling's existing behavior. Its moderate advisory remains visible
+under the policy above; no advisory exception or suppression is configured.
+
+History scans and network-dependent audits stay outside `pnpm check`, builds, and
 application startup, following [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
 ## Application tests and production startup checks
