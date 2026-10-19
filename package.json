@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
-    "check": "pnpm api:types:check && turbo run check",
+    "check": "pnpm api:types:check && pnpm browser:check && turbo run check",
     "knip": "knip",
     "knip:verify": "node --test scripts/knip-config.test.mjs",
     "react-doctor": "pnpm --filter @lootern/web react-doctor",
@@ -33,11 +33,23 @@
     "api:types:generate": "node scripts/api-types.mjs generate",
     "api:types:check": "node scripts/api-types.mjs check",
     "api:types:verify": "node --test scripts/api-types.test.mjs",
-    "db:roles": "uv run --locked python scripts/database.py roles"
+    "db:roles": "uv run --locked python scripts/database.py roles",
+    "test:browser": "uv run --locked python scripts/browser_checks.py browser",
+    "test:performance": "uv run --locked python scripts/browser_checks.py performance",
+    "browser:install:chrome": "node scripts/install_chrome.mjs",
+    "browser:verify": "node --test scripts/lighthouse_reports.test.mjs && uv run --locked pytest tests/test_browser_checks.py",
+    "browser:probe": "uv run --locked python -m scripts.browser_probe",
+    "browser:check": "eslint scripts/lighthouse*.mjs scripts/install_chrome.mjs *.config.mjs --max-warnings=0 && prettier --check scripts/lighthouse*.mjs scripts/install_chrome.mjs *.config.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@lhci/cli": "0.15.1",
+    "@puppeteer/browsers": "2.13.0",
+    "eslint": "9.39.5",
+    "globals": "17.13.0",
     "knip": "6.41.0",
     "openapi-typescript": "7.13.0",
+    "prettier": "3.9.10",
     "turbo": "2.11.8",
     "typescript": "5.9.3"
   }

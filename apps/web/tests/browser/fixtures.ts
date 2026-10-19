@@ -1,0 +1,56 @@
+import AxeBuilder from '@axe-core/playwright'
+import { test as base, expect } from '@playwright/test'
+import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
+
+export const initialQuestion = 'What tables and columns are available?'
+export const answer =
+    'Synthetic schema: **game** <script>literal text</script>.'
+
+export const test = base.extend<{ externalRequests: string[] }>({
+    externalRequests: async ({ page, baseURL }, runFixture) => {
+        const external: string[] = []
+        await page.route('**/*', async (route) => {
+            if (new URL(route.request().url()).origin !== baseURL) {
+                external.push(route.request().url())
+                await route.abort('blockedbyclient')
+            } else {
+                await route.fallback()
+            }
+        })
+        await runFixture(external)
+        expect(external, 'Unexpected external browser requests').toEqual([])
+    },
+})
+
+// The dependency makes the network guard active before every page navigation.
+test.beforeEach(async ({ request, externalRequests }) => {
+    expect(externalRequests).toEqual([])
+    await scenario(request, 'success')
+})
+
+export async function scenario(
+    request: APIRequestContext,
+    mode: 'success' | 'pending' | 'error-once' | 'long',
+) {
+    const response = await request.post('/__fixture/reset', { data: { mode } })
+    expect(response.ok()).toBe(true)
+}
+
+export async function calls(request: APIRequestContext) {
+    const response = await request.get('/__fixture/state')
+    expect(response.ok()).toBe(true)
+    const state: unknown = await response.json()
+    expect(state).toHaveProperty('calls')
+    return (state as { calls: string[] }).calls
+}
+
+export async function scan(page: Page, info: TestInfo, name: string) {
+    const results = await new AxeBuilder({ page }).analyze()
+    await info.attach(`axe-${name}`, {
+        body: JSON.stringify(results, null, 2),
+        contentType: 'application/json',
+    })
+    expect(results.violations, `axe violations in ${name}`).toEqual([])
+}
+
+export { expect }
