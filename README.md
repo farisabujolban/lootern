@@ -604,7 +604,7 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python and JavaScript dependency audits. |
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
 | Build and browser verification | Fresh frontend build; runner/report validation, Playwright/axe, and three Lighthouse runs per profile. |
-| Production startup | Production-image build and image startup checks. |
+| Production startup | Production-image build and image startup checks; `SCAN_IMAGE=1` also scans that image with Trivy. |
 
 Tracked text files use LF endings through `.gitattributes`, including generated API types.
 
@@ -818,21 +818,78 @@ under the policy above; no advisory exception or suppression is configured.
 History scans and network-dependent audits stay outside `pnpm check`, builds, and
 application startup, following [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
 
-### Planned optional image scan
+### Optional image scan
 
-The [local image-scan design](docs/design/chat-application.md#optional-local-image-vulnerability-scan)
-specifies an optional `pnpm docker:scan` command. It is not implemented yet;
-Trivy installation instructions will accompany implementation. The command
-will build a fresh application image and scan its runtime packages locally.
-HIGH/CRITICAL findings, including those without a fix, and setup or scan errors
-will return failure. Vulnerability database updates normally require network
-access. No report upload is planned.
+`pnpm docker:scan` builds the root Dockerfile from the current working tree with
+an invocation-specific local tag, prints its image ID, and scans that exact
+runtime image with Trivy 0.75.0. Install Docker and the pinned Trivy binary
+before running it. No tool is installed automatically.
 
-Run the command once available before opening a PR that changes the Dockerfile
-or dependencies, and before publishing an image. A later opt-in
-`SCAN_IMAGE=1 git push` integration would reuse the image already built by the
-push suite and block that push on scan failure. The opt-in path is also not
-implemented. Default push checks currently perform no Trivy scan.
+Download the archive for your platform from the immutable
+[Trivy 0.75.0 release](https://github.com/aquasecurity/trivy/releases/tag/v0.75.0).
+The following SHA-256 values come from that release's `trivy_0.75.0_checksums.txt`:
+
+| Platform | Archive | SHA-256 |
+| --- | --- | --- |
+| macOS Apple Silicon | `trivy_0.75.0_macOS-ARM64.tar.gz` | `4a77108cccf8e55c8d6823e1e759939a622277e66cd0daa3c1fc621ed69e4568` |
+| macOS Intel | `trivy_0.75.0_macOS-64bit.tar.gz` | `291edaa9778acbe4693d067b5ad60ee11570e5ac68296e85595417528ca641e4` |
+| Linux / WSL 2 x64 | `trivy_0.75.0_Linux-64bit.tar.gz` | `c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f` |
+| Linux / WSL 2 ARM64 | `trivy_0.75.0_Linux-ARM64.tar.gz` | `a1ee9f6ffb7d112b64ff726a2a0717c21175c1114361391f4a132956751a13b3` |
+
+From the repository root, select the archive from the table, then download and
+verify it before extraction. For example, on Apple Silicon macOS:
+
+```sh
+curl -fL --output /tmp/trivy_0.75.0.tar.gz \
+  https://github.com/aquasecurity/trivy/releases/download/v0.75.0/trivy_0.75.0_macOS-ARM64.tar.gz
+shasum -a 256 /tmp/trivy_0.75.0.tar.gz
+# Compare the complete hash above with the matching table entry before continuing.
+mkdir -p .tools/trivy
+tar -xzf /tmp/trivy_0.75.0.tar.gz -C .tools/trivy trivy
+.tools/trivy/trivy version
+```
+
+On Intel macOS, substitute the macOS-64bit archive. On Linux and WSL 2, use the
+matching Linux archive and `sha256sum` instead of `shasum -a 256`. Run inside
+WSL 2 with Docker integration enabled; use a Linux binary. The scanner prefers
+`.tools/trivy/trivy`, then `trivy` on PATH, and rejects other versions. The
+[upstream installation guide](https://trivy.dev/docs/latest/getting-started/installation/)
+lists other installation options; an unpinned package-manager install may not
+match this repository's required version.
+
+```sh
+pnpm docker:scan
+# Reuse the image already built and tested by the push suite:
+SCAN_IMAGE=1 pnpm verify:push
+SCAN_IMAGE=1 git push
+# After changing scan or push enforcement:
+uv run --locked pytest tests/test_scan_image.py tests/test_push_checks.py
+```
+
+The scan uses only the local Docker image source and vulnerability scanner,
+covering operating-system packages and supported application dependencies in the
+final runtime image. Build stages and the separate PostgreSQL image are outside
+its scope. HIGH/CRITICAL findings fail, including findings without a fix.
+Lower severities do not block this scan. Missing tools, a stopped Docker daemon,
+build failures, database-update errors, and scanner errors also fail. Diagnostics
+remain visible. No packages are fixed and no vulnerabilities are suppressed.
+
+Trivy uses its persistent database and analysis caches, with normal database
+updates enabled, which may require network access. Each invocation scans again;
+there is no saved-report or Turborepo task-cache shortcut. User `TRIVY_*`
+variables, `trivy.yaml`, and `.trivyignore` files do not override this command's
+policy. Docker selection and ordinary proxy settings are retained. No report
+upload, GitHub Actions job, or telemetry is enabled by this command.
+
+The standalone command removes only its generated tag after success, failure,
+or a handled interruption. The opt-in push path scans the push suite's image
+before its existing cleanup, without rebuilding. Scan failure blocks that push.
+Existing images, containers, and database volumes are preserved. Run the scan
+before opening a PR that changes the Dockerfile or dependencies and before
+publishing an image. Ordinary pushes, `pnpm check`, builds, and application
+startup do not require Trivy. The
+[image-scan design](docs/design/chat-application.md#optional-local-image-vulnerability-scan)
+owns the workflow's scope and acceptance criteria.
 
 ## Application tests and production startup checks
 
