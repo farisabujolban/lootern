@@ -33,7 +33,7 @@ source as historical records.
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |
 | [Price/review comparison](price-review-comparison.md) | Initial snapshot comparison and limits of historical claims. |
 | [DLC scope](dlc-scope.md) | Deferred capabilities, model changes, and implementation boundaries. |
-| [Frontend verification](frontend-analysis.md) | Current type/lint/component checks, Knip and advisory React Doctor; planned Playwright/axe coverage and Lighthouse performance measurement. |
+| [Frontend verification](frontend-analysis.md) | Current type/lint/component checks, Knip and advisory React Doctor; local Playwright/axe coverage and Lighthouse performance measurement. |
 | [Coverage and unused Python](coverage-and-unused-python.md) | Coverage reports, Vulture exceptions, and historical generator assessment. |
 
 [Catalog validation](../catalog-validation/README.md) owns measured source
@@ -59,11 +59,11 @@ setup and check commands.
 | [012](../decisions/012-browser-accessibility-testing.md) | Use Playwright and axe for maintained browser and accessibility verification. |
 
 ADR 012 records the selected strategy. Its
-[implementation design](frontend-analysis.md#planned-browser-accessibility-and-performance-verification)
+[implementation design](frontend-analysis.md#browser-accessibility-and-performance-verification)
 also specifies local pre-push Lighthouse performance audits. Browser/axe checks
-and Lighthouse collection are not installed or enforced by this documentation
-change. All new checks stay in local pre-push to preserve GitHub Actions
-allowance; no new GitHub Actions workflow is proposed.
+and Lighthouse collection run in local pre-push, after the fresh build and
+before image checks. The root README owns provisioning and report commands.
+No browser/performance GitHub Actions workflow or upload is added.
 
 ## Decision tracking
 

@@ -599,11 +599,12 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Stage | Checks |
 | --- | --- |
 | Hook configuration | Pre-commit configuration validation. |
-| Application checks | Generated API-type drift; Python lint, format, types, dependencies, and Vulture; frontend types, lint, and formatting. |
+| Application checks | Generated API-type drift; browser-tooling lint/format; Python lint, format, types, dependencies, and Vulture; frontend types, lint, and formatting. |
 | Enforcement probes | API-type generation, Knip, Python checks, and frontend lint failure cases. Knip also scans workspace dependencies and unused code. |
 | Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python dependency audit. |
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
-| Build and startup | Frontend build, production-image build, and image startup checks. |
+| Build and browser verification | Fresh frontend build; runner/report validation, Playwright/axe, and three Lighthouse runs per profile. |
+| Production startup | Production-image build and image startup checks. |
 
 Tracked text files use LF endings through `.gitattributes`, including generated API types.
 
@@ -644,16 +645,88 @@ Run the corresponding enforcement probe after changing check configuration.
 [the frontend analysis record](docs/design/frontend-analysis.md) explains its
 scope, reviewed findings, and upgrade checks.
 
-Playwright Test with `@axe-core/playwright` is selected in
-[ADR 012](docs/decisions/012-browser-accessibility-testing.md).
-[The frontend verification design](docs/design/frontend-analysis.md#planned-browser-accessibility-and-performance-verification)
-specifies Playwright/axe checks and Lighthouse performance audits in local
-pre-push. All new checks will run on the contributor's machine, with local
-reports, to preserve GitHub Actions allowance. The existing CI workflow stays
-unchanged; no new GitHub Actions jobs or report uploads are planned.
-These additions are not installed or included in the hook yet. Continue
-using the commands above; implementation will add verified setup and run
-instructions here. No Lighthouse performance threshold is currently configured.
+### Browser, accessibility, and performance checks
+
+Playwright 1.64.1 and `@axe-core/playwright` 4.14.0 test the built frontend
+served by a test-only FastAPI application. After the locked installs, provision
+the matching Chromium and a separate pinned Chrome for Testing:
+
+```sh
+pnpm --filter @lootern/web exec playwright install chromium
+pnpm browser:install:chrome
+```
+
+On Linux and WSL 2, provision Chromium system libraries with
+`pnpm --filter @lootern/web exec playwright install --with-deps chromium`.
+The library installation may require administrator access. Use a Linux Node
+installation inside WSL 2. Lighthouse's Chrome for Testing 155.0.8059.84 is
+installed under ignored `.tools/chrome/` by the pinned `@puppeteer/browsers`
+2.13.0 tool. It supports macOS ARM64/x64 and Linux/WSL 2 x64. Google does not
+provide this Chrome build for Linux ARM64, so the full browser/performance push
+suite requires one of those Chrome platforms. No system Chrome is selected
+automatically. An explicit `CHROME_PATH` must report the same pinned version.
+
+Run from the root:
+
+```sh
+pnpm test:browser
+pnpm test:performance
+pnpm browser:verify
+# After changing browser or axe enforcement, using a fresh build:
+pnpm build
+pnpm browser:probe
+```
+
+Standalone browser/performance commands each build their own assets. Pre-push
+builds once, then runs browser/axe and Lighthouse sequentially with `--built`,
+before production-image checks. These tasks run directly without a task cache.
+The synthetic server binds a unique loopback socket, waits up to 30 seconds
+for readiness, and stops its owned processes on completion, failure, timeout,
+or interruption. Missing assets and port collisions fail without reusing an
+existing server. No developer `.env`, provider, or database is used by this
+server; its admission settings explicitly disable dotenv files.
+
+Playwright runs one Chromium worker with no retries at 1280 x 800 and
+375 x 812, using English and UTC. Its tests have a 45-second limit and a
+nine-minute suite limit. Default whole-page axe rules run on the initial,
+empty, whitespace, pending, answer, long-answer, error, and recovered states.
+All violations block the command; no rules or page regions are excluded.
+Keyboard tests check native newlines, submission, focus recovery, and scrolling.
+The main success/error scenarios use the real API route and a synthetic service;
+explicit browser-client tests intercept malformed responses/network failures.
+Unexpected external browser requests fail. `browser:probe` creates and removes
+disposable broken-send and missing-image-description tests and requires both
+to fail. `browser:verify` checks server isolation/lifecycle and report validation.
+
+Lighthouse CI CLI 0.15.1 uses locked Lighthouse 12.6.1 and the separately
+provisioned Chrome. It collects three fresh-profile, cold-cache runs each for
+mobile and desktop, sequentially, on the built initial page. Locale, viewport,
+CPU/network simulation, and collection limits are fixed in
+[`lighthouse.config.mjs`](lighthouse.config.mjs). Reports retain individual
+scores, FCP, LCP, TBT, CLS, and per-profile medians. Collection errors, missing
+reports/metrics, missing Chrome, and unreachable pages block pre-push.
+Numeric performance scores remain advisory until a separate budget decision.
+
+Reports stay local and untracked:
+
+- `apps/web/playwright-report/` contains the latest browser report and axe JSON,
+  including incomplete findings for manual review.
+- `apps/web/test-results/` contains screenshots/traces on failure.
+- `artifacts/browser/` contains per-run server logs, build hashes, commit and
+  machine metadata, and disposable enforcement-probe diagnostics.
+- `artifacts/lighthouse/` contains timestamped profile configurations, JSON/HTML
+  reports, metadata, and summaries. Retain comparable baselines locally; remove
+  old run directories manually when no longer needed.
+
+These directories, browser binaries, and test helpers are excluded from the
+Docker context. No command uploads reports. The existing Python CI workflow
+is unchanged. Automated browser/axe checks do not establish screen-reader
+usability or WCAG conformance, and Lighthouse does not measure AI latency or
+real-user Core Web Vitals. UI-change authors maintain their scenario fixtures
+and record manual keyboard/screen-reader evidence in their PR; repository
+maintainers review runner and tool/browser upgrades. See
+[ADR 012](docs/decisions/012-browser-accessibility-testing.md) and the
+[verification design](docs/design/frontend-analysis.md#browser-accessibility-and-performance-verification).
 
 ## Security checks
 
