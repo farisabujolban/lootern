@@ -33,7 +33,7 @@ source as historical records.
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |
 | [Price/review comparison](price-review-comparison.md) | Initial snapshot comparison and limits of historical claims. |
 | [DLC scope](dlc-scope.md) | Deferred capabilities, model changes, and implementation boundaries. |
-| [Frontend analysis](frontend-analysis.md) | Type/lint checks, test dependencies, Knip scope, reviewed exceptions, and advisory React Doctor use. |
+| [Frontend verification](frontend-analysis.md) | Current type/lint/component checks, Knip and advisory React Doctor; planned Playwright/axe coverage and Lighthouse performance measurement. |
 | [Coverage and unused Python](coverage-and-unused-python.md) | Coverage reports, Vulture exceptions, and historical generator assessment. |
 
 [Catalog validation](../catalog-validation/README.md) owns measured source
@@ -56,6 +56,14 @@ setup and check commands.
 | [009](../decisions/009-use-alembic-sql-migrations.md) | Use Alembic with handwritten SQL revisions. |
 | [010](../decisions/010-containerize-built-application.md) | Deliver one built FastAPI/React image beside PostgreSQL. |
 | [011](../decisions/011-unmatched-player-appids.md) | Exclude unmatched monthly observations from PostgreSQL and preserve the original CSV. |
+| [012](../decisions/012-browser-accessibility-testing.md) | Use Playwright and axe for maintained browser and accessibility verification. |
+
+ADR 012 records the selected strategy. Its
+[implementation design](frontend-analysis.md#planned-browser-accessibility-and-performance-verification)
+also specifies local pre-push Lighthouse performance audits. Browser/axe checks
+and Lighthouse collection are not installed or enforced by this documentation
+change. All new checks stay in local pre-push to preserve GitHub Actions
+allowance; no new GitHub Actions workflow is proposed.
 
 ## Decision tracking
 
