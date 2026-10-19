@@ -56,6 +56,7 @@ setup and check commands.
 | [009](../decisions/009-use-alembic-sql-migrations.md) | Use Alembic with handwritten SQL revisions. |
 | [010](../decisions/010-containerize-built-application.md) | Deliver one built FastAPI/React image beside PostgreSQL. |
 | [011](../decisions/011-unmatched-player-appids.md) | Exclude unmatched monthly observations from PostgreSQL and preserve the original CSV. |
+| [012](../decisions/012-browser-accessibility-testing.md) | Use Playwright and axe for maintained browser and accessibility verification. |
 
 ## Decision tracking
 
