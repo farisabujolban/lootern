@@ -1021,10 +1021,14 @@ for their inclusion in checks and hooks.
 
 ## Dependency updates and pull requests
 
-Dependabot proposes weekly updates for uv-managed Python dependencies and
-GitHub Actions. Review these pull requests, run `pnpm verify:push` locally
+Dependabot proposes weekly updates for pnpm-managed JavaScript dependencies,
+uv-managed Python dependencies, and GitHub Actions, with up to five open
+version-update pull requests per ecosystem. The JavaScript entry uses
+[Dependabot's `npm` ecosystem](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#package-ecosystem)
+at the repository root to cover the workspace manifests and shared `pnpm-lock.yaml`.
+Review these pull requests, run `pnpm verify:push` locally
 on the PR branch, and wait for `lint-and-test` to pass before merging.
-Bots do not run your local hooks. Dependency versions come from `pyproject.toml` and
+Bots do not run your local hooks. Python dependency versions come from `pyproject.toml` and
 `uv.lock`, so Ruff configuration does not duplicate a version constraint.
 
 The recorded branch-protection check found enforcement unavailable for this
