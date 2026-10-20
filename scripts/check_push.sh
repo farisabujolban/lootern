@@ -44,6 +44,11 @@ trap 'exit 143' TERM
 docker build --tag "$image" .
 uv run --locked --no-sync python scripts/check_image.py "$image"
 
+# Explicit opt-in reuses the built image, before optional vulnerability scanning.
+if [ "${SCAN_ZAP:-0}" = 1 ]; then
+    uv run --locked --no-sync python scripts/scan_zap.py --image "$image"
+fi
+
 # Explicit opt-in scans the same image before the existing EXIT cleanup.
 if [ "${SCAN_IMAGE:-0}" = 1 ]; then
     uv run --locked --no-sync python scripts/scan_image.py --image "$image"

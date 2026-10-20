@@ -43,7 +43,8 @@
     "browser:check": "eslint scripts/lighthouse*.mjs scripts/install_chrome.mjs *.config.mjs --max-warnings=0 && prettier --check scripts/lighthouse*.mjs scripts/install_chrome.mjs *.config.mjs",
     "docker:scan": "uv run --locked python scripts/scan_image.py",
     "security:scan": "uv run --locked python scripts/scan_code.py",
-    "security:scan:verify": "uv run --locked python scripts/scan_code.py --verify"
+    "security:scan:verify": "uv run --locked python scripts/scan_code.py --verify",
+    "security:zap": "uv run --locked python scripts/scan_zap.py"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

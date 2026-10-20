@@ -656,6 +656,117 @@ local tool installation; rule and version updates follow ordinary repository
 review. To roll back an integration defect, remove its optional hook branch
 and command wiring without altering the existing security checks.
 
+### Optional local ZAP baseline scan
+
+The opt-in Zed Attack Proxy (ZAP) baseline scans the built application for HTTP
+security findings. The wrapper and opt-in hook implement the behavior below.
+The root
+[README](../../README.md#optional-zap-scan) owns setup and commands.
+
+Extend this existing design without a new ADR or separate design document.
+[ADR 008](../decisions/008-use-pnpm-uv-turborepo.md) owns repository command
+wrappers, and [ADR 010](../decisions/010-containerize-built-application.md)
+owns the built application image. Semgrep and Trivy already establish independent,
+optional local security checks. This reversible addition changes neither the
+application architecture nor the required verification policy. Reassess the ADR
+need if scanning becomes mandatory, targets deployed systems, or uploads findings
+to a service.
+
+#### Coverage and alternatives
+
+Use the official container's
+[baseline scan](https://www.zaproxy.org/docs/docker/baseline-scan/), which crawls
+the target and passively examines HTTP responses. Keep the traditional spider,
+disable form processing/submission, and use no active or browser-based scan.
+The initial scope is the anonymous built page and same-origin resources the
+spider discovers. It does not execute React, submit chat messages, import the
+OpenAPI contract, or establish coverage of API operations, authentication,
+provider calls, database behavior, deployment TLS, or browser interactions.
+Existing Playwright, API, database, source, secret, and dependency checks retain
+their responsibilities. A clean baseline cannot establish that the app is secure.
+
+Retaining existing checks alone avoids the scanner download and execution cost
+but omits passive HTTP findings. An
+[API scan](https://www.zaproxy.org/docs/docker/api-scan/) imports OpenAPI and
+actively scans by default; its safe mode is a possible future way to cover API
+responses. It needs a separate contract for synthetic chat/provider behavior.
+A full active scan has broader attack coverage and maintenance costs that do not
+fit this initial baseline. A desktop installation adds Java and platform setup;
+the official container reuses the Docker prerequisite on macOS, Linux, and WSL 2.
+
+#### Execution and isolation
+
+Expose `pnpm security:zap` for a standalone fresh image build and
+`SCAN_ZAP=1 git push` through `scripts/check_push.sh`. The hook runs ZAP after
+production-image startup verification, using that same image without rebuilding
+it. A `--image` option accepts an existing local image and never removes it.
+`SCAN_CODE` and `SCAN_IMAGE` remain independent and can be combined with
+`SCAN_ZAP`. Only the literal value `1` selects each scan. Default pushes must not
+inspect, download, or run ZAP. No CI job, application dependency, startup change,
+or Turborepo cache entry is added.
+
+Pin the official multi-platform ZAP 2.17.0 image by immutable index digest,
+resolved on October 20, 2026. ZAP's
+[Docker guide](https://www.zaproxy.org/docs/docker/about/) explains that stable
+images also receive base-image and add-on updates, so the version tag alone is
+insufficient. Require an explicit image pull during setup; a push never installs
+or updates the scanner. Disable runtime add-on updates with `-silent` and select
+`--autooff` so the reviewed baseline invocation has a stable execution path.
+
+Create a unique internal Docker network and two uniquely named containers.
+Run the built app with fixed fake reader/provider settings and tracing disabled.
+Publish no ports, pass no host environment file or credential, mount no source
+tree or Docker socket, and attach neither container to existing networks. The
+internal network blocks external egress, including provider calls and external
+links. Check the owned app's readiness from inside its container before starting
+ZAP against its fixed network alias. This target cannot be replaced by an
+arbitrary user URL. Readiness establishes serving capability, not database
+connectivity. Do not start PostgreSQL or alter developer volumes.
+
+Limit app readiness to 60 seconds, spidering to one minute, ZAP startup and
+passive waiting to five minutes each, and the scanner process to twelve minutes.
+Docker builds have a separate finite timeout. On success, failure, timeout, or
+catchable interruption, remove only the generated containers and network. The
+standalone wrapper removes its generated application image tag; the hook owns
+its existing image cleanup. Failure to clean up must produce a failing result.
+An uncatchable kill or daemon loss can leave named resources requiring manual
+removal; never prune unrelated Docker resources.
+
+#### Findings, reports, and acceptance
+
+Every baseline warning or failure blocks the opted-in scan, including low-risk
+findings. Informational markers that the packaged baseline excludes from its
+warning count remain visible without independently blocking the scan. Also
+reject any non-informational JSON alert even if ZAP returns zero. Interpret the
+packaged scanner's exit codes: 0 is success, 1 indicates configured failures, 2 indicates warnings,
+and 3 indicates an execution error. Do not pass warning-ignore options or a
+suppression configuration. Missing Docker/scanner images, app startup failures,
+timeouts, missing or malformed reports, an empty target-site list, and unexpected
+scanner status must also fail. Validate JSON target identity, scanner version,
+and alert contents alongside exit status. A local baseline hook must verify
+that the passive queue is empty before alert retrieval, and the wrapper must
+require its completion signal. The packaged baseline's passive timeout alone
+does not guarantee a failing exit status. Preserve generated HTML and JSON
+reports plus available scanner and app logs in a unique ignored `artifacts/zap/`
+directory. Reports are local and may contain response snippets; do not commit or
+upload them.
+
+Verify default-off behavior, all combinations of opt-ins, one-build image reuse,
+and propagation of findings/errors through the push script. Wrapper tests must
+cover readiness failure, missing prerequisites, invalid/incomplete reports,
+timeout, interruption, and resource cleanup. Exercise the real pinned engine
+against the built app and a small deliberately vulnerable HTTP fixture to
+confirm that findings fail the scan. Process substitutes test orchestration,
+not real-engine detection. Record actual results and any unrun checks separately.
+
+Contributors opting in own the scanner download and finding review. Initially,
+existing missing-header warnings may block an opted-in push; do not weaken
+policy or change production headers as part of installing the scanner. A future
+narrow suppression needs a recorded reason and a regression fixture. Update the
+image digest through ordinary repository review and rerun the real-engine check.
+Rollback removes the optional hook branch and command wiring while preserving
+the existing required checks.
+
 ## Container delivery
 
 [ADR 010](../decisions/010-containerize-built-application.md) selects one
