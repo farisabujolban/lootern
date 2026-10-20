@@ -548,12 +548,12 @@ imports.
 Pass required shell variables only to API tasks. Never put secrets in `VITE_*`
 variables or expose backend environment files to the web build.
 
-### Proposed optional local Semgrep security analysis
+### Optional local Semgrep security analysis
 
-Add Semgrep Community Edition for Python and TypeScript source security
-analysis, following the existing optional Trivy push pattern. This section
-specifies proposed behavior; no Semgrep command, rules, or hook integration
-is implemented by this documentation change.
+Semgrep Community Edition 1.140.0 implements optional local Python and
+TypeScript source security analysis, following the existing Trivy opt-in pattern.
+The root [README](../../README.md#optional-source-scan) owns installation and usage;
+the [rule inventory](../../.semgrep/README.md) records provenance and fixtures.
 
 Extend this design rather than creating another design or ADR. ADR 008 already
 establishes repository command wrappers and tool ownership. This addition
@@ -576,7 +576,7 @@ The [Community Edition language list](https://docs.semgrep.dev/semgrep-ce-langua
 includes Python and TypeScript. Its
 [analysis limitations](https://github.com/semgrep/semgrep#semgrep-community-edition)
 mean findings cannot establish security across function or file boundaries.
-Paid analysis and the hosted platform are outside this proposal. Reconsider
+Paid analysis and the hosted platform are outside this implementation. Reconsider
 them if demonstrated missed vulnerabilities require broader analysis.
 
 Scan the current working tree's maintained `.py`, `.ts`, and `.tsx` files,
@@ -590,7 +590,7 @@ Never treat an empty rule set or missing expected language targets as success.
 
 #### Commands, rules, and failure behavior
 
-Propose `pnpm security:scan` for a standalone scan and `SCAN_CODE=1 git push`
+Use `pnpm security:scan` for a standalone scan and `SCAN_CODE=1 git push`
 for the same scan through `scripts/check_push.sh`, after dependency audits and
 before tests/builds. `SCAN_IMAGE=1` remains independent; setting both variables
 requests both scans. Keep Semgrep outside default checks, startup, builds,
@@ -603,7 +603,7 @@ Use a root wrapper invoking `semgrep scan`, with `--oss-only`, `--error`,
 Pin and validate the CLI version in the wrapper. Install it as a separate
 uv-managed tool so optional scanning does not alter application dependencies
 or require installation during a push. Document reproducible installation for
-macOS, Linux, and WSL 2 in the root README when implementing it.
+macOS, Linux, and WSL 2 in the root README.
 
 Check in reviewed CE-compatible security rules under `.semgrep/`, preserving
 upstream source revision, license notices, and rule identifiers. Select relevant
@@ -612,8 +612,9 @@ every available rule free or suitable. Avoid automatic registry selection and
 remote rule downloads during scans. Local pinned rules make changes reviewable
 and allow scanning without registry access after installation. Rule updates
 require a reviewed change with representative positive and negative fixtures.
-Choose the exact CLI version and initial rule inventory during implementation
-and record them before exposing the command.
+The initial CLI version is 1.140.0. Five unchanged upstream rules and their
+checksums are pinned in `.semgrep/manifest.json`; the inventory records their
+license terms and narrow coverage.
 
 Every unsuppressed finding from the selected rules fails the opted-in scan,
 regardless of rule severity. Missing tools, version mismatches, invalid rules,
@@ -631,10 +632,15 @@ without Turborepo result caching.
 
 #### Validation and rollout
 
-Before wiring the hook, run the pinned engine against the repository and
-review its findings and target inventory. Resolve findings or document narrow
-exceptions before claiming the opted-in scan passes. Measure local runtime
-to assess developer cost; no runtime measurement has been collected here.
+The initial macOS scan of 68 maintained targets completed in 2.02 seconds with
+no findings, including tests and scripts. Real-engine positive, negative, and
+target-inventory fixtures passed. Runtime varies by machine and working tree.
+The wrapper scans a disposable copy of the selected working-tree bytes, disables
+scanner default ignores there, and requires exact target coverage. It uses the
+pinned Python CLI frontend via `--legacy` with the OSS engine and a fixed
+dependency cutoff for its separate uv tool environment. A Python syntax
+preflight also rejects malformed Python that the engine can overlook. Structured
+TypeScript parse errors and invalid-rule failures are tested with the real engine.
 
 Acceptance checks must demonstrate detection in Python, TypeScript, and TSX,
 clean negative fixtures, intended file inclusion/exclusion, and failure on

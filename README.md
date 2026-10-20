@@ -602,6 +602,7 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Application checks | Generated API-type drift; browser-tooling lint/format; Python lint, format, types, dependencies, and Vulture; frontend types, lint, and formatting. |
 | Enforcement probes | API-type generation, Knip, Python checks, and frontend lint failure cases. Knip also scans workspace dependencies and unused code. |
 | Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python and JavaScript dependency audits. |
+| Optional source security | `SCAN_CODE=1` runs the pinned local Semgrep CE scan. |
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
 | Build and browser verification | Fresh frontend build; runner/report validation, Playwright/axe, and three Lighthouse runs per profile. |
 | Production startup | Production-image build and image startup checks; `SCAN_IMAGE=1` also scans that image with Trivy. |
@@ -817,6 +818,62 @@ under the policy above; no advisory exception or suppression is configured.
 
 History scans and network-dependent audits stay outside `pnpm check`, builds, and
 application startup, following [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
+
+### Optional source scan
+
+`pnpm security:scan` runs Semgrep Community Edition 1.140.0 against the full
+selected current working tree. Install the separate uv tool once on macOS,
+Linux, or inside WSL 2, from the repository root:
+
+```sh
+UV_TOOL_DIR="$PWD/.tools/uv-tools" UV_TOOL_BIN_DIR="$PWD/.tools/bin" \
+  uv tool install --python 3.12 --exclude-newer 2025-10-31 semgrep==1.140.0
+pnpm security:scan
+SCAN_CODE=1 pnpm verify:push
+SCAN_CODE=1 git push
+# Both optional scans:
+SCAN_CODE=1 SCAN_IMAGE=1 git push
+# After changing rules, the wrapper, or push integration:
+pnpm security:scan:verify
+uv run --locked pytest tests/test_scan_code.py tests/test_push_checks.py
+```
+
+The dependency cutoff keeps this CLI release compatible with its own tool
+environment. Application dependencies and lockfiles do not include Semgrep.
+The wrapper prefers `.tools/bin/semgrep`, then `semgrep` on PATH, and rejects
+other versions. Pushes never install it. The pinned CLI uses its `--legacy`
+Python frontend with the OSS engine for the tested JSON output contract.
+
+The scan includes maintained Python, TypeScript and TSX sources, tests,
+scripts, migrations, and configuration, including unignored new files.
+It excludes dependencies, caches, builds, datasets, environment files, and
+`apps/web/src/generated/`. Git-ignored untracked files are outside the scope;
+tracked files still participate. Deleted files are absent from this working-tree
+scan. Source symlinks fail instead of silently following outside the repository.
+It does not scan every pushed commit. Commit the intended changes and keep
+the tree clean before pushing.
+
+Selected bytes and checksum-verified local rules are copied to a disposable
+scan directory. Semgrep's default test exclusions and Git/user ignore policies
+are disabled there. The wrapper compares every scanned path with its inventory
+and requires all three source extensions. A Python syntax preflight also catches
+invalid syntax that the engine can otherwise overlook. It rejects empty rules, skipped rules,
+structured errors, parse failures, timeouts, incomplete output, and any finding,
+including warnings. Rule IDs and original file locations appear locally.
+No automatic fixes or suppressions are applied.
+
+The [pinned rule inventory](.semgrep/README.md) records upstream provenance,
+license terms, fixtures, and coverage limits. All rules are local; scanning
+needs no registry access, login, or upload. The child process receives no
+application credentials or account token. Telemetry and version checks are
+disabled, and settings/logs exist only in the temporary directory. Reports
+are not saved in the repository. Every scan runs fresh without Turborepo caching.
+
+`SCAN_CODE=1` runs after dependency audits and before tests/builds; failures
+stop the push. It is independent of `SCAN_IMAGE=1`. Ordinary pushes, `pnpm check`,
+startup, builds, and CI do not require or invoke Semgrep. The
+[source-scan design](docs/design/chat-application.md#optional-local-semgrep-security-analysis)
+owns the acceptance criteria.
 
 ### Optional image scan
 

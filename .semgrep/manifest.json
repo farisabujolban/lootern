@@ -1,0 +1,31 @@
+{
+  "repository": "https://github.com/semgrep/semgrep-rules",
+  "revision": "c926e0d811e0a67cda65e0486d3c265d6ff500e1",
+  "rules": [
+    {
+      "path": "rules/python/lang/security/audit/eval-detected.yaml",
+      "source_path": "python/lang/security/audit/eval-detected.yaml",
+      "sha256": "6689c0091aac5b4028d2e7ba6f61c586eec5e30f6195bf9271ef6e556e825aac"
+    },
+    {
+      "path": "rules/python/lang/security/audit/subprocess-shell-true.yaml",
+      "source_path": "python/lang/security/audit/subprocess-shell-true.yaml",
+      "sha256": "b573d9036a13bef76130add4db24cfde56cda2d6890416ead6be03b01aa81244"
+    },
+    {
+      "path": "rules/javascript/browser/security/eval-detected.yaml",
+      "source_path": "javascript/browser/security/eval-detected.yaml",
+      "sha256": "9f6d12dbcdb47679876d212e044ec6db9710d88b987e30c90dbdc10fca47dfc9"
+    },
+    {
+      "path": "rules/javascript/browser/security/insecure-innerhtml.yaml",
+      "source_path": "javascript/browser/security/insecure-innerhtml.yaml",
+      "sha256": "13ed92c5ad04f4cfcc95f8db9b9c1ca2497c57098e92a834e7a9cef4e53cffa2"
+    },
+    {
+      "path": "rules/typescript/react/security/audit/react-dangerouslysetinnerhtml.yaml",
+      "source_path": "typescript/react/security/audit/react-dangerouslysetinnerhtml.yaml",
+      "sha256": "2a503375454417c413f8cedc195acd2b305c5693f5ae435a376aa8b8848d2c3b"
+    }
+  ]
+}
