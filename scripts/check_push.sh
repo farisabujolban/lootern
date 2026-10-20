@@ -22,6 +22,11 @@ pnpm secrets:verify
 pnpm secrets:history
 pnpm audit:python
 pnpm audit:javascript
+
+# Independent opt-in source scan, after audits and before tests/builds.
+if [ "${SCAN_CODE:-0}" = 1 ]; then
+    pnpm security:scan
+fi
 pnpm test:coverage
 pnpm build
 
