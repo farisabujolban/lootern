@@ -1,0 +1,2 @@
+def unsafe(value):
+    return eval(value)

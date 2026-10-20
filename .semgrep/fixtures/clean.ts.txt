@@ -1,0 +1,1 @@
+export function safe(element: HTMLElement, value: string) { element.textContent = value; return JSON.parse(value); }

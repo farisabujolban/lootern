@@ -1,0 +1,1 @@
+export function Safe({value}: {value: string}) { return <div>{value}</div>; }

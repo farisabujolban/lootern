@@ -1,0 +1,1 @@
+export function Unsafe(props: {value: string}) { return <div dangerouslySetInnerHTML={{__html: props.value}} />; }

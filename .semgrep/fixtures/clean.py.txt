@@ -1,0 +1,5 @@
+import ast
+import subprocess
+def safe(value):
+    subprocess.run(["echo", value], check=True)
+    return ast.literal_eval(value)
