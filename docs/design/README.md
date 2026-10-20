@@ -27,7 +27,7 @@ source as historical records.
 
 | Document | What it owns |
 | --- | --- |
-| [Chat application](chat-application.md) | Request flow, API/UI behavior, tools, execution limits, settings, generated types, delivery, and optional local Semgrep security analysis. |
+| [Chat application](chat-application.md) | Request flow, API/UI behavior, tools, execution limits, settings, generated types, delivery, optional local Semgrep analysis, and optional local ZAP baseline scanning. |
 | [Integration and database access](database-access.md) | Application schema, restricted access, migration history, and test boundaries. |
 | [Catalog import](catalog-import.md) | March field mappings, loader failures, joins, and first-import validation. |
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |
