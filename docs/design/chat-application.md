@@ -548,6 +548,108 @@ imports.
 Pass required shell variables only to API tasks. Never put secrets in `VITE_*`
 variables or expose backend environment files to the web build.
 
+### Proposed optional local Semgrep security analysis
+
+Add Semgrep Community Edition for Python and TypeScript source security
+analysis, following the existing optional Trivy push pattern. This section
+specifies proposed behavior; no Semgrep command, rules, or hook integration
+is implemented by this documentation change.
+
+Extend this design rather than creating another design or ADR. ADR 008 already
+establishes repository command wrappers and tool ownership. This addition
+introduces a reversible local check without changing application architecture,
+delivery contracts, or mandatory verification policy. The Trivy section below
+establishes the opt-in precedent. Revisit the need for an ADR if a later proposal
+requires a hosted service, source upload, or mandatory organization-wide gating.
+
+#### Scope and tool choice
+
+Semgrep adds source-pattern and taint checks alongside Ruff security rules,
+ESLint, dependency audits, Gitleaks, and Trivy. Keep those checks because they
+cover different problems. Retaining only the existing tools avoids another
+installation but leaves the requested dedicated Python/TypeScript security
+analysis absent. Separate language-specific analyzers remain viable, but would
+require two rule configurations and execution paths. Community Edition supplies
+one local interface for both languages without a paid subscription.
+
+The [Community Edition language list](https://docs.semgrep.dev/semgrep-ce-languages)
+includes Python and TypeScript. Its
+[analysis limitations](https://github.com/semgrep/semgrep#semgrep-community-edition)
+mean findings cannot establish security across function or file boundaries.
+Paid analysis and the hosted platform are outside this proposal. Reconsider
+them if demonstrated missed vulnerabilities require broader analysis.
+
+Scan the current working tree's maintained `.py`, `.ts`, and `.tsx` files,
+including backend, frontend, migrations, scripts, tests, and configuration.
+Scan the full selected tree rather than only changed files. Report that scope
+clearly because a local working-tree scan does not prove that every pushed
+commit was scanned. Exclude dependencies, build outputs, generated API types,
+caches, datasets, and environment files. Check the effective target inventory
+so scanner default ignores cannot silently remove maintained tests or scripts.
+Never treat an empty rule set or missing expected language targets as success.
+
+#### Commands, rules, and failure behavior
+
+Propose `pnpm security:scan` for a standalone scan and `SCAN_CODE=1 git push`
+for the same scan through `scripts/check_push.sh`, after dependency audits and
+before tests/builds. `SCAN_IMAGE=1` remains independent; setting both variables
+requests both scans. Keep Semgrep outside default checks, startup, builds,
+and CI. Ordinary pushes must not look for or require Semgrep. Once selected,
+any scan failure must stop the push.
+
+Use a root wrapper invoking `semgrep scan`, with `--oss-only`, `--error`,
+`--strict`, `--metrics=off`, and `--disable-version-check`. The
+[CLI reference](https://docs.semgrep.dev/cli-reference) defines these options.
+Pin and validate the CLI version in the wrapper. Install it as a separate
+uv-managed tool so optional scanning does not alter application dependencies
+or require installation during a push. Document reproducible installation for
+macOS, Linux, and WSL 2 in the root README when implementing it.
+
+Check in reviewed CE-compatible security rules under `.semgrep/`, preserving
+upstream source revision, license notices, and rule identifiers. Select relevant
+Python and TypeScript/TSX security rules; do not assume an OSS engine flag makes
+every available rule free or suitable. Avoid automatic registry selection and
+remote rule downloads during scans. Local pinned rules make changes reviewable
+and allow scanning without registry access after installation. Rule updates
+require a reviewed change with representative positive and negative fixtures.
+Choose the exact CLI version and initial rule inventory during implementation
+and record them before exposing the command.
+
+Every unsuppressed finding from the selected rules fails the opted-in scan,
+regardless of rule severity. Missing tools, version mismatches, invalid rules,
+parse failures, timeouts, and incomplete scans must also fail with a diagnostic.
+Inspect structured scan errors and target coverage as well as process status;
+a partial scan must not appear clean. Show rule identifiers and file locations
+locally. Do not apply fixes or blanket suppressions automatically. Any narrow
+rule exclusion or suppression needs a recorded reason and a regression fixture.
+
+Keep scanning local, disable telemetry and version checks explicitly, and add
+no account login, findings upload, or report publishing. Do not load application
+credentials to run the scanner. Local output can contain source snippets and
+must not be committed as an incidental report. Run each requested scan fresh,
+without Turborepo result caching.
+
+#### Validation and rollout
+
+Before wiring the hook, run the pinned engine against the repository and
+review its findings and target inventory. Resolve findings or document narrow
+exceptions before claiming the opted-in scan passes. Measure local runtime
+to assess developer cost; no runtime measurement has been collected here.
+
+Acceptance checks must demonstrate detection in Python, TypeScript, and TSX,
+clean negative fixtures, intended file inclusion/exclusion, and failure on
+findings, malformed rules, missing tools, parse errors, timeouts, and incomplete
+output. Test the default push path without Semgrep installed, independent code
+and image opt-ins, both together, and propagation of scan failures. Process
+substitutes verify wrapper behavior; real-engine fixtures verify rule coverage.
+Neither substitutes nor a passing scan establish absence of vulnerabilities.
+
+Deliver the wrapper, pinned rules, fixtures, command registration, hook branch,
+and README installation/usage guidance together. Contributors opting in own
+local tool installation; rule and version updates follow ordinary repository
+review. To roll back an integration defect, remove its optional hook branch
+and command wiring without altering the existing security checks.
+
 ## Container delivery
 
 [ADR 010](../decisions/010-containerize-built-application.md) selects one
