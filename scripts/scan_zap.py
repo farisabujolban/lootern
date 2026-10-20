@@ -18,6 +18,18 @@ ZAP_IMAGE = (
 )
 TARGET = "http://app:8000"
 SCAN_TIMEOUT = 720
+PASSIVE_COMPLETE = "LOOTERN_ZAP_PASSIVE_SCAN_COMPLETE"
+# ZAP's baseline can return zero after its passive wait times out. Check the
+# queue before it reads alerts, so incomplete responses cannot look clean.
+PASSIVE_HOOK = f"""
+def zap_get_alerts(zap, *_args):
+    remaining = int(zap.pscan.records_to_scan)
+    if remaining != 0:
+        raise RuntimeError(
+            f'Passive scan did not finish before timeout: {{remaining}} records remaining.'
+        )
+    print({PASSIVE_COMPLETE!r}, flush=True)
+"""
 READY = """
 import json, time
 from urllib.request import urlopen
@@ -36,7 +48,9 @@ else:
 """
 # Create the report directory as the image's unprivileged user, without a host mount.
 LAUNCH = (
-    "import os, sys; os.makedirs('/zap/wrk', exist_ok=True); "
+    "import os, sys; from pathlib import Path; "
+    "Path('/zap/wrk').mkdir(exist_ok=True); "
+    f"Path('/zap/wrk/passive-hook.py').write_text({PASSIVE_HOOK!r}); "
     "os.execvp(sys.argv[1], sys.argv[1:])"
 )
 
@@ -66,6 +80,14 @@ def image_identity(image: str) -> str:
     return identity
 
 
+def validate_scan_log(output: Path) -> None:
+    log = (output / "scanner.log").read_text()
+    if not re.search(r"Total of [1-9][0-9]* URLs", log):
+        raise RuntimeError("Scanner did not establish nonempty URL coverage.")
+    if PASSIVE_COMPLETE not in log.splitlines():
+        raise RuntimeError("Passive scan completion was not established.")
+
+
 def validate_report(output: Path, status: int) -> None:
     report = json.loads((output / "report.json").read_text())
     if not isinstance(report, dict) or report.get("@version") != ZAP_VERSION:
@@ -89,9 +111,7 @@ def validate_report(output: Path, status: int) -> None:
             raise RuntimeError("Malformed alert inventory.")
     if not (output / "report.html").stat().st_size:
         raise RuntimeError("Empty HTML report.")
-    log = (output / "scanner.log").read_text()
-    if not re.search(r"Total of [1-9][0-9]* URLs", log):
-        raise RuntimeError("Scanner did not establish nonempty URL coverage.")
+    validate_scan_log(output)
     # The packaged baseline excludes some informational markers from warnings.
     # Retain those in reports; a risk-bearing alert still cannot pass with status 0.
     if status != 0 or any(alert["riskcode"] != "0" for alert in alerts):
@@ -198,6 +218,8 @@ def scan(image: str, output: Path) -> None:
             LAUNCH,
             "zap-baseline.py",
             "--autooff",
+            "--hook",
+            "/zap/wrk/passive-hook.py",
             "-t",
             TARGET,
             "-m",

@@ -924,6 +924,9 @@ visible in reports without independently blocking the scan. The wrapper also
 rejects a non-informational JSON alert even if the scanner returns zero. Scanner
 errors, missing or malformed reports, missing target/URL coverage, and timeouts
 also fail.
+The runner's hook verifies that no passive records remain before ZAP reads
+alerts. A missing completion signal also fails, because ZAP's own passive-wait
+timeout can otherwise return success with unprocessed responses.
 No warning-ignore flags or suppressions are configured. The October 20, 2026 local scan
 found three missing security headers, plus an informational app marker; opting in
 currently blocks until findings are reviewed and resolved. Installing this

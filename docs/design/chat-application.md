@@ -743,7 +743,10 @@ and 3 indicates an execution error. Do not pass warning-ignore options or a
 suppression configuration. Missing Docker/scanner images, app startup failures,
 timeouts, missing or malformed reports, an empty target-site list, and unexpected
 scanner status must also fail. Validate JSON target identity, scanner version,
-and alert contents alongside exit status. Preserve generated HTML and JSON
+and alert contents alongside exit status. A local baseline hook must verify
+that the passive queue is empty before alert retrieval, and the wrapper must
+require its completion signal. The packaged baseline's passive timeout alone
+does not guarantee a failing exit status. Preserve generated HTML and JSON
 reports plus available scanner and app logs in a unique ignored `artifacts/zap/`
 directory. Reports are local and may contain response snippets; do not commit or
 upload them.

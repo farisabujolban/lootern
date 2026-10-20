@@ -1,10 +1,12 @@
 """Check optional ZAP isolation, report validation, and failures without Docker."""
 
 import json
+import runpy
 import signal
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -60,7 +62,11 @@ def engine(monkeypatch, tmp_path):
             text = ""
         if args[0] == "start":
             assert timeout == runner.SCAN_TIMEOUT
-            output.write(mode.get("log", "Total of 5 URLs\nPASS: rule\n"))
+            output.write(
+                mode.get(
+                    "log", f"Total of 5 URLs\n{runner.PASSIVE_COMPLETE}\nPASS: rule\n"
+                )
+            )
             if mode.get("interrupt"):
                 runner.interrupted(signal.SIGTERM, None)
             if mode.get("timeout"):
@@ -101,6 +107,7 @@ def test_exact_images_private_network_and_no_host_credentials(engine, monkeypatc
         )
         assert "must-not-pass" not in str(command)
     assert "--autooff" in scan
+    assert scan[scan.index("--hook") + 1] == "/zap/wrk/passive-hook.py"
     assert (
         "-silent -config spider.processform=false -config spider.postform=false" in scan
     )
@@ -160,6 +167,35 @@ def test_alerts_fail_even_if_scanner_exits_zero(engine):
     mode["json"] = json.dumps(data)
     with pytest.raises(RuntimeError, match="1 alert types"):
         runner.scan("local:built", output)
+
+
+@pytest.mark.parametrize("completion", ["", "prefix LOOTERN_ZAP_PASSIVE_SCAN_COMPLETE"])
+def test_incomplete_passive_scan_cannot_pass_with_zero_exit_status(engine, completion):
+    commands, mode, output = engine
+    mode["log"] = f"Total of 5 URLs\n{completion}\nPASS: rule\n"
+    with pytest.raises(RuntimeError, match="Passive scan completion"):
+        runner.scan("local:built", output)
+    assert len(removals(commands)) == 3
+
+
+@pytest.mark.parametrize("pending", ["17", "-1", "invalid"])
+def test_passive_hook_rejects_pending_or_invalid_queue(tmp_path, capsys, pending):
+    hook = tmp_path / "passive_hook.py"
+    hook.write_text(runner.PASSIVE_HOOK)
+    namespace = runpy.run_path(str(hook))
+    zap = SimpleNamespace(pscan=SimpleNamespace(records_to_scan=pending))
+    with pytest.raises((RuntimeError, ValueError)):
+        namespace["zap_get_alerts"](zap, runner.TARGET, [], {})
+    assert runner.PASSIVE_COMPLETE not in capsys.readouterr().out
+
+
+def test_passive_hook_confirms_drained_queue(tmp_path, capsys):
+    hook = tmp_path / "passive_hook.py"
+    hook.write_text(runner.PASSIVE_HOOK)
+    namespace = runpy.run_path(str(hook))
+    zap = SimpleNamespace(pscan=SimpleNamespace(records_to_scan="0"))
+    namespace["zap_get_alerts"](zap, runner.TARGET, [], {})
+    assert capsys.readouterr().out.splitlines() == [runner.PASSIVE_COMPLETE]
 
 
 @pytest.mark.parametrize(
