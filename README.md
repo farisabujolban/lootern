@@ -605,7 +605,7 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Optional source security | `SCAN_CODE=1` runs the pinned local Semgrep CE scan. |
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
 | Build and browser verification | Fresh frontend build; runner/report validation, Playwright/axe, and three Lighthouse runs per profile. |
-| Production startup | Production-image build and image startup checks; `SCAN_IMAGE=1` also scans that image with Trivy. |
+| Production startup | Production-image build and image startup checks; `SCAN_ZAP=1` runs a passive HTTP baseline against a disposable instance; `SCAN_IMAGE=1` scans the image with Trivy. |
 
 Tracked text files use LF endings through `.gitattributes`, including generated API types.
 
@@ -831,7 +831,7 @@ UV_TOOL_DIR="$PWD/.tools/uv-tools" UV_TOOL_BIN_DIR="$PWD/.tools/bin" \
 pnpm security:scan
 SCAN_CODE=1 pnpm verify:push
 SCAN_CODE=1 git push
-# Both optional scans:
+# Optional source and image scans:
 SCAN_CODE=1 SCAN_IMAGE=1 git push
 # After changing rules, the wrapper, or push integration:
 pnpm security:scan:verify
@@ -874,6 +874,76 @@ stop the push. It is independent of `SCAN_IMAGE=1`. Ordinary pushes, `pnpm check
 startup, builds, and CI do not require or invoke Semgrep. The
 [source-scan design](docs/design/chat-application.md#optional-local-semgrep-security-analysis)
 owns the acceptance criteria.
+
+### Optional ZAP scan
+
+`pnpm security:zap` builds the current application and runs Zed Attack Proxy
+(ZAP) 2.17.0's passive baseline against a disposable instance. Install Docker
+and pull the pinned official scanner image once on macOS, Linux, or inside WSL 2:
+
+```sh
+docker pull ghcr.io/zaproxy/zaproxy:2.17.0@sha256:5ccfff9a411743ab2615136a2edd7416bec9ce41572fa94e935df38c14adb2b6
+pnpm security:zap
+# Reuse an existing local application image without rebuilding or removing it:
+pnpm security:zap --image lootern:local
+# Reuse the production image built by the pre-push suite:
+SCAN_ZAP=1 pnpm verify:push
+SCAN_ZAP=1 git push
+# All optional security checks:
+SCAN_CODE=1 SCAN_ZAP=1 SCAN_IMAGE=1 git push
+# After changing the runner or push integration:
+uv run --locked pytest tests/test_scan_zap.py tests/test_push_checks.py
+```
+
+The multi-platform digest pins the scanner and bundled add-ons. Pushes never
+pull or update ZAP; the runner fails if that image is missing locally. The
+standalone command builds one fresh app image and removes only its generated
+tag. The hook reuses its existing image after startup checks and before Trivy.
+Only the literal value `1` enables each independent opt-in. Default pushes,
+`pnpm check`, application startup, and CI do not invoke or require ZAP.
+
+The runner creates an internal Docker network, starts the app with fixed fake
+credentials and tracing disabled, and checks readiness inside the app container.
+It publishes no ports, mounts no host files or Docker socket, and loads no
+`.env`. Both containers have no external egress on that network. The target is
+always the owned app, never an arbitrary URL or an existing running service.
+No database container, developer data, or valid provider credential is used.
+Readiness checks serving capability, not database connectivity.
+
+The traditional spider crawls the built anonymous page and discovers linked
+resources for passive response checks. It does not run JavaScript, process or
+submit forms, import OpenAPI, or send chat messages. This scan does not cover
+API operations, authentication, provider/database behavior, deployed TLS, or
+browser interactions. Existing checks cover their own boundaries. See the
+[baseline documentation](https://www.zaproxy.org/docs/docker/baseline-scan/)
+and [ZAP design](docs/design/chat-application.md#optional-local-zap-baseline-scan).
+
+Any baseline warning or failure blocks the opted-in push, including low-risk
+findings. Informational markers that ZAP excludes from its warning count remain
+visible in reports without independently blocking the scan. The wrapper also
+rejects a non-informational JSON alert even if the scanner returns zero. Scanner
+errors, missing or malformed reports, missing target/URL coverage, and timeouts
+also fail.
+No warning-ignore flags or suppressions are configured. The October 20, 2026 local scan
+found three missing security headers, plus an informational app marker; opting in
+currently blocks until findings are reviewed and resolved. Installing this
+check does not change production headers or silently suppress findings.
+
+Each run prints its unique ignored `artifacts/zap/<run>/` directory. It contains
+`run.json` with exact image identities, `scanner.log`, `app.log`, and generated
+`report.html` and `report.json`. If startup or scanning fails before report
+creation, only available diagnostics remain. Reports can contain response
+snippets; do not commit or upload them. Remove old report directories explicitly
+when no longer needed. Containers and the network are removed on completion,
+failure, timeout, or catchable interruption. Cleanup failures fail the command.
+An uncatchable kill or daemon failure can leave resources prefixed `lootern-zap-`;
+remove only the names belonging to that run, never prune shared resources.
+
+App readiness is bounded at 60 seconds, spidering at one minute, ZAP startup
+and passive waiting at five minutes each, and the scanner process at twelve
+minutes. A standalone image build has a separate twenty-minute limit. Update
+the scanner digest in `scripts/scan_zap.py` and this setup command together,
+then rerun wrapper tests and a real-engine scan before review.
 
 ### Optional image scan
 

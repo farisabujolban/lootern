@@ -31,7 +31,7 @@ def push_runner(tmp_path):
         )
         tool.chmod(0o700)
 
-    def run(failure, *, scan_image="0", scan_code="0"):
+    def run(failure, *, scan_image="0", scan_code="0", scan_zap="0"):
         # Fixed local script; PATH substitutes only its developer tools for this test.
         result = subprocess.run(  # noqa: S603
             ["/bin/sh", str(SCRIPT)],
@@ -43,6 +43,7 @@ def push_runner(tmp_path):
                 "PUSH_TEST_FAIL": failure,
                 "SCAN_IMAGE": scan_image,
                 "SCAN_CODE": scan_code,
+                "SCAN_ZAP": scan_zap,
             },
             capture_output=True,
             text=True,
@@ -161,3 +162,52 @@ def test_source_failure_stops_before_tests_and_image_build(push_runner):
     assert commands[-1] == "pnpm security:scan"
     assert "pnpm test:coverage" not in commands
     assert not any(command.startswith("docker build") for command in commands)
+
+
+@pytest.mark.parametrize(
+    "code,image,zap",
+    [
+        (code, image, zap)
+        for code in ("0", "1")
+        for image in ("0", "1")
+        for zap in ("0", "1")
+    ],
+)
+def test_all_optional_scans_are_independent(push_runner, code, image, zap):
+    result, commands = push_runner(
+        "does-not-match", scan_code=code, scan_image=image, scan_zap=zap
+    )
+    assert result.returncode == 0, result.stderr
+    assert ("pnpm security:scan" in commands) == (code == "1")
+    assert any("scan_image.py" in command for command in commands) == (image == "1")
+    scans = [command for command in commands if "scan_zap.py" in command]
+    assert len(scans) == int(zap)
+    builds = [command for command in commands if command.startswith("docker build")]
+    assert len(builds) == 1
+    if zap == "1":
+        tag = builds[0].split()[3]
+        assert scans == [
+            f"uv run --locked --no-sync python scripts/scan_zap.py --image {tag}"
+        ]
+        startup = next(command for command in commands if "check_image.py" in command)
+        assert commands.index(startup) < commands.index(scans[0])
+    assert commands[-1].startswith("docker image rm lootern-pre-push:run-")
+
+
+def test_zap_failure_blocks_push_and_cleans_image(push_runner):
+    result, commands = push_runner(
+        "uv run --locked --no-sync python scripts/scan_zap.py",
+        scan_zap="1",
+        scan_image="1",
+    )
+    assert result.returncode == 23
+    assert "scan_zap.py" in commands[-2]
+    assert not any("scan_image.py" in command for command in commands)
+    assert commands[-1].startswith("docker image rm lootern-pre-push:run-")
+
+
+@pytest.mark.parametrize("value", ["", "true", "yes", "2"])
+def test_zap_requires_literal_opt_in(push_runner, value):
+    result, commands = push_runner("does-not-match", scan_zap=value)
+    assert result.returncode == 0
+    assert not any("zap" in command for command in commands)
