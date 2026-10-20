@@ -43,3 +43,4 @@ apps/web/playwright-report/
 apps/web/test-results/
 artifacts/browser/
 artifacts/lighthouse/
+artifacts/zap/
