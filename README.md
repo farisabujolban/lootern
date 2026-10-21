@@ -461,8 +461,9 @@ false and restart to restore the default agent without changing database data.
 Limits must be positive and cannot exceed these ceilings. The browser stops
 waiting after 70 seconds. The [tool design](docs/design/chat-application.md#implemented-sql-policy-v1)
 owns the supported SQL subset, bounded inputs, failures, license notices, and
-rollout requirements. SQL requires PostgreSQL 17 and explicitly qualified public
-application tables. Unsupported syntax fails closed. An empty migrated database
+rollout requirements. Both search and analytical SQL require PostgreSQL 17.
+Analytical SQL requires explicitly qualified public application tables.
+Unsupported syntax fails closed. An empty migrated database
 remains empty; these tools do not import the catalog or certify data coverage.
 History and Markdown responses remain future work.
 

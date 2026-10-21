@@ -184,8 +184,8 @@ async def retrieve(
     async with read_session(
         settings, timeout=min(settings.statement_timeout_seconds, budget.remaining())
     ) as connection:
-        if analytical:
-            await verify_sql_access(connection)
+        # Fixed search SQL can also invoke stored callbacks during planning.
+        await verify_sql_access(connection)
         async with connection.cursor(
             name=f"tool_{uuid4().hex}", row_factory=tuple_row
         ) as cursor:

@@ -576,7 +576,10 @@ Psycopg unchanged.
 | Explicit casts | smallint/integer/bigint/numeric/text/date/timestamp/timestamptz/boolean without type modifiers or array bounds |
 
 Function names are unqualified or `pg_catalog` qualified. PostgreSQL still resolves
-builtin overloads and implicit casts. The access gate excludes public functions
+builtin overloads and implicit casts. Search and analytical SQL both run the
+access gate on each reader session before planning their data queries. Parameter
+binding does not prevent stored database expressions from invoking custom code.
+The access gate excludes public functions
 and operators, user-defined casts anywhere in the database, nonbuiltin table
 types/collations and index operator classes, inheritance, views, and row security.
 Partial and expression indexes on approved tables also fail the gate because

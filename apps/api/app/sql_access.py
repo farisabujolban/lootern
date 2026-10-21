@@ -1,4 +1,4 @@
-"""Effective-access gate for analytical SQL, evaluated on each new reader session."""
+"""Effective-access gate for search and analytical SQL on each reader session."""
 
 from typing import Any
 
