@@ -36,7 +36,7 @@ SELECT
      AND c.relkind IN ('r', 'v', 'm', 'f', 'p')
      AND (
        c.relowner = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user)
-       OR pg_catalog.has_table_privilege(c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+       OR pg_catalog.has_table_privilege(c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN')
        OR pg_catalog.has_any_column_privilege(c.oid, 'INSERT,UPDATE,REFERENCES')
        OR ((n.nspname <> 'public' OR NOT c.relname = ANY(%s))
            AND (pg_catalog.has_table_privilege(c.oid, 'SELECT')

@@ -590,8 +590,8 @@ Approved tables must use PostgreSQL 17's builtin heap access method, identified
 by its catalog OID. Other table access methods fail the gate because opening or
 scanning the table invokes their handlers and callbacks.
 The exact migrated column/type/nullability inventory must match. All object
-creation privileges, TEMP, memberships/elevated roles, writes including column
-grants, and readable unrelated user relations fail the gate, including inherited
+creation privileges, TEMP, memberships/elevated roles, MAINTAIN, writes including
+column grants, and readable unrelated user relations fail the gate, including inherited
 PUBLIC grants. These checks intentionally reject some otherwise harmless database
 customization. System catalogs are excluded from the unrelated-grant inventory
 but never permitted by the SQL AST. Trusted maintenance must not replace catalog

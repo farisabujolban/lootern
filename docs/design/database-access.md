@@ -80,8 +80,8 @@ passwords are not reset. Provisioning a new role requires an authorized owner.
 
 Migration maintenance grants SELECT on the permitted application tables and
 schema USAGE, excluding Alembic's version table. Root `db:check` verifies the
-revision, reader attributes, absence of write grants, schema lookup, and Game
-count. No schema permission or row count is inferred from container health.
+revision, reader attributes, absence of write and MAINTAIN grants, schema lookup,
+and Game count. No schema permission or row count is inferred from container health.
 
 `get_database_schema()` reads only the explicit application table allowlist
 and only relations visible to the reader. It returns names, columns, types,

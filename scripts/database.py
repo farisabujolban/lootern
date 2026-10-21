@@ -189,7 +189,7 @@ async def check(settings: Settings) -> None:
         for table in APPLICATION_TABLES:
             writable = connection.execute(
                 "SELECT has_table_privilege(%s, %s, "
-                "'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') "
+                "'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') "
                 "OR has_any_column_privilege(%s, %s, 'INSERT,UPDATE,REFERENCES')",
                 (
                     settings.reader_user,

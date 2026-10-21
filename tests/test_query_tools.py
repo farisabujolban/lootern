@@ -13,6 +13,8 @@ from app.settings import Settings
 from app.tool_limits import ToolBudget
 from psycopg import sql
 
+from scripts.database import check
+
 pytestmark = pytest.mark.integration
 
 
@@ -421,6 +423,33 @@ async def test_sql_requires_builtin_heap_access_method(database: Settings) -> No
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
         owner.execute("ALTER TABLE public.game SET ACCESS METHOD heap")
     assert (await execute(database, query))["data"]["rows"] == [[1]]
+
+
+@pytest.mark.parametrize("public_grant", [False, True], ids=["direct", "public"])
+async def test_sql_rejects_effective_maintain_privilege(
+    database: Settings, public_grant: bool
+) -> None:
+    query = "SELECT count(*) FROM public.game"
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+    grantee = (
+        sql.SQL("PUBLIC") if public_grant else sql.Identifier(database.reader_user)
+    )
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute(sql.SQL("GRANT MAINTAIN ON public.game TO {}").format(grantee))
+    with psycopg.connect(**database.connection_options()) as reader:
+        assert reader.execute(
+            "SELECT has_table_privilege('public.game', 'SELECT'), "
+            "has_table_privilege('public.game', 'MAINTAIN')"
+        ).fetchone() == (True, True)
+    with pytest.raises(RuntimeError, match="write access"):
+        await check(database)
+    result = await execute(database, query)
+    assert result["error"]["code"] == "sql_rejected", result
+
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute(sql.SQL("REVOKE MAINTAIN ON public.game FROM {}").format(grantee))
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+    await check(database)
 
 
 async def test_reader_direct_permissions_and_timeouts_cleanup(
