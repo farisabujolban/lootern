@@ -4,8 +4,9 @@ The React/FastAPI/LangChain application uses the normal configured PostgreSQL
 database through Psycopg 3. Alembic owns schema changes under root `migrations/`
 and `alembic.ini`. Follow root [setup](../../README.md#application-setup) for
 commands and [settings](../../README.md#application-settings) for credentials.
-Search, analytical SQL tools, and conversation history remain
-future work. March ingestion is deferred to a later explicit maintenance
+Optional search and analytical SQL use the same reader and implemented
+[tool policy](chat-application.md#implemented-sql-policy-v1). Conversation history
+remains future work. March ingestion is deferred to a later explicit maintenance
 command. Schema inspection does not establish catalog coverage.
 
 ## Schema and data boundaries
@@ -45,7 +46,7 @@ revision tracking in `public.alembic_version`. Its successor,
 `0002_discovery_fields`, adds nullable `game.short_description`, `category`, and
 `game_category` without changing existing rows. A game can have multiple categories,
 and a category can belong to multiple games. Category labels use trimmed,
-nonblank name keys. These support the planned filter tool; the agent still
+nonblank name keys. These support the opt-in filter tool. The default agent still
 performs schema inspection only.
 
 Revision `0003_lookup_ids` gives Developer, Publisher, Genre, and Tag generated
@@ -90,8 +91,12 @@ application tables fail with migration guidance rather than return a partial
 successful schema. Schema inspection uses short-lived async connections and
 read-only transactions, with 5-second connection and statement timeouts.
 
-The agent still calls only the schema tool once and then answers as plain text.
-Its limit remains two model calls, one tool call, and 30 seconds. The limitation
+The default agent calls the schema tool once and answers as plain text.
+Its limit remains two model calls, one tool call, and 30 seconds. The opt-in
+agent has [separate tool bounds](chat-application.md#implemented-sql-policy-v1).
+Explicit reader maintenance revokes TEMP from PUBLIC. The SQL gate checks
+creation rights, unrelated readable relations, custom resolution objects,
+column-level/PUBLIC write grants, and current schema metadata in each session. The limitation
 states that metadata does not verify game records or catalog completeness.
 The [chat design](chat-application.md) owns request admission and the API contract.
 
