@@ -288,6 +288,58 @@ async def test_sql_rejects_indexes_that_execute_custom_code(
     assert (await execute(database, query))["data"]["rows"] == [[1]]
 
 
+async def test_sql_rejects_check_callback_before_planning(database: Settings) -> None:
+    query = "SELECT count(*) FROM public.game WHERE appid = 100"
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("CREATE SCHEMA private")
+        owner.execute(
+            sql.SQL("""
+                CREATE FUNCTION private.probe() RETURNS boolean
+                LANGUAGE plpgsql IMMUTABLE AS $$
+                BEGIN
+                    IF current_user = {reader} THEN
+                        RAISE EXCEPTION 'unsafe_check_callback_executed';
+                    END IF;
+                    RETURN true;
+                END
+                $$
+            """).format(reader=sql.Literal(database.reader_user))
+        )
+        owner.execute("ALTER TABLE public.game DROP CONSTRAINT game_title_check")
+        owner.execute(
+            "ALTER TABLE public.game ADD CONSTRAINT game_title_check CHECK (private.probe())"
+        )
+        owner.execute(
+            sql.SQL("ALTER DATABASE {} SET constraint_exclusion = on").format(
+                sql.Identifier(database.database)
+            )
+        )
+
+    # EXPLAIN without ANALYZE proves the callback runs during planning alone.
+    with (
+        psycopg.connect(**database.connection_options()) as reader,
+        pytest.raises(
+            psycopg.errors.RaiseException, match="unsafe_check_callback_executed"
+        ),
+    ):
+        reader.execute("SET TRANSACTION READ ONLY")
+        reader.execute("EXPLAIN " + query)
+
+    schema = await dispatch("get_database_schema", {}, ToolBudget(database))
+    assert schema["ok"], schema
+    result = await execute(database, query)
+    # The callback raises if invoked. query_error would mean it already ran.
+    assert result["error"]["code"] == "sql_rejected", result
+
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("ALTER TABLE public.game DROP CONSTRAINT game_title_check")
+        owner.execute(
+            "ALTER TABLE public.game ADD CONSTRAINT game_title_check CHECK (length(trim(title)) > 0)"
+        )
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+
+
 async def test_reader_direct_permissions_and_timeouts_cleanup(
     database: Settings,
 ) -> None:
