@@ -8,8 +8,9 @@ import psycopg
 import pytest
 from app.contracts import AppError
 from app.database import read_session
-from app.query_tools import dispatch, retrieve
+from app.query_tools import dispatch, retrieve, search_statement
 from app.settings import Settings
+from app.tool_contracts import SearchInput
 from app.tool_limits import ToolBudget
 from psycopg import sql
 
@@ -239,6 +240,10 @@ async def test_effective_access_gate_rejects_untrusted_database_state(
     assert result["error"]["code"] == (
         "schema_unavailable" if "CREATE DOMAIN" in change else "sql_rejected"
     ), result
+    result = await search(database, filters={"appids": [100]})
+    assert result["error"]["code"] == (
+        "schema_unavailable" if "CREATE DOMAIN" in change else "sql_rejected"
+    ), result
 
 
 @pytest.mark.parametrize(
@@ -271,23 +276,32 @@ async def test_sql_rejects_indexes_that_execute_custom_code(
         )
         owner.execute(index_definition)
 
-    # Prove this fixture executes the callback during ordinary read-only planning.
-    with (
-        psycopg.connect(**database.connection_options()) as reader,
-        pytest.raises(
-            psycopg.errors.RaiseException, match="unsafe_index_callback_executed"
-        ),
-    ):
-        reader.execute("SET TRANSACTION READ ONLY")
-        reader.execute(query)
+    # Prove both SQL and the parameterized search invoke the planning callback.
+    search_query, values = search_statement(
+        SearchInput.model_validate({"filters": {"appids": [100]}})
+    )
+    for statement, parameters in ((query, None), (search_query, values)):
+        with (
+            psycopg.connect(**database.connection_options()) as reader,
+            pytest.raises(
+                psycopg.errors.RaiseException, match="unsafe_index_callback_executed"
+            ),
+        ):
+            reader.execute("SET TRANSACTION READ ONLY")
+            reader.execute(statement, parameters)
 
     result = await execute(database, query)
+    assert result["error"]["code"] == "sql_rejected", result
+    result = await search(database, filters={"appids": [100]})
     assert result["error"]["code"] == "sql_rejected", result
 
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
         owner.execute("DROP INDEX public.callback_idx")
         owner.execute("CREATE INDEX callback_idx ON public.game(appid)")
     assert (await execute(database, query))["data"]["rows"] == [[1]]
+    assert (await search(database, filters={"appids": [100]}))["data"]["games"][0][
+        "appid"
+    ] == 100
 
 
 async def test_sql_rejects_check_callback_before_planning(database: Settings) -> None:
@@ -333,6 +347,8 @@ async def test_sql_rejects_check_callback_before_planning(database: Settings) ->
     result = await execute(database, query)
     # The callback raises if invoked. query_error would mean it already ran.
     assert result["error"]["code"] == "sql_rejected", result
+    result = await search(database, filters={"appids": [100]})
+    assert result["error"]["code"] == "sql_rejected", result
 
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
         owner.execute("ALTER TABLE public.game DROP CONSTRAINT game_title_check")
@@ -340,6 +356,7 @@ async def test_sql_rejects_check_callback_before_planning(database: Settings) ->
             "ALTER TABLE public.game ADD CONSTRAINT game_title_check CHECK (length(trim(title)) > 0)"
         )
     assert (await execute(database, query))["data"]["rows"] == [[1]]
+    assert (await search(database, filters={"appids": [100]}))["ok"]
 
 
 async def test_sql_rejects_expression_statistics_before_planning(
@@ -384,6 +401,8 @@ async def test_sql_rejects_expression_statistics_before_planning(
     assert schema["ok"], schema
     result = await execute(database, query)
     assert result["error"]["code"] == "sql_rejected", result
+    result = await search(database, filters={"appids": [100]})
+    assert result["error"]["code"] == "sql_rejected", result
 
     # Policy v1 rejects even builtin statistics expressions, but allows columns.
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
@@ -393,12 +412,15 @@ async def test_sql_rejects_expression_statistics_before_planning(
         )
     result = await execute(database, query)
     assert result["error"]["code"] == "sql_rejected", result
+    result = await search(database, filters={"appids": [100]})
+    assert result["error"]["code"] == "sql_rejected", result
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
         owner.execute("DROP STATISTICS public.callback_stats")
         owner.execute(
             "CREATE STATISTICS public.callback_stats ON appid, title FROM public.game"
         )
     assert (await execute(database, query))["data"]["rows"] == [[1]]
+    assert (await search(database, filters={"appids": [100]}))["ok"]
 
 
 async def test_sql_requires_builtin_heap_access_method(database: Settings) -> None:
@@ -419,10 +441,13 @@ async def test_sql_requires_builtin_heap_access_method(database: Settings) -> No
         assert reader.execute(query).fetchone() == (1,)
     result = await execute(database, query)
     assert result["error"]["code"] == "sql_rejected", result
+    result = await search(database, filters={"appids": [100]})
+    assert result["error"]["code"] == "sql_rejected", result
 
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
         owner.execute("ALTER TABLE public.game SET ACCESS METHOD heap")
     assert (await execute(database, query))["data"]["rows"] == [[1]]
+    assert (await search(database, filters={"appids": [100]}))["ok"]
 
 
 @pytest.mark.parametrize("public_grant", [False, True], ids=["direct", "public"])
@@ -445,10 +470,13 @@ async def test_sql_rejects_effective_maintain_privilege(
         await check(database)
     result = await execute(database, query)
     assert result["error"]["code"] == "sql_rejected", result
+    result = await search(database, filters={"appids": [100]})
+    assert result["error"]["code"] == "sql_rejected", result
 
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
         owner.execute(sql.SQL("REVOKE MAINTAIN ON public.game FROM {}").format(grantee))
     assert (await execute(database, query))["data"]["rows"] == [[1]]
+    assert (await search(database, filters={"appids": [100]}))["ok"]
     await check(database)
 
 
