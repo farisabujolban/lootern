@@ -340,6 +340,65 @@ async def test_sql_rejects_check_callback_before_planning(database: Settings) ->
     assert (await execute(database, query))["data"]["rows"] == [[1]]
 
 
+async def test_sql_rejects_expression_statistics_before_planning(
+    database: Settings,
+) -> None:
+    query = "SELECT count(*) FROM public.game WHERE appid = 100"
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("CREATE SCHEMA private")
+        owner.execute(
+            sql.SQL("""
+                CREATE FUNCTION private.probe() RETURNS boolean
+                LANGUAGE plpgsql IMMUTABLE AS $$
+                BEGIN
+                    IF current_user = {reader} THEN
+                        RAISE EXCEPTION 'unsafe_statistics_callback_executed';
+                    END IF;
+                    RETURN true;
+                END
+                $$
+            """).format(reader=sql.Literal(database.reader_user))
+        )
+        owner.execute(
+            "CREATE STATISTICS public.callback_stats ON (private.probe()) FROM public.game"
+        )
+        assert owner.execute(
+            "SELECT null_frac FROM pg_catalog.pg_stats_ext_exprs "
+            "WHERE statistics_name = 'callback_stats'"
+        ).fetchone() == (None,)
+
+    # Uncollected statistics expressions are folded by EXPLAIN without ANALYZE.
+    with (
+        psycopg.connect(**database.connection_options()) as reader,
+        pytest.raises(
+            psycopg.errors.RaiseException, match="unsafe_statistics_callback_executed"
+        ),
+    ):
+        reader.execute("SET TRANSACTION READ ONLY")
+        reader.execute("EXPLAIN " + query)
+
+    schema = await dispatch("get_database_schema", {}, ToolBudget(database))
+    assert schema["ok"], schema
+    result = await execute(database, query)
+    assert result["error"]["code"] == "sql_rejected", result
+
+    # Policy v1 rejects even builtin statistics expressions, but allows columns.
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("DROP STATISTICS public.callback_stats")
+        owner.execute(
+            "CREATE STATISTICS public.callback_stats ON (length(title)) FROM public.game"
+        )
+    result = await execute(database, query)
+    assert result["error"]["code"] == "sql_rejected", result
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("DROP STATISTICS public.callback_stats")
+        owner.execute(
+            "CREATE STATISTICS public.callback_stats ON appid, title FROM public.game"
+        )
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+
+
 async def test_reader_direct_permissions_and_timeouts_cleanup(
     database: Settings,
 ) -> None:

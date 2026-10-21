@@ -583,6 +583,9 @@ Partial and expression indexes on approved tables also fail the gate because
 their stored expressions can invoke custom code during planning, even when the
 submitted SELECT names only approved tables and builtins. Ordinary column indexes
 with builtin operator classes remain supported.
+Expression statistics on approved tables also fail the gate, even before
+ANALYZE collects statistics, because planning folds their stored expressions.
+Extended statistics over columns remain supported.
 The exact migrated column/type/nullability inventory must match. All object
 creation privileges, TEMP, memberships/elevated roles, writes including column
 grants, and readable unrelated user relations fail the gate, including inherited

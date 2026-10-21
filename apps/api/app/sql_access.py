@@ -13,7 +13,7 @@ TYPE_OIDS = (16, 20, 21, 23, 25, 1043, 1082, 1114, 1184, 1700)
 
 # All checks use effective privileges, so PUBLIC grants count too. System catalogs
 # are excluded from the relation grant check, but the AST never permits reading them.
-# Index expressions, predicates and CHECK constraints can execute custom code
+# Index/statistics expressions, predicates and CHECK constraints can execute custom code
 # during SELECT planning. Inspect catalog dependencies without planning expressions.
 # CHECK dependencies may reference their own table/columns and builtin objects
 # below OID 16384. Reject all other dependencies, including private functions,
@@ -65,6 +65,11 @@ SELECT
    WHERE n.nspname = 'public' AND c.relname = ANY(%s)
      AND (i.indexprs IS NOT NULL OR i.indpred IS NOT NULL
           OR EXISTS (SELECT 1 FROM unnest(i.indclass) AS opclass WHERE opclass >= 16384)))
+ OR EXISTS (SELECT 1 FROM pg_catalog.pg_statistic_ext s
+   JOIN pg_catalog.pg_class c ON c.oid = s.stxrelid
+   JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND c.relname = ANY(%s)
+     AND s.stxexprs IS NOT NULL)
  OR EXISTS (SELECT 1 FROM pg_catalog.pg_constraint con
    JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -106,6 +111,7 @@ async def verify_sql_access(
                 list(APPLICATION_TABLES),
                 list(APPLICATION_TABLES),
                 list(TYPE_OIDS),
+                list(APPLICATION_TABLES),
                 list(APPLICATION_TABLES),
                 list(APPLICATION_TABLES),
             ),
