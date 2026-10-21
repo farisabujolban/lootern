@@ -239,6 +239,55 @@ async def test_effective_access_gate_rejects_untrusted_database_state(
     ), result
 
 
+@pytest.mark.parametrize(
+    "index_definition",
+    [
+        "CREATE INDEX callback_idx ON public.game(appid) WHERE private.probe()",
+        "CREATE INDEX callback_idx ON public.game(private.probe())",
+    ],
+    ids=["partial", "expression"],
+)
+async def test_sql_rejects_indexes_that_execute_custom_code(
+    database: Settings, index_definition: str
+) -> None:
+    query = "SELECT count(*) FROM public.game WHERE appid = 100"
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("CREATE SCHEMA private")
+        owner.execute(
+            sql.SQL("""
+                CREATE FUNCTION private.probe() RETURNS boolean
+                LANGUAGE plpgsql IMMUTABLE AS $$
+                BEGIN
+                    IF current_user = {reader} THEN
+                        RAISE EXCEPTION 'unsafe_index_callback_executed';
+                    END IF;
+                    RETURN true;
+                END
+                $$
+            """).format(reader=sql.Literal(database.reader_user))
+        )
+        owner.execute(index_definition)
+
+    # Prove this fixture executes the callback during ordinary read-only planning.
+    with (
+        psycopg.connect(**database.connection_options()) as reader,
+        pytest.raises(
+            psycopg.errors.RaiseException, match="unsafe_index_callback_executed"
+        ),
+    ):
+        reader.execute("SET TRANSACTION READ ONLY")
+        reader.execute(query)
+
+    result = await execute(database, query)
+    assert result["error"]["code"] == "sql_rejected", result
+
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("DROP INDEX public.callback_idx")
+        owner.execute("CREATE INDEX callback_idx ON public.game(appid)")
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+
+
 async def test_reader_direct_permissions_and_timeouts_cleanup(
     database: Settings,
 ) -> None:
