@@ -141,6 +141,7 @@ def create_app(
     service: AnswerService | None = None,
     web_dist: Path | None = None,
     require_web_assets: bool = False,
+    enable_docs: bool = False,
     admission_settings: AdmissionSettings | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> FastAPI:
@@ -148,6 +149,7 @@ def create_app(
 
     app = FastAPI(
         title="Lootern",
+        openapi_url="/openapi.json" if enable_docs else None,
         docs_url=None,
         redoc_url=None,
         swagger_ui_oauth2_redirect_url=None,
@@ -160,7 +162,8 @@ def create_app(
     app.add_middleware(RequestContext, admission=admission)
 
     register_error_handlers(app)
-    register_documentation(app)
+    if enable_docs:
+        register_documentation(app)
 
     @app.post(
         "/api/chat",

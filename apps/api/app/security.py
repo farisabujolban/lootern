@@ -1,4 +1,4 @@
-"""Browser policies for the built page and FastAPI's generated documentation."""
+"""Browser policies for the built page and development-only API documentation."""
 
 from pathlib import Path
 from secrets import token_urlsafe

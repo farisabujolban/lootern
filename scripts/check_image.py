@@ -84,7 +84,7 @@ def request(
 
 
 def check_serving(image: str, environment: dict[str, str]) -> None:
-    # Catch images that start but cannot serve built assets, API docs, or typed responses.
+    # Catch missing built assets, exposed developer docs, or broken typed responses.
     with container(image, {**environment, "CHAT_RATE_LIMIT_REQUESTS": "1"}) as name:
         port = docker("port", name, "8000/tcp").rsplit(":", 1)[1]
         base = f"http://127.0.0.1:{port}"
@@ -139,14 +139,11 @@ def check_serving(image: str, environment: dict[str, str]) -> None:
                 require(
                     "text/css" in headers["Content-Type"], "Wrong CSS content type."
                 )
-        status, _, body = request(base, "/openapi.json")
-        require(status == 200, "OpenAPI unavailable.")
-        operation = json.loads(body)["paths"]["/api/chat"]["post"]
-        require(
-            operation["operationId"] == "chat", "Chat operation missing from OpenAPI."
-        )
-        for path in ("/docs", "/redoc"):
-            require(request(base, path)[0] == 200, f"API documentation missing: {path}")
+        for path in ("/docs", "/redoc", "/docs/oauth2-redirect", "/openapi.json"):
+            require(
+                request(base, path)[0] == 404,
+                f"Developer documentation exposed in production: {path}",
+            )
         status, headers, body = request(base, "/api/chat", {"message": " "})
         error = json.loads(body)
         require(
@@ -156,7 +153,8 @@ def check_serving(image: str, environment: dict[str, str]) -> None:
         require(headers["X-Request-ID"] == error["request_id"], "Request IDs differ.")
         check_rate_admission(base)
     print(
-        "Built image passed page, asset, API documentation, validation, and health checks."
+        "Built image passed page, asset, developer-doc exclusion, validation, "
+        "and health checks."
     )
 
 

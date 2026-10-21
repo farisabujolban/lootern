@@ -219,16 +219,20 @@ def test_database_name_and_roles_are_configurable(database: str) -> None:
     assert settings.connection_options(maintenance=True)["user"] == "custom_owner"
 
 
-def test_import_and_development_startup_without_credentials(
+@pytest.mark.parametrize(
+    "entry_point,docs_status", [("app.main", 404), ("app.dev", 200)]
+)
+def test_entry_points_without_credentials(
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    entry_point: str,
+    docs_status: int,
 ) -> None:
-    # Catch missing credentials breaking imports or API docs, or making unconfigured
-    # chat and health appear ready.
-    import app.main as module
-
-    importlib.reload(module)
-    with TestClient(module.create_app()) as client:
-        assert client.get("/openapi.json").status_code == 200
+    monkeypatch.delenv("LOOTERN_REQUIRE_WEB_BUILD", raising=False)
+    module = importlib.reload(importlib.import_module(entry_point))
+    with TestClient(module.app) as client:
+        for path in ("/docs", "/redoc", "/docs/oauth2-redirect", "/openapi.json"):
+            assert client.get(path).status_code == docs_status
         assert client.get("/health").status_code == 503
         response = client.post("/api/chat", json={"message": "Schema"})
         assert response.status_code == 503

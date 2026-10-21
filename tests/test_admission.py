@@ -239,26 +239,25 @@ async def test_slot_released_only_after_service_finishes(failure: str) -> None:
         ).status_code == 200
 
 
+@pytest.mark.parametrize("enable_docs", [False, True])
 def test_nonchat_routes_do_not_consume_budget_and_logs_hide_text(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, enable_docs: bool
 ) -> None:
     (tmp_path / "index.html").write_text("<html>Chat</html>")
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets/test.js").write_text("export {}")
     app = create_app(
-        service=Service(), web_dist=tmp_path, admission_settings=limits(requests=1)
+        service=Service(),
+        web_dist=tmp_path,
+        admission_settings=limits(requests=1),
+        enable_docs=enable_docs,
     )
     with TestClient(app) as client:
         for _ in range(2):
-            for url in (
-                "/",
-                "/health",
-                "/docs",
-                "/redoc",
-                "/openapi.json",
-                "/assets/test.js",
-            ):
+            for url in ("/", "/health", "/assets/test.js"):
                 assert client.get(url).status_code == 200
+            for url in ("/docs", "/redoc", "/docs/oauth2-redirect", "/openapi.json"):
+                assert client.get(url).status_code == (200 if enable_docs else 404)
         assert (
             client.post("/api/chat", json={"message": "private-question"}).status_code
             == 200
