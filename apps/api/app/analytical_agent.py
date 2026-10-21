@@ -126,7 +126,7 @@ async def analytical_answer(
 
     try:
         return await asyncio.wait_for(run(), budget.remaining())
-    except TimeoutError as exc:
+    except asyncio.TimeoutError as exc:
         raise AppError(
             "execution_limit", "The execution deadline was reached.", 504, False
         ) from exc

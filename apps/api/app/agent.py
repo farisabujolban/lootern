@@ -122,7 +122,7 @@ class ChatService:
             )
         except AppError:
             raise
-        except TimeoutError as exc:
+        except asyncio.TimeoutError as exc:
             raise AppError("request_timeout", "The request timed out.", 504) from exc
         except Exception as exc:
             # Provider exceptions may contain request details. Do not log their text.

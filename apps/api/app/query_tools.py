@@ -139,7 +139,7 @@ async def validate_sql(query: str, budget: ToolBudget) -> None:
             raise AppError(
                 "sql_rejected", "SQL is outside the supported policy.", 422, False
             )
-    except TimeoutError as exc:
+    except asyncio.TimeoutError as exc:
         raise AppError(
             "sql_rejected", "SQL parser deadline exceeded.", 422, False
         ) from exc
@@ -284,7 +284,7 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
 
         result = await asyncio.wait_for(run(), budget.remaining())
         return serialized(result)
-    except TimeoutError as exc:
+    except asyncio.TimeoutError as exc:
         raise AppError(
             "execution_limit", "The execution deadline was reached.", 504, False
         ) from exc
