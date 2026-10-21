@@ -13,6 +13,7 @@ Technology rationale: [Psycopg 3](../decisions/004-use-psycopg3.md),
 [repository tooling](../decisions/008-use-pnpm-uv-turborepo.md),
 [Alembic migrations](../decisions/009-use-alembic-sql-migrations.md), and
 [container delivery](../decisions/010-containerize-built-application.md).
+Analytical SQL policy: [ADR 013, pglast validation before restricted execution](../decisions/013-validate-analytical-sql-with-pglast.md).
 
 ## Scope and current behavior
 
@@ -35,7 +36,7 @@ This document describes the expanded application. Search, analytical SQL,
 conversation history, and Markdown answers remain implementation work.
 The app runs in one FastAPI/React image under ADR 010. Root Alembic revisions
 create the catalog schema; no March loader, game search, or analytical query
-tool is implemented. Proposed contracts below remain broader than current behavior.
+tool is implemented. The selected tool contracts below describe future behavior.
 
 The initial design covers one chat page, read-only database analysis,
 browser-memory conversation history, and local startup. Separate game pages,
@@ -361,58 +362,207 @@ DoS or distributed DoS protection.
 
 ## Tool contracts and database boundary
 
-Use validated Python input models and one tool-result envelope. Success
-contains `data` and `metadata`, including returned row count, truncation,
-and applicable coverage limitations. Failure contains a stable code and a
-safe message. Unexpected exceptions reach the API handler; known SQL-policy,
-timeout, and query errors return typed tool failures.
+This section records the selected approach for
+[#42](https://github.com/farisabujolban/lootern/issues/42) for teammates implementing
+and reviewing the tools. Use Pydantic contracts, direct parameterized search,
+pglast SQL validation, configurable hard execution limits, and automated contract
+and PostgreSQL tests. The specification remains broader than the implementation.
+Current schema lookup returns `SchemaResult`; it does not yet use the common
+envelope below. Search, analytical SQL, and pglast remain unimplemented.
+
+[ADR 013](../decisions/013-validate-analytical-sql-with-pglast.md) owns the SQL
+policy's lasting rationale and rejected alternatives. [ADR 004](../decisions/004-use-psycopg3.md)
+already selects direct Psycopg queries; [ADR 005](../decisions/005-use-langchain.md)
+retains these three internal tools. This design extends those decisions without
+changing the framework or exposing public database-tool endpoints.
+
+### Typed inputs, results, and errors
+
+Define tool inputs and outputs with Pydantic models in the backend. Reject extra
+fields and inappropriate type coercion, and validate semantic rules explicitly.
+Generate the agent-facing JSON Schemas from these models. Do not maintain a
+second handwritten machine-readable schema. Validate tool results before giving
+them to the model. Schema generation does not replace runtime validation.
 
 | Tool | Inputs | Success behavior |
 | --- | --- | --- |
-| `get_database_schema()` | None | Approved tables, columns, types, keys, relationships, and documented analytical meanings from the implemented schema. |
-| `search_games(keywords, filters)` | Optional keywords and a validated filter object | Parameterized SQL returns bounded game records with Steam AppIDs and relevant metadata. |
-| `execute_sql(query)` | One SQL string | Validated analytical query returns column names, JSON-compatible rows, and truncation metadata. |
+| `get_database_schema()` | Empty object; no caller-selected schema or table names. | `data.tables` describes all approved tables, columns, types, nullability, keys, relationships, and analytical meanings. |
+| `search_games(keywords, filters)` | Optional keyword string and a typed filter object, defaulting to no filters. | `data.games` contains one record per matching Steam AppID, with title, release date, and nullable platform booleans. |
+| `execute_sql(query)` | One nonblank SQL string, subject to bounded parser input. | `data.columns` contains ordered column names and types; `data.rows` contains corresponding ordered cell arrays. Arrays preserve duplicate SQL column labels. |
 
-Define filter names, types, ordering, and combinations against the finalized
-schema under [#42](https://github.com/farisabujolban/lootern/issues/42).
-Reject unknown filters and sort keys. Bind values separately; map any dynamic
-identifier or sort direction through application allowlists. Normalize SQL
-NULL to JSON null, dates to ISO strings, and exact decimal values to strings.
-Do not silently convert missing values to zero.
+Use a discriminated result with `ok: true`, typed `data`, and `metadata` for
+success, or `ok: false` and `error: {code, message, retryable}` for failure.
+Success metadata contains `returned_rows`, `truncated`, and `limitations`.
+`returned_rows` counts returned game/query rows; it is null for schema metadata.
+An empty successful search has zero rows and `truncated: false`. It is not an
+error or evidence that a game does not exist outside this dataset.
 
-For generated SQL, require a PostgreSQL-aware parser and fail closed on
-unsupported syntax. Permit one SELECT query, including approved read-only
-CTEs, joins, and aggregations. Inspect nested statements and expressions;
-reject data-modifying CTEs, multiple statements, SELECT INTO, row-locking
-clauses, unapproved relations, and unapproved function calls. Restrict casts
-and operators to approved types and implementations as well. A SELECT prefix
-or keyword denylist alone is insufficient.
+Normalize SQL NULL to JSON null, dates and timestamps to ISO strings, and exact
+decimal values to strings. Reject unsupported result types with a typed failure.
+Do not substitute zero for missing data. Document serialization in the generated
+models and test it independently of answer wording.
 
-Execute accepted queries in a
-[read-only transaction](https://www.postgresql.org/docs/current/sql-set-transaction.html)
-with database-enforced statement timeout and a fixed search path. Read-only
-transactions are another control, not proof that arbitrary functions are
-safe. Under [#43](https://github.com/farisabujolban/lootern/issues/43), provision
-a separate role with access only to approved application relations. Verify
-its effective privileges, including inherited and PUBLIC grants, before
-connecting the agent. Do not use Docker bootstrap credentials for these tools.
+| Tool error code | Meaning and handling |
+| --- | --- |
+| `invalid_arguments` | Invalid input, unknown filter, or invalid bounds. Do not execute SQL. |
+| `schema_unavailable` | Required schema metadata is missing or inconsistent. Return migration guidance without a partial successful schema. |
+| `sql_rejected` | Parsing or policy validation failed. Return a safe reason category without executing the statement. |
+| `query_error` | An accepted statement failed in PostgreSQL. Roll back and return a safe category, without raw database diagnostics. |
+| `database_timeout` | PostgreSQL stopped the statement. Roll back and release the connection. |
+| `result_too_large` | Required metadata or one complete row cannot fit the result bound, or a result type cannot be serialized. Return no malformed or silently shortened row. |
+| `database_unavailable` | Required database access failed. End the chat request with its existing service-unavailable response. |
 
-Bound result retrieval by rows and serialized bytes. Detect and label
-truncation instead of presenting partial rows as the entire catalog. Query
-aggregation should occur in PostgreSQL, rather than computing global totals
-from a truncated list. Roll back failed transactions and release connections.
+Argument, policy, query, and oversized-result errors are non-retryable for an
+unchanged call. A revised call may consume another tool slot while time remains.
+Do not automatically replay timed-out queries. Temporary database unavailability
+may be marked retryable for a later manual request. Unexpected exceptions reach
+the API's generic error handler. Tool failures must not become successful empty
+results or expose stack traces, SQL text, credentials, or source payloads.
 
-Schema and tool descriptions must match actual supported data. Apply the
-adopted metrics, similarity, ranking, price/review, and DLC rules linked from
-the design index. Pending data proposals do not establish available features.
-Missing historical observations must yield an explicit limitation rather than
-invented trends or a false zero.
+### Schema inspection and analytical meanings
+
+Retain live introspection of the explicit application relation allowlist in
+`app/schema.py`, supplemented by maintained descriptions from the
+[database design](database-access.md), [metrics contract](metrics.md), and
+[price/review scope](price-review-comparison.md). Metadata describes supported
+fields and known limitations; it does not certify that observations are loaded.
+Exclude unrelated relations, sample rows, and maintenance objects.
+
+Return the complete approved schema or a typed failure. The 50-row data limit
+does not cut tables, columns, or constraints from schema lookup. Its serialized
+envelope still obeys the byte limit. If it cannot fit, fail explicitly and revise
+the metadata contract before enabling a larger schema. Static descriptions alone
+were rejected because they can drift; unrestricted introspection was rejected
+because it exposes objects outside the tools' analytical scope.
+
+### Parameterized game search
+
+Use application-written SQL through Psycopg under ADR 004. Bind every input value
+separately. Map identifiers and sort direction through application allowlists;
+neither the user nor the model supplies SQL fragments. Initial keyword matching
+is a literal case-insensitive substring of `game.title`. Trim surrounding
+whitespace, treat empty keywords as absent, and escape `%`, `_`, and the escape
+character before adding application-owned substring wildcards. Parameter binding
+prevents values from becoming SQL syntax; it does not define wildcard semantics.
+
+The initial filter vocabulary follows implemented keys and fields:
+
+| Filter | Validation and combination |
+| --- | --- |
+| `appids` | Nonempty list of positive Steam AppIDs when supplied. Match any listed AppID. |
+| `genre_ids`, `tag_ids`, `developer_ids`, `publisher_ids` | Nonempty lists of positive lookup IDs. Match any ID within each list. |
+| `category_names` | Nonempty list of trimmed, nonblank exact category names, following the implemented name key. |
+| `windows`, `mac`, `linux` | Optional booleans. Omission means no restriction; false requires a known false value. |
+| `released_from`, `released_to` | Inclusive ISO calendar-date bounds on `release_date`; lower must not exceed upper. |
+| `sort_by`, `sort_direction` | `title`, `release_date`, or `appid`; `asc` or `desc`. Default to title ascending. |
+
+Combine supplied filter families and keywords with AND. Lists use OR within
+their own family. Reject supplied empty lists and unknown keys. Deduplicate list
+values, and use EXISTS-style association filters so joins do not duplicate games.
+An unknown lookup ID/name yields no matches for that value. Unknown database
+values do not satisfy a boolean or date constraint. Use NULLS LAST for nullable
+sort fields and ascending AppID as the final tie-breaker. Initial search has no
+pagination or caller-controlled result cap.
+
+Generate bounded list lengths and string bounds in the Pydantic schemas and test
+their boundaries before registration. Price/free-to-play filters and derived
+rankings are excluded until their source meanings and rules are resolved under
+the linked data designs and #40. Do not infer currency or free-to-play status
+from an unresolved source value. Fuzzy matching and relevance ranking are
+deferred because they add matching, indexing, and ranking rules without measured
+need in the initial title search.
+
+### Analytical SQL validation and execution
+
+Use pglast and the allowlist policy in ADR 013. Pin and verify parser/server
+compatibility and dependency distribution requirements before registering
+`execute_sql`. Check a SQL byte-length bound before parsing, bound parser
+execution, and reject excessive syntax-tree size or nesting before traversal.
+Test each boundary before enablement. Tree checks happen after parsing and do
+not bound the parse phase; a database statement timeout does not bound parser work.
+
+Permit one SELECT query, including supported read-only CTEs, joins, and
+aggregations. Traverse all nested statements and expressions. Reject multiple
+statements, data-modifying CTEs, SELECT INTO, row locks, recursive CTEs, utility
+commands, unsupported nodes, and access outside the approved relations. Resolve
+CTE names and aliases by scope rather than treating them as physical tables.
+Initial execution accepts approved public application tables and reviewed
+built-in scalar/aggregate operations over their supported types.
+
+Maintain a versioned policy inventory of allowed syntax nodes, relations,
+function signatures, operators, and casts beside the validator. Start with only
+operations needed by representative approved questions. Verify actual PostgreSQL
+object resolution, including overloads and implicit casts; a familiar function
+name or a parsed SELECT is not proof of safety. Exclude user-defined functions,
+types, operators, casts, and extensions unless a later reviewed policy explicitly
+supports them. Execute the exact validated statement without a permissive retry
+or transformation that could change its meaning.
+
+Use a [read-only transaction](https://www.postgresql.org/docs/current/sql-set-transaction.html),
+a fixed search path with trusted built-ins first, explicit application relation
+resolution, and database-enforced timeouts. Reuse reader provisioning, but extend
+the effective-access checks under [#43](https://github.com/farisabujolban/lootern/issues/43)
+for the broader tool. Check inherited/PUBLIC grants, accessible unrelated objects,
+and ability to create objects or temporary relations that could affect resolution.
+Keep owner credentials out of the application. Existing schema-reader checks
+alone do not establish this execution boundary.
+
+### Bounded retrieval and answer grounding
+
+Retrieve incrementally with a bounded cursor, rather than fetching all rows and
+then slicing them. Return at most 50 complete data rows. A bounded extra-row
+probe can distinguish exactly 50 rows from more than 50. Enforce the 64 KiB cap
+on the complete UTF-8 serialized tool envelope, including metadata. If either
+bound omits rows, set `truncated: true` and explain which bound stopped retrieval.
+Stop fetching and release resources once truncation is known. Never split a row,
+cell, or JSON document to fit. If the first row cannot fit, return
+`result_too_large`. Schema lookup requires complete metadata as specified above.
+
+Compute global totals and aggregations in PostgreSQL before retrieval. The agent
+must not calculate a catalog-wide total from a truncated game list. Respect an
+explicit query LIMIT as part of the question's SQL semantics, and explain that a
+requested subset does not establish total coverage. SQL errors roll back the
+transaction; success, timeout, cancellation, and truncation all release cursors
+and connections. Calls within one answer still do not share a database snapshot.
+
+Apply the adopted metrics, similarity, ranking, price/review, and DLC rules
+linked from the design index. Missing historical observations yield limitations
+rather than invented trends or false zeros. The model may explain unsupported
+questions; it must not invent data or use unregistered tools to bypass policy.
+
+### Local alternatives and documentation ownership
+
+The following alternatives are rejected for the current scope. Revisit them if
+the stated requirements change. ADR 013 owns the separate parser/execution
+comparison, and ADR 004 owns the database-query abstraction comparison.
+
+| Choice retained here | Alternatives rejected for now and reason |
+| --- | --- |
+| Pydantic contracts and generated JSON Schemas | Loose dictionaries/descriptions lack a consistent enforced contract. Independent handwritten JSON Schemas duplicate Python validation without a separate-language service requirement. |
+| Parameterized search and simple title matching | Model-generated SQL for ordinary search adds unnecessary variability. Fuzzy search and advanced ranking add unneeded initial matching rules. ORM/query-builder application queries remain excluded under ADR 004. |
+| Configurable hard execution bounds | Adaptive complexity-based budgets add estimation and tuning before workload evidence exists. Browser-only timeouts and row-only bounds do not bound server work or serialized output. |
+| Contract tests and isolated PostgreSQL tests | Mocks alone cannot establish database permissions, timeouts, or SQL behavior. Manual/live-model checks alone are not repeatable acceptance evidence. |
+| Extend this design and add ADR 013 | A second tool design would duplicate existing ownership. Issue-only documentation is harder to discover and maintain. Detailed contracts in an ADR mix changeable behavior with lasting rationale. |
+
+This design owns the tool behavior, contracts, limits, and acceptance plan.
+[The design index](README.md) links it and ADR 013. Existing ADRs remain historical
+records; this policy extends them rather than superseding their framework choices.
+Future implementation generates machine-readable schemas from code and updates
+this human-readable contract when behavior changes. Repository documentation does
+not establish that the planned tools are implemented or enabled.
 
 ## Proposed execution bounds
 
-These defaults are starting configuration proposals, not measured service
-targets. Verify them against representative questions before integration.
-Backend enforcement is authoritative; frontend restrictions improve feedback.
+For the expanded three-tool agent, select configurable hard limits with initial
+defaults of 8 tool calls, 5 seconds per statement, 50 data rows/64 KiB per tool
+result, and a 60-second request deadline. These are implementation targets rather
+than measured service targets. Current schema-only behavior still has one tool
+call, two model calls, and a 30-second deadline. This document does not change
+those running defaults. Other expanded chat bounds below remain proposals.
+
+Validate settings at startup and enforce them in the backend; frontend bounds
+provide feedback. Verify representative questions before enabling the expanded
+agent, then tune defaults using measured duration, returned size, and tool counts.
 
 | Boundary | Initial proposal |
 | --- | --- |
@@ -421,18 +571,65 @@ Backend enforcement is authoritative; frontend restrictions improve feedback.
 | HTTP JSON body | 64 KiB, enforced before unbounded body parsing. |
 | Agent tool calls | At most 8 per request, including rejected calls. |
 | Database statement | 5 seconds, through PostgreSQL `statement_timeout`. |
-| Tool result | At most 50 rows and 64 KiB serialized data. |
+| Tool result | At most 50 data rows and 64 KiB for the complete serialized envelope; schema metadata must be complete. |
 | Final answer | At most 16,000 characters, plus at most 10 limitations of 512 characters each. |
 | Agent request | 60-second backend deadline; 70-second browser timeout. |
 | Concurrent agent runs | Use the implemented admission policy described above. |
 
-Use the remaining request deadline for provider waits and tool execution.
-Meter calls before dispatch; a framework recursion setting alone does not
-define the application's tool budget. Disable hidden automatic provider
-retries initially, and verify the integration obeys configured timeouts.
-Limits must stop new work and trigger resource cleanup. PostgreSQL's
+Use a monotonic backend deadline for provider waits, connections, validation,
+database execution, retrieval, and serialization. Cap each statement by the
+smaller of five seconds or the remaining request budget, and enforce the outer
+deadline during retrieval as well. Meter calls before argument validation and
+dispatch, including each call in a parallel batch; reserve slots atomically so
+concurrency cannot exceed the budget. A framework recursion setting alone does
+not define the application's tool budget. Stop new calls at exhaustion and
+return the defined non-retryable `execution_limit` response. Keep provider retries
+disabled, verify configured timeouts, and bound model-only loops as well as tool
+calls. Set and test the expanded model-call cap before replacing the current
+two-call schema-only flow. Limits must trigger resource cleanup. PostgreSQL's
 [statement timeout](https://www.postgresql.org/docs/current/runtime-config-client.html)
 bounds database execution independently of browser behavior.
+
+### Tool acceptance and rollout
+
+Use automated Pydantic/contract tests and isolated PostgreSQL integration tests
+as the primary verification. A deterministic model substitute checks orchestration;
+live-model checks remain optional, supplementary, and explicitly opt-in. Follow
+the existing [disposable database boundary](database-access.md#seeds-and-test-fixtures).
+No check may reset developer data, change volumes, or require real catalog loading.
+
+| Boundary | Required evidence before enabling the relevant tool |
+| --- | --- |
+| Contracts | Generated schemas agree with runtime validation; reject extra fields, wrong types, invalid dates and ranges, and oversized inputs. Validate success/failure distinction, duplicate SQL labels, null/date/decimal serialization, and safe errors. |
+| Search | Known fixture results for keywords, literal wildcard characters, injection-shaped values, each filter, AND/OR combinations, NULL semantics, missing lookup IDs, association deduplication, and deterministic ties. |
+| Schema | Live keys/types agree with migrations and maintained meanings; hidden objects are excluded; missing required tables and oversized metadata fail explicitly. |
+| SQL policy | Supported SELECTs, joins, CTEs, and aggregations return known results. Reject writes, nested modifying CTEs, multiple statements, SELECT INTO, locks, recursive CTEs, unsafe functions, unapproved objects/operators/casts, and unknown nodes. Check aliases, quoted names, and name resolution. |
+| PostgreSQL permissions | Test the reader directly as well as through tools. Verify read-only behavior, permitted relation access, denied writes/creation, hidden unrelated objects, inherited/PUBLIC privileges, and trusted object resolution. |
+| Bounds and cleanup | Test 50 versus 51 rows, exact and exceeded UTF-8 byte bounds, a single oversized row, parser size/depth bounds, five-second statement cancellation, remaining deadlines, eight versus nine calls including rejected/parallel calls, model-only loops, and cleanup after failures or cancellation. |
+| Grounding | Deterministic multi-tool answers agree with known SQL and retain truncation, unknown measurements, snapshot periods, and unsupported-scope limitations. Empty data does not become a fabricated answer. |
+
+First implement the models, generated schemas, and parameterized search against
+synthetic fixtures. Next verify the pinned parser, policy inventory, serialization,
+and expanded effective-reader checks. Register search only after its checks pass;
+register `execute_sql` only after its parser and permission checks pass. Replace
+the forced single-schema-call agent flow and enable the expanded budgets only
+after deterministic orchestration, bounded-failure, and built-application checks
+pass together. Review interface/error changes through the existing generated API
+type workflow when the HTTP boundary changes.
+
+Before SQL enablement, fix and test the remaining bounded-input and policy details:
+keyword/list/query sizes, syntax-tree depth/node limits, exact built-in signatures,
+and the expanded model-call cap. These are explicit implementation gates, not
+permission to accept unspecified syntax. Record obtained results in the relevant
+PR with its tested commit and limitations. This document specifies tests and
+does not report them as passed.
+
+Deliver application changes independently of explicit migrations and data imports.
+If the broader tools fail validation, retain the working schema-only agent and
+its current limits. Do not automatically substitute another parser or weaken the
+policy. Roll back with a matching schema-compatible application image if an
+enabled tool later fails; preserve the database and prior image. Startup and
+rollback never migrate, reload, or reset catalog data.
 
 ## React and shadcn/ui interface
 
@@ -534,7 +731,7 @@ The root README owns [hook setup and the complete verification workflow](../../R
 and [security checks](../../README.md#security-checks). The
 [frontend analysis record](frontend-analysis.md) owns lint and test scope,
 reviewed findings, advisory React Doctor use, and the
-[planned Playwright/axe and Lighthouse verification](frontend-analysis.md#planned-browser-accessibility-and-performance-verification)
+[Playwright/axe and Lighthouse verification](frontend-analysis.md#browser-accessibility-and-performance-verification)
 under [ADR 012](../decisions/012-browser-accessibility-testing.md).
 Those browser and performance checks remain implementation work.
 Keep check commands and CI coverage in those documents rather than maintaining
@@ -1026,16 +1223,21 @@ approval is inferred here.
 
 ## Remaining production work
 
-- Final schema and adopted analytical definitions determine concrete filter
-  fields, allowed relations/functions, and the capability descriptions.
-- Under #42, select the PostgreSQL parser, specify the complete JSON tool
-  schemas, and verify that validation covers the permitted SQL subset.
-- Under #43, implement and test the effective role grants and application
-  credential setup before allowing model-generated queries.
+- Implement the selected Pydantic tool contracts and search behavior against the
+  current schema. Generate the JSON Schemas from code, fix the bounded-input
+  details listed in [tool rollout](#tool-acceptance-and-rollout), and retain the
+  adopted analytical meanings and capability limitations.
+- Under #42 and ADR 013, verify and pin pglast, implement the complete allowlist
+  inventory, and test the permitted SQL subset, serialization, and execution
+  bounds before registering analytical SQL.
+- Under #43, extend and test the existing reader provisioning and checks for
+  effective privileges and trusted object resolution before enabling generated
+  queries. Reuse separate application credentials rather than treating the
+  narrower schema-reader checks as sufficient.
 - The app pins dependencies and configures an initial model and deadlines.
   Reassess them for production questions, tool counts, and provider constraints;
   extend timeout/cancellation checks to the production tools before changing
-  the proposed bounds.
+  the selected expanded tool bounds.
 
 Streaming, persistent history, multiple independently released services, or
 public hosting would justify revisiting this design. Until those needs arise,

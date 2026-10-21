@@ -57,6 +57,7 @@ setup and check commands.
 | [010](../decisions/010-containerize-built-application.md) | Deliver one built FastAPI/React image beside PostgreSQL. |
 | [011](../decisions/011-unmatched-player-appids.md) | Exclude unmatched monthly observations from PostgreSQL and preserve the original CSV. |
 | [012](../decisions/012-browser-accessibility-testing.md) | Use Playwright and axe for maintained browser and accessibility verification. |
+| [013](../decisions/013-validate-analytical-sql-with-pglast.md) | Validate analytical SQL with pglast and an application allowlist before restricted execution. |
 
 ADR 012 records the selected strategy. Its
 [implementation design](frontend-analysis.md#browser-accessibility-and-performance-verification)
@@ -64,6 +65,13 @@ also specifies local pre-push Lighthouse performance audits. Browser/axe checks
 and Lighthouse collection run in local pre-push, after the fresh build and
 before image checks. The root README owns provisioning and report commands.
 No browser/performance GitHub Actions workflow or upload is added.
+
+ADR 013 records the analytical SQL policy for #42. The existing
+[tool design](chat-application.md#tool-contracts-and-database-boundary) specifies
+Pydantic contracts, parameterized search, configurable hard limits, errors, tests,
+and rollout. Search and analytical SQL remain unimplemented; generated SQL stays
+disabled until validation and effective-permission checks pass. The driver,
+framework, and maintenance choices in earlier ADRs are unchanged.
 
 ## Decision tracking
 
@@ -79,7 +87,7 @@ GitHub. A recorded choice does not establish implementation.
 | Initial price/review snapshot comparison, [design](price-review-comparison.md) | [#39](https://github.com/farisabujolban/lootern/issues/39) |
 | Ranking, similarity, and free-to-play definitions | [#40](https://github.com/farisabujolban/lootern/issues/40) |
 | Python framework and agent orchestration | [#41](https://github.com/farisabujolban/lootern/issues/41) |
-| Agent tool contracts and execution limits | [#42](https://github.com/farisabujolban/lootern/issues/42) |
+| Tool contracts and limits, [design](chat-application.md#tool-contracts-and-database-boundary) and [ADR 013](../decisions/013-validate-analytical-sql-with-pglast.md) | [#42](https://github.com/farisabujolban/lootern/issues/42) |
 | Restricted application database role | [#43](https://github.com/farisabujolban/lootern/issues/43) |
 | Review enforcement and branch protection | [#44](https://github.com/farisabujolban/lootern/issues/44) |
 
