@@ -13,6 +13,7 @@ TYPE_OIDS = (16, 20, 21, 23, 25, 1043, 1082, 1114, 1184, 1700)
 
 # All checks use effective privileges, so PUBLIC grants count too. System catalogs
 # are excluded from the relation grant check, but the AST never permits reading them.
+# Index expressions and predicates can execute custom code during SELECT planning.
 UNSAFE_ACCESS_SQL = """
 SELECT
  EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user
@@ -58,7 +59,8 @@ SELECT
    JOIN pg_catalog.pg_class c ON c.oid = i.indrelid
    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname = 'public' AND c.relname = ANY(%s)
-     AND EXISTS (SELECT 1 FROM unnest(i.indclass) AS opclass WHERE opclass >= 16384))
+     AND (i.indexprs IS NOT NULL OR i.indpred IS NOT NULL
+          OR EXISTS (SELECT 1 FROM unnest(i.indclass) AS opclass WHERE opclass >= 16384)))
  AS unsafe
 """
 

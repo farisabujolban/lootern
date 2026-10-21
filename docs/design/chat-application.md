@@ -579,6 +579,10 @@ Function names are unqualified or `pg_catalog` qualified. PostgreSQL still resol
 builtin overloads and implicit casts. The access gate excludes public functions
 and operators, user-defined casts anywhere in the database, nonbuiltin table
 types/collations and index operator classes, inheritance, views, and row security.
+Partial and expression indexes on approved tables also fail the gate because
+their stored expressions can invoke custom code during planning, even when the
+submitted SELECT names only approved tables and builtins. Ordinary column indexes
+with builtin operator classes remain supported.
 The exact migrated column/type/nullability inventory must match. All object
 creation privileges, TEMP, memberships/elevated roles, writes including column
 grants, and readable unrelated user relations fail the gate, including inherited
