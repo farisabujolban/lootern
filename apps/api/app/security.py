@@ -1,0 +1,93 @@
+"""Browser policies for the built page and FastAPI's generated documentation."""
+
+from pathlib import Path
+from secrets import token_urlsafe
+
+from fastapi import FastAPI, Request
+from fastapi.openapi.docs import (
+    get_redoc_html,
+    get_swagger_ui_html,
+    get_swagger_ui_oauth2_redirect_html,
+)
+from fastapi.responses import HTMLResponse
+
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; "
+    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+)
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def application_page(path: Path) -> HTMLResponse:
+    nonce = token_urlsafe(32)
+    html = path.read_text(encoding="utf-8").replace(
+        "</head>", f'<meta name="csp-nonce" content="{nonce}"></head>'
+    )
+    # Radix ScrollArea emits a style element. Authorize it per document, without
+    # allowing arbitrary inline styles or scripts on the application page.
+    policy = CONTENT_SECURITY_POLICY.replace(
+        "style-src 'self'", f"style-src 'self' 'nonce-{nonce}'"
+    )
+    return HTMLResponse(
+        html,
+        headers={"Content-Security-Policy": policy, "Cache-Control": "no-store"},
+    )
+
+
+def documentation_page(response: HTMLResponse) -> HTMLResponse:
+    nonce = token_urlsafe(32)
+    # Only trusted FastAPI templates pass here, never user-supplied HTML.
+    html = (
+        bytes(response.body)
+        .decode("utf-8")
+        .replace("<script>", f'<script nonce="{nonce}">')
+    )
+    policy = CONTENT_SECURITY_POLICY.replace(
+        "script-src 'self'",
+        f"script-src 'self' https://cdn.jsdelivr.net 'nonce-{nonce}'",
+    ).replace(
+        "style-src 'self'",
+        "style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'",
+    )
+    # ReDoc generates styles and a search worker; these permissions apply only
+    # to documentation responses, not to the application or API responses.
+    policy += (
+        "; img-src 'self' data: https://fastapi.tiangolo.com "
+        "https://cdn.redoc.ly/redoc/logo-mini.svg; worker-src 'self' blob:"
+    )
+    return HTMLResponse(
+        html,
+        headers={"Content-Security-Policy": policy, "Cache-Control": "no-store"},
+    )
+
+
+def register_documentation(app: FastAPI) -> None:
+    @app.get("/docs", include_in_schema=False)
+    async def swagger(request: Request) -> HTMLResponse:
+        root = request.scope.get("root_path", "").rstrip("/")
+        return documentation_page(
+            get_swagger_ui_html(
+                openapi_url=f"{root}/openapi.json",
+                title=f"{app.title} - Swagger UI",
+                oauth2_redirect_url=f"{root}/docs/oauth2-redirect",
+            )
+        )
+
+    @app.get("/docs/oauth2-redirect", include_in_schema=False)
+    async def oauth_redirect() -> HTMLResponse:
+        return documentation_page(get_swagger_ui_oauth2_redirect_html())
+
+    @app.get("/redoc", include_in_schema=False)
+    async def redoc(request: Request) -> HTMLResponse:
+        root = request.scope.get("root_path", "").rstrip("/")
+        return documentation_page(
+            get_redoc_html(
+                openapi_url=f"{root}/openapi.json",
+                title=f"{app.title} - ReDoc",
+                with_google_fonts=False,
+            )
+        )

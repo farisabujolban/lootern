@@ -15,6 +15,8 @@ _ = (
     dynamic.unexpected_error,
     dynamic.chat,
     dynamic.health,
+    # FastAPI registers the OAuth redirect callback in app/security.py.
+    dynamic.oauth_redirect,
     # Pydantic reads configuration, serializes fields, and calls validators by name.
     # contracts.py defines the API/schema fields; settings.py defines the source hook.
     dynamic.model_config,

@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -24,6 +24,7 @@ from .contracts import (
     ChatResponse,
     ErrorDetail,
 )
+from .security import SECURITY_HEADERS, application_page, register_documentation
 from .settings import ROOT, Settings
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
@@ -60,7 +61,8 @@ def error_response(request: Request, error: AppError) -> JSONResponse:
             code=error.code, message=error.message, retryable=error.retryable
         ),
     )
-    headers = {"X-Request-ID": request.state.request_id}
+    # Unexpected errors are rendered outside user middleware by Starlette.
+    headers = {**SECURITY_HEADERS, "X-Request-ID": request.state.request_id}
     if isinstance(error, AdmissionError):
         headers["Cache-Control"] = "no-store"
         if error.retry_after is not None:
@@ -111,7 +113,10 @@ class RequestContext:
 
         async def send_response(message: Message) -> None:
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message)["X-Request-ID"] = request.state.request_id
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers.setdefault(name, value)
+                headers["X-Request-ID"] = request.state.request_id
                 logger.info(
                     "request id=%s status=%d duration_ms=%d",
                     request.state.request_id,
@@ -143,6 +148,9 @@ def create_app(
 
     app = FastAPI(
         title="Lootern",
+        docs_url=None,
+        redoc_url=None,
+        swagger_ui_oauth2_redirect_url=None,
         lifespan=partial(lifespan, dist=dist, require_web_assets=require_web_assets),
     )
     app.state.service = service
@@ -152,6 +160,7 @@ def create_app(
     app.add_middleware(RequestContext, admission=admission)
 
     register_error_handlers(app)
+    register_documentation(app)
 
     @app.post(
         "/api/chat",
@@ -204,7 +213,7 @@ def create_app(
                 },
                 status_code=503,
             )
-        return FileResponse(dist / "index.html")
+        return application_page(dist / "index.html")
 
     if (dist / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
