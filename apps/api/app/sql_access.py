@@ -18,6 +18,7 @@ TYPE_OIDS = (16, 20, 21, 23, 25, 1043, 1082, 1114, 1184, 1700)
 # CHECK dependencies may reference their own table/columns and builtin objects
 # below OID 16384. Reject all other dependencies, including private functions,
 # operators, types and collations, regardless of the constraint's name.
+# PostgreSQL 17's builtin heap AM has OID 2. Names/handlers do not establish identity.
 UNSAFE_ACCESS_SQL = """
 SELECT
  EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = current_user
@@ -41,7 +42,7 @@ SELECT
            AND (pg_catalog.has_table_privilege(c.oid, 'SELECT')
                 OR pg_catalog.has_any_column_privilege(c.oid, 'SELECT')))
        OR (n.nspname = 'public' AND c.relname = ANY(%s)
-           AND (c.relkind <> 'r' OR c.relrowsecurity OR c.relhassubclass
+           AND (c.relkind <> 'r' OR c.relam <> 2 OR c.relrowsecurity OR c.relhassubclass
                 OR NOT pg_catalog.has_table_privilege(c.oid, 'SELECT')))
      ))
  OR (SELECT count(*) FROM pg_catalog.pg_class c

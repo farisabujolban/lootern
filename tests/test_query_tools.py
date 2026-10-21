@@ -399,6 +399,30 @@ async def test_sql_rejects_expression_statistics_before_planning(
     assert (await execute(database, query))["data"]["rows"] == [[1]]
 
 
+async def test_sql_requires_builtin_heap_access_method(database: Settings) -> None:
+    query = "SELECT count(*) FROM public.game"
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        # The disposable runner provisions this separate AM with the heap handler.
+        owner.execute("ALTER TABLE public.game SET ACCESS METHOD lootern_test_heap")
+        assert owner.execute(
+            "SELECT relkind, relam >= 16384 FROM pg_catalog.pg_class "
+            "WHERE oid = 'public.game'::regclass"
+        ).fetchone() == ("r", True)
+
+    schema = await dispatch("get_database_schema", {}, ToolBudget(database))
+    assert schema["ok"], schema
+    with psycopg.connect(**database.connection_options()) as reader:
+        reader.execute("SET TRANSACTION READ ONLY")
+        assert reader.execute(query).fetchone() == (1,)
+    result = await execute(database, query)
+    assert result["error"]["code"] == "sql_rejected", result
+
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("ALTER TABLE public.game SET ACCESS METHOD heap")
+    assert (await execute(database, query))["data"]["rows"] == [[1]]
+
+
 async def test_reader_direct_permissions_and_timeouts_cleanup(
     database: Settings,
 ) -> None:

@@ -90,6 +90,20 @@ def main() -> int:
                         "Temporary PostgreSQL did not become ready."
                     ) from None
                 time.sleep(0.5)
+        # Only bootstrap may create access methods. Test databases inherit this
+        # harmless heap alias so tests can change storage without elevating owner.
+        with psycopg.connect(
+            host="127.0.0.1",
+            port=port,
+            dbname="template1",
+            user="postgres",
+            password=bootstrap,
+            autocommit=True,
+        ) as template:
+            template.execute(
+                "CREATE ACCESS METHOD lootern_test_heap TYPE TABLE "
+                "HANDLER pg_catalog.heap_tableam_handler"
+            )
         # Process values override any local dotenv files read by Settings.load().
         environment = {
             **os.environ,

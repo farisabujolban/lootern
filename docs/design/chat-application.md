@@ -586,6 +586,9 @@ with builtin operator classes remain supported.
 Expression statistics on approved tables also fail the gate, even before
 ANALYZE collects statistics, because planning folds their stored expressions.
 Extended statistics over columns remain supported.
+Approved tables must use PostgreSQL 17's builtin heap access method, identified
+by its catalog OID. Other table access methods fail the gate because opening or
+scanning the table invokes their handlers and callbacks.
 The exact migrated column/type/nullability inventory must match. All object
 creation privileges, TEMP, memberships/elevated roles, writes including column
 grants, and readable unrelated user relations fail the gate, including inherited
