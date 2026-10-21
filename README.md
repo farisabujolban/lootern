@@ -927,10 +927,13 @@ also fail.
 The runner's hook verifies that no passive records remain before ZAP reads
 alerts. A missing completion signal also fails, because ZAP's own passive-wait
 timeout can otherwise return success with unprocessed responses.
-No warning-ignore flags or suppressions are configured. The October 20, 2026 local scan
-found three missing security headers, plus an informational app marker; opting in
-currently blocks until findings are reviewed and resolved. Installing this
-check does not change production headers or silently suppress findings.
+No warning-ignore flags or suppressions are configured. The initial October 20,
+2026 scan found three missing security headers, plus an informational app marker.
+FastAPI now sends CSP, anti-clickjacking, and `nosniff` protections on application
+responses. The built page uses a fresh style nonce for Radix; API documentation
+has a separate policy for its existing CDN assets and generated styles. See the
+[browser security policy](docs/design/chat-application.md#browser-security-headers).
+New findings still block the opted-in scan and require review.
 
 Each run prints its unique ignored `artifacts/zap/<run>/` directory. It contains
 `run.json` with exact image identities, `scanner.log`, `app.log`, and generated

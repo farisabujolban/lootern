@@ -174,6 +174,32 @@ schema beside the implementation. OpenAPI describes the HTTP boundary; SQL
 permissions, agent grounding, and other behavioral rules still require tests.
 Serve the documentation routes independently of frontend static-file handling.
 
+### Browser security headers
+
+FastAPI responses include `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, and an enforced Content Security Policy. The default
+policy permits same-origin resources, blocks object embeds and document base
+changes, prohibits framing through `frame-ancestors 'none'`, and limits form
+destinations to the same origin. Headers also cover static assets, validation,
+admission rejections, missing resources, and unexpected errors.
+
+The built app allows no inline scripts or unrestricted inline styles. Each HTML
+response gets a fresh style nonce exposed through a `csp-nonce` meta element;
+the Radix ScrollArea viewport passes it to its generated style element. HTML
+uses `Cache-Control: no-store` so intermediaries do not reuse a nonce-bearing
+document. Vite serves development HTML separately; these headers apply to
+FastAPI responses and the built application.
+
+The `/docs`, `/redoc`, and `/docs/oauth2-redirect` HTML responses have a separate
+policy. It permits the existing jsDelivr documentation assets, a fresh nonce for
+Swagger's inline initialization, the FastAPI favicon, ReDoc's logo and generated
+styles and blob search worker. Inline scripts remain blocked without a nonce;
+inline styles are permitted only on documentation pages. ReDoc uses system fonts
+instead of fetching Google Fonts. These permissions do not apply to the app
+page or API responses. Documentation URLs preserve the configured proxy root
+path. Browser checks verify the app can render an answer and its nonce-bearing
+style while rejecting an injected script.
+
 ### Generated frontend types and validation
 
 The implemented empty-history endpoint now uses types-only generation under
@@ -759,9 +785,11 @@ against the built app and a small deliberately vulnerable HTTP fixture to
 confirm that findings fail the scan. Process substitutes test orchestration,
 not real-engine detection. Record actual results and any unrun checks separately.
 
-Contributors opting in own the scanner download and finding review. Initially,
-existing missing-header warnings may block an opted-in push; do not weaken
-policy or change production headers as part of installing the scanner. A future
+Contributors opting in own the scanner download and finding review. The initial
+scan identified missing CSP, anti-clickjacking, and content-type protection.
+The browser security policy above addresses these application findings without
+scanner suppressions. Future findings must be reviewed rather than weakening
+the scanner's failure policy. A future
 narrow suppression needs a recorded reason and a regression fixture. Update the
 image digest through ordinary repository review and rerun the real-engine check.
 Rollback removes the optional hook branch and command wiring while preserving
