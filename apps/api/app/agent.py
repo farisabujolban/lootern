@@ -17,7 +17,9 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
+from .analytical_agent import analytical_answer
 from .contracts import LIMITATION, AppError, SchemaResult
+from .query_tools import DATA_LIMITATIONS
 from .settings import Settings
 from .tools import get_database_schema
 
@@ -60,6 +62,28 @@ class ChatService:
         self.model = model
 
     async def answer(self, message: str) -> str:
+        answer, _limitations = await self.answer_with_limitations(message)
+        return answer
+
+    async def answer_with_limitations(self, message: str) -> tuple[str, list[str]]:
+        if self.settings.analytical_tools:
+            try:
+                limitations = list(DATA_LIMITATIONS)
+                answer = await analytical_answer(
+                    self.settings, self.model, message, limitations=limitations
+                )
+                return answer, limitations
+            except AppError:
+                raise
+            except Exception as exc:
+                raise AppError(
+                    "agent_unavailable",
+                    "The model could not complete the request.",
+                    502,
+                ) from exc
+        return await self.schema_answer(message), [LIMITATION]
+
+    async def schema_answer(self, message: str) -> str:
         calls: list[SchemaResult] = []
 
         @tool

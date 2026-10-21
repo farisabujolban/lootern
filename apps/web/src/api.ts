@@ -15,6 +15,7 @@ export async function sendMessage(message: string): Promise<ChatResponse> {
     const request: ChatRequest = { message, history: [] }
     const response = await fetch('/api/chat', {
         method: 'POST',
+        signal: AbortSignal.timeout(70_000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
     })

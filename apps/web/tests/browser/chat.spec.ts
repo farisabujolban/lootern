@@ -20,7 +20,7 @@ test('initial page has a prefilled question and makes no chat request', async ({
         page.getByRole('button', { name: 'Ask Lootern' }),
     ).toBeEnabled()
     await expect(
-        page.getByText('Game search and analysis are not available yet.', {
+        page.getByText('Explore the data available to Lootern.', {
             exact: false,
         }),
     ).toBeVisible()
@@ -88,10 +88,10 @@ test('holds the pending state and prevents duplicate submissions', async ({
         await expect(
             page.getByRole('textbox', { name: 'Your question' }),
         ).toBeDisabled()
-        const send = page.getByRole('button', { name: 'Reading schema…' })
+        const send = page.getByRole('button', { name: 'Working…' })
         await expect(send).toBeDisabled()
         await expect(
-            page.getByText('The agent is checking the database structure.'),
+            page.getByText('The agent is checking your question.'),
         ).toBeVisible()
         await page.keyboard.press('Enter')
         await scan(page, info, 'pending')

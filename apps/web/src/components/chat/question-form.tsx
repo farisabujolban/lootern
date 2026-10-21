@@ -43,7 +43,7 @@ export function QuestionForm({
                     disabled={pending || !message.trim()}
                     type="submit"
                 >
-                    {pending ? 'Reading schema…' : 'Ask Lootern'}
+                    {pending ? 'Working…' : 'Ask Lootern'}
                 </Button>
             </div>
         </form>

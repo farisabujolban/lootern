@@ -194,9 +194,16 @@ def create_app(
                 False,
             )
         with admission.run_slot():
-            answer = await service.answer(body.message)
+            if isinstance(service, ChatService):
+                answer, limitations = await service.answer_with_limitations(
+                    body.message
+                )
+            else:
+                answer, limitations = await service.answer(body.message), [LIMITATION]
         return ChatResponse(
-            request_id=request.state.request_id, answer=answer, limitations=[LIMITATION]
+            request_id=request.state.request_id,
+            answer=answer,
+            limitations=limitations,
         )
 
     @app.get("/health", include_in_schema=False)
