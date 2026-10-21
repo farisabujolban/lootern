@@ -25,6 +25,7 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LOO
 COPY --from=python-build /app/.venv /app/.venv
 COPY apps/api/app/ apps/api/app/
 COPY --from=web-build /app/apps/web/dist/ apps/web/dist/
+COPY docs/notices/ /usr/share/licenses/lootern/
 USER 10001:10001
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app.main:app", "--app-dir", "apps/api", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--forwarded-allow-ips", ""]

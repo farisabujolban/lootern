@@ -83,6 +83,38 @@ def request(
         return response.status, response.headers, response.read()
 
 
+def check_tool_runtime(name: str) -> None:
+    # Exercise parser isolation in the nonroot built runtime without database/provider I/O.
+    program = """
+import asyncio
+import sys
+from pathlib import Path
+sys.path.insert(0, '/app/apps/api')
+from app.contracts import AppError
+from app.query_tools import validate_sql
+from app.settings import Settings
+from app.tool_limits import ToolBudget
+from pglast import parser
+async def check():
+    assert parser.get_postgresql_version()[0] == 17
+    budget = ToolBudget(Settings.load())
+    await validate_sql('SELECT count(*) FROM public.game', budget)
+    try:
+        await validate_sql('SELECT pg_sleep(1)', budget)
+    except AppError as error:
+        assert error.code == 'sql_rejected'
+    else:
+        raise AssertionError('Unsafe SQL passed the built parser')
+    for filename in ('pglast-GPL-3.0.txt', 'libpg-query-LICENSE.txt', 'postgresql-COPYRIGHT.txt'):
+        assert (Path('/usr/share/licenses/lootern') / filename).is_file()
+asyncio.run(check())
+"""
+    docker("exec", name, "python", "-c", program)
+    print(
+        "Built image passed parser subprocess compatibility, rejection and notice checks."
+    )
+
+
 def check_serving(image: str, environment: dict[str, str]) -> None:
     # Catch missing built assets, exposed developer docs, or broken typed responses.
     with container(image, {**environment, "CHAT_RATE_LIMIT_REQUESTS": "1"}) as name:
@@ -106,6 +138,7 @@ def check_serving(image: str, environment: dict[str, str]) -> None:
             )
             time.sleep(0.5)
         require(docker("exec", name, "id", "-u") != "0", "Application runs as root.")
+        check_tool_runtime(name)
         runtime_env = json.loads(
             docker("inspect", "--format", "{{json .Config.Env}}", name)
         )

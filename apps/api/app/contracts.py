@@ -47,24 +47,29 @@ class ApiError(BaseModel):
 
 
 class Column(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
     name: str
     data_type: str
     nullable: bool
+    meaning: str = ""
 
 
 ConstraintKind = Literal["primary_key", "foreign_key", "unique", "check"]
 
 
 class Constraint(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
     name: str
     kind: ConstraintKind
     definition: str
 
 
 class Table(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
     name: str
     columns: list[Column]
     constraints: list[Constraint]
+    meaning: str = ""
 
 
 class SchemaResult(BaseModel):

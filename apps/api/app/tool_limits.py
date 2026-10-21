@@ -1,0 +1,34 @@
+"""Request-owned budgets. Reserve calls before validation or concurrent dispatch."""
+
+import time
+from dataclasses import dataclass, field
+
+from .contracts import AppError
+from .settings import Settings
+
+
+@dataclass
+class ToolBudget:
+    settings: Settings
+    deadline: float = field(init=False)
+    calls: int = 0
+
+    def __post_init__(self) -> None:
+        self.deadline = time.monotonic() + self.settings.agent_timeout_seconds
+
+    def remaining(self) -> float:
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise AppError(
+                "execution_limit", "The execution deadline was reached.", 504, False
+            )
+        return remaining
+
+    def reserve(self) -> None:
+        # No await between the check and increment, including parallel tool batches.
+        self.remaining()
+        if self.calls >= self.settings.agent_tool_calls:
+            raise AppError(
+                "execution_limit", "The tool call limit was reached.", 422, False
+            )
+        self.calls += 1
