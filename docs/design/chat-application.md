@@ -159,7 +159,13 @@ Generate the OpenAPI specification from FastAPI routes and Pydantic input,
 success, and error models. Use `/openapi.json` as the machine-readable
 contract, with Swagger UI at `/docs` and ReDoc at `/redoc`, following
 [FastAPI's built-in documentation support](https://fastapi.tiangolo.com/tutorial/first-steps/#openapi).
-These support routes accompany the existing application entry points.
+These support routes are available only through the loopback development entry
+point `app.dev:app`, used by `pnpm dev`. The application factory disables
+documentation by default; development explicitly calls `create_app(enable_docs=True)`.
+Normal startup through `app.main:app`, including `pnpm start` and the production
+image, returns 404 for `/docs`, `/redoc`, `/docs/oauth2-redirect`, and
+`/openapi.json`. Disabling the HTTP endpoints preserves `app.openapi()` for
+build-time schema export and frontend type generation without a running server.
 
 Give `/api/chat` a stable operation identifier, describe its fields and bounds,
 and include representative request, answer, and failure examples. Explicitly
@@ -190,11 +196,12 @@ uses `Cache-Control: no-store` so intermediaries do not reuse a nonce-bearing
 document. Vite serves development HTML separately; these headers apply to
 FastAPI responses and the built application.
 
-The `/docs`, `/redoc`, and `/docs/oauth2-redirect` HTML responses have a separate
-policy. It permits the existing jsDelivr documentation assets, a fresh nonce for
-Swagger's inline initialization, the FastAPI favicon, ReDoc's logo and generated
-styles and blob search worker. Inline scripts remain blocked without a nonce;
-inline styles are permitted only on documentation pages. ReDoc uses system fonts
+The development-only `/docs`, `/redoc`, and `/docs/oauth2-redirect` HTML responses
+have a separate policy. It permits the existing jsDelivr documentation assets,
+a fresh nonce for Swagger's inline initialization, the FastAPI favicon,
+ReDoc's logo, generated styles, and blob search worker. Inline scripts remain
+blocked without a nonce. Inline styles are permitted only on documentation pages.
+ReDoc uses system fonts
 instead of fetching Google Fonts. These permissions do not apply to the app
 page or API responses. Documentation URLs preserve the configured proxy root
 path. Browser checks verify the app can render an answer and its nonce-bearing
@@ -973,12 +980,12 @@ Publishing this document does not establish additional passed checks.
 | --- | --- |
 | Grounded supported answers | Compare search, comparison, aggregation, and multi-tool answers against known SQL results; verify missing-data and unsupported-scope explanations. |
 | Explicit chat contract | Exercise valid input, malformed JSON/history, size bounds, typed success/errors, and separation of concurrent conversations. |
-| Accurate OpenAPI documentation | Inspect the generated chat operation and model references; verify request bounds, success schema, and every documented error status, including custom 422. Check `/docs`, `/redoc`, and `/openapi.json` alongside built frontend serving. |
+| Accurate OpenAPI documentation | Inspect the generated chat operation and model references; verify request bounds, success schema, and every documented error status, including custom 422. Verify development documentation works and `/docs`, `/redoc`, `/docs/oauth2-redirect`, and `/openapi.json` return 404 in production. |
 | Safe database execution | Allow required joins/CTEs/aggregations; reject writes, modifying CTEs, multi-statements, unsafe functions, and unapproved relations. Verify denials using the restricted role directly. |
 | Bounded failure behavior | Simulate provider/database failures, statement timeouts, excessive tool calls, overload, and oversized results; verify cleanup, safe messages, and truncation. |
 | Usable chat | Check pending/duplicate-send prevention, manual retry, reset/history, keyboard composition, focus, small screens, and unsafe Markdown. |
 | Reproducible delivery | Fresh-checkout installs with both lockfiles, app checks, development proxy, clean process shutdown, and built assets served through FastAPI. |
-| Container delivery | Build from a clean context, run through Compose, verify `/`, assets, OpenAPI routes, and chat behavior, then replace the app container and confirm database data remains. Check shutdown, runtime configuration, and exclusion of secrets/datasets from the image. |
+| Container delivery | Build from a clean context, run through Compose, verify `/`, assets, documentation endpoint exclusion, and chat behavior, then replace the app container and confirm database data remains. Check shutdown, runtime configuration, and exclusion of secrets/datasets from the image. |
 | Reproducible schema upgrades | Apply migrations on an empty test database and upgrade a previous revision with representative rows; verify preserved data, repeat-run behavior, one revision head, effective role grants, and snapshot equivalence. |
 | Correct task caching | Change web source/configuration and build-time values to verify invalidation; confirm Python and live integration tasks execute rather than replay cached success. |
 
