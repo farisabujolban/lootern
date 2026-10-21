@@ -51,8 +51,11 @@ test('prevents duplicate sends while pending and renders a plain-text answer', a
     ).toBeVisible()
     fireEvent.submit(input.closest('form')!)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
     expect(fetchMock).toHaveBeenCalledWith('/api/chat', {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: 'Show schema', history: [] }),
     })

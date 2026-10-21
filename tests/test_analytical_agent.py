@@ -168,3 +168,35 @@ def test_api_retains_truncation_even_if_model_omits_it(database: Settings) -> No
         response = client.post("/api/chat", json={"message": "List games"})
     assert response.status_code == 200
     assert ROW_LIMIT in response.json()["limitations"]
+
+
+def test_real_provider_adapter_retains_generated_nested_filter_schema() -> None:
+    from app.analytical_agent import DESCRIPTIONS
+    from app.tool_contracts import TOOL_INPUTS
+    from langchain_google_genai._function_utils import (
+        convert_to_genai_function_declarations,
+    )
+
+    specs = [
+        {
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": DESCRIPTIONS[name],
+                "parameters": contract.model_json_schema(),
+            },
+        }
+        for name, contract in TOOL_INPUTS.items()
+    ]
+    converted = convert_to_genai_function_declarations(specs)
+    declarations = converted[0].function_declarations
+    assert declarations and [item.name for item in declarations] == list(TOOL_INPUTS)
+    parameters = declarations[1].parameters
+    assert parameters and parameters.properties
+    filters = parameters.properties["filters"]
+    assert filters.properties and {
+        "appids",
+        "windows",
+        "released_from",
+        "sort_by",
+    } <= set(filters.properties)

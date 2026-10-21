@@ -21,8 +21,8 @@ from .tool_limits import ToolBudget
 
 DESCRIPTIONS = {
     "get_database_schema": "Inspect complete approved tables, keys and analytical meanings. No arguments.",
-    "search_games": "Search loaded games by literal title substring and structured filters. Lists OR within each family; families AND together.",
-    "execute_sql": "Execute one read-only analytical SELECT within SQL policy v1. Use explicitly public-qualified physical tables. Supports joins, nonrecursive CTEs, aggregates, simple arithmetic and comparisons. No writes, recursive CTEs, windows, custom functions or system catalogs. Decimal cells are exact strings; dates are ISO strings.",
+    "search_games": "Search loaded games by literal title substring and structured filters. Keywords and category names have at most 200 characters; each list has at most 100 values. Lists OR within each family; families AND together.",
+    "execute_sql": "Execute one read-only analytical SELECT within SQL policy v1, at most 16384 UTF-8 bytes. Use explicitly public-qualified physical tables. Supports joins, nonrecursive CTEs, aggregates, simple arithmetic and comparisons. No writes, recursive CTEs, windows, custom functions or system catalogs. Decimal cells are exact strings; dates are ISO strings.",
 }
 SYSTEM_PROMPT = (
     "You are Lootern's database assistant. Use only tool evidence for game facts. "
