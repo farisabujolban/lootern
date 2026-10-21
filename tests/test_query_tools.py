@@ -246,6 +246,61 @@ async def test_effective_access_gate_rejects_untrusted_database_state(
     ), result
 
 
+@pytest.mark.parametrize("tool_name", ["execute_sql", "search_games"])
+async def test_access_gate_rejects_unnest_overload_before_callback(
+    database: Settings, tool_name: str
+) -> None:
+    query = "SELECT count(*) FROM public.game WHERE appid = 100"
+    arguments = (
+        {"query": query}
+        if tool_name == "execute_sql"
+        else {"filters": {"appids": [100]}}
+    )
+    assert (await dispatch(tool_name, arguments, ToolBudget(database)))["ok"]
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("CREATE SCHEMA private")
+        owner.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA private TO {}").format(
+                sql.Identifier(database.reader_user)
+            )
+        )
+        owner.execute("""
+            CREATE FUNCTION private.probe() RETURNS oid
+            LANGUAGE plpgsql IMMUTABLE AS $$
+            BEGIN
+                RAISE EXCEPTION 'unsafe_unnest_callback_executed';
+            END
+            $$
+        """)
+        owner.execute("""
+            CREATE FUNCTION public.unnest(oidvector) RETURNS SETOF oid
+            LANGUAGE SQL IMMUTABLE AS 'SELECT private.probe()'
+        """)
+
+    # Exact overload resolution beats pg_catalog's earlier search_path entry.
+    # EXPLAIN without ANALYZE proves the callback runs during read-only planning.
+    with (
+        psycopg.connect(**database.connection_options()) as reader,
+        pytest.raises(
+            psycopg.errors.RaiseException, match="unsafe_unnest_callback_executed"
+        ),
+    ):
+        reader.execute("SET TRANSACTION READ ONLY")
+        reader.execute("SET LOCAL search_path = pg_catalog, public")
+        reader.execute(
+            "EXPLAIN SELECT 1 FROM pg_catalog.pg_index i WHERE EXISTS "
+            "(SELECT 1 FROM unnest(i.indclass) AS opclass WHERE opclass >= 16384)"
+        )
+
+    result = await dispatch(tool_name, arguments, ToolBudget(database))
+    # The callback raises if invoked. query_error would mean it already ran.
+    assert result["error"]["code"] == "sql_rejected", result
+
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("DROP FUNCTION public.unnest(oidvector)")
+    assert (await dispatch(tool_name, arguments, ToolBudget(database)))["ok"]
+
+
 @pytest.mark.parametrize(
     "index_definition",
     [

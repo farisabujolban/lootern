@@ -65,7 +65,7 @@ SELECT
    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname = 'public' AND c.relname = ANY(%s)
      AND (i.indexprs IS NOT NULL OR i.indpred IS NOT NULL
-          OR EXISTS (SELECT 1 FROM unnest(i.indclass) AS opclass WHERE opclass >= 16384)))
+          OR EXISTS (SELECT 1 FROM pg_catalog.unnest(i.indclass) AS opclass WHERE opclass >= 16384)))
  OR EXISTS (SELECT 1 FROM pg_catalog.pg_statistic_ext s
    JOIN pg_catalog.pg_class c ON c.oid = s.stxrelid
    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
