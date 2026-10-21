@@ -19,24 +19,30 @@ from tests.fakes import SchemaModel
 class ScriptedModel(SchemaModel):
     script: list[AIMessage] = Field(default_factory=list)
     observed: list[ToolMessage] = Field(default_factory=list)
+    tool_choices: list[str | None] = Field(default_factory=list)
+    explain_without_lookup: bool = False
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.observed = [
             message for message in messages if isinstance(message, ToolMessage)
         ]
         self.calls += 1
+        self.tool_choices.append(kwargs.get("tool_choice"))
         assert {tool["function"]["name"] for tool in kwargs["tools"]} == {
             "get_database_schema",
             "search_games",
             "execute_sql",
         }
-        return ChatResult(
-            generations=[
-                ChatGeneration(
-                    message=self.script[min(self.calls - 1, len(self.script) - 1)]
-                )
-            ]
-        )
+        # A provider may answer unsupported questions immediately unless a tool
+        # is required. Simulate both provider behaviors with the same script.
+        index = min(self.calls - 1, len(self.script) - 1)
+        if (
+            self.explain_without_lookup
+            and not self.observed
+            and kwargs.get("tool_choice") != "required"
+        ):
+            index = -1
+        return ChatResult(generations=[ChatGeneration(message=self.script[index])])
 
 
 def tool_call(name: str, arguments: dict[str, Any], count: int = 1) -> AIMessage:
@@ -142,6 +148,83 @@ async def test_multi_tool_grounding_with_real_postgresql(database: Settings) -> 
     assert results[1]["data"]["games"][0]["title"] == "Test Game"
     assert results[2]["data"]["rows"] == [[1]]
     assert all(result["metadata"]["limitations"] for result in results)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "question,explanation",
+    [
+        ("Which DLC belongs to Test Game?", "DLC relationships are unsupported."),
+        (
+            "Rank games by similarity to Test Game.",
+            "Similarity rankings are unsupported.",
+        ),
+    ],
+)
+def test_api_explains_unsupported_questions_after_required_grounding(
+    database: Settings, question: str, explanation: str
+) -> None:
+    from app.factory import create_app
+    from fastapi.testclient import TestClient
+
+    model = ScriptedModel(
+        explain_without_lookup=True,
+        script=[tool_call("get_database_schema", {}), AIMessage(content=explanation)],
+    )
+    settings = database.model_copy(update={"analytical_tools": True})
+    with TestClient(create_app(service=ChatService(settings, model=model))) as client:
+        response = client.post("/api/chat", json={"message": question})
+    assert response.status_code == 200
+    assert response.json()["answer"] == explanation
+    assert model.tool_choices == ["required", None]
+    result = json.loads(model.observed[0].text)
+    assert result["ok"] and len(result["data"]["tables"]) == 15
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("offset", [0, -1])
+async def test_float_byte_boundary_matches_delivered_tool_message(
+    database: Settings, offset: int
+) -> None:
+    import psycopg
+    from app.query_tools import BYTE_LIMIT, DATA_LIMITATIONS
+    from app.tool_contracts import Metadata, SqlColumn, SqlData, Success
+
+    candidate = Success(
+        data=SqlData(
+            columns=[SqlColumn(name="abs", data_type="float8") for _ in range(13)],
+            rows=[[1e-7] * 13],
+        ),
+        metadata=Metadata(
+            returned_rows=1, truncated=True, limitations=[*DATA_LIMITATIONS, BYTE_LIMIT]
+        ),
+    )
+    # Calculate the boundary independently of the production size helper.
+    expected = json.dumps(
+        candidate.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":")
+    )
+    bound = len(expected.encode("utf-8")) + offset
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("INSERT INTO public.game (appid,title) VALUES (101,'Second')")
+    query = (
+        "SELECT abs('1e-7'), abs('1e-7'), abs('1e-7'), abs('1e-7'), abs('1e-7'), "
+        "abs('1e-7'), abs('1e-7'), abs('1e-7'), abs('1e-7'), abs('1e-7'), "
+        "abs('1e-7'), abs('1e-7'), abs('1e-7') FROM public.game"
+    )
+    model = ScriptedModel(
+        script=[tool_call("execute_sql", {"query": query}), AIMessage(content="Done.")]
+    )
+    await analytical_answer(
+        database.model_copy(update={"tool_max_bytes": bound}), model, query
+    )
+    content = model.observed[0].text
+    result = json.loads(content)
+    assert len(content.encode("utf-8")) <= bound
+    if offset == 0:
+        assert content == expected
+        assert result["ok"] and result["metadata"]["truncated"]
+    else:
+        assert not result["ok"] and result["error"]["code"] == "result_too_large"
 
 
 @pytest.mark.integration

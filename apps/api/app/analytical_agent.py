@@ -1,7 +1,6 @@
 """Bounded LangChain tool loop for the opt-in analytical capability."""
 
 import asyncio
-import json
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -14,7 +13,7 @@ from langchain_core.messages import (
 )
 
 from .contracts import AppError
-from .query_tools import DATA_LIMITATIONS, dispatch
+from .query_tools import DATA_LIMITATIONS, dispatch, tool_message_content
 from .settings import Settings
 from .tool_contracts import TOOL_INPUTS
 from .tool_limits import ToolBudget
@@ -26,6 +25,7 @@ DESCRIPTIONS = {
 }
 SYSTEM_PROMPT = (
     "You are Lootern's database assistant. Use only tool evidence for game facts. "
+    "Call a tool before answering, including when explaining unsupported questions. "
     "Inspect the schema before writing analytical SQL. Use search_games for title searches. "
     "Answer in concise plain text. Explain tool failures and limitations honestly. "
     "Do not infer a global total from truncated rows; aggregate in SQL instead. "
@@ -71,13 +71,14 @@ async def analytical_answer(
         for name, contract in TOOL_INPUTS.items()
     ]
     bound = model.bind_tools(schemas)
+    grounding = model.bind_tools(schemas, tool_choice="required")
     messages: list[BaseMessage] = [SystemMessage(SYSTEM_PROMPT), HumanMessage(message)]
 
     async def run() -> str:
         completed = 0
         for _ in range(settings.agent_model_calls):
             budget.remaining()
-            response = await bound.ainvoke(messages)
+            response = await (bound if completed else grounding).ainvoke(messages)
             if not isinstance(response, AIMessage):
                 raise AppError(
                     "invalid_agent_result",
@@ -114,9 +115,7 @@ async def analytical_answer(
                 retain_limitations(result, observed_limitations)
                 messages.append(
                     ToolMessage(
-                        content=json.dumps(
-                            result, ensure_ascii=False, separators=(",", ":")
-                        ),
+                        content=tool_message_content(result),
                         tool_call_id=call["id"],
                     )
                 )

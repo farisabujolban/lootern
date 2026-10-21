@@ -517,6 +517,8 @@ then slicing them. Return at most 50 complete data rows. A bounded extra-row
 probe can distinguish exactly 50 rows from more than 50. Enforce the 64 KiB cap
 on the complete UTF-8 serialized tool envelope, including metadata. If either
 bound omits rows, set `truncated: true` and explain which bound stopped retrieval.
+Byte measurement and model-message delivery use the same JSON serializer,
+including floating-point exponent formatting.
 Stop fetching and release resources once truncation is known. Never split a row,
 cell, or JSON document to fit. If the first row cannot fit, return
 `result_too_large`. Schema lookup requires complete metadata as specified above.
@@ -532,6 +534,9 @@ Apply the adopted metrics, similarity, ranking, price/review, and DLC rules
 linked from the design index. Missing historical observations yield limitations
 rather than invented trends or false zeros. The model may explain unsupported
 questions; it must not invent data or use unregistered tools to bypass policy.
+The first model turn requires a tool call so these explanations can follow a
+grounding lookup. Later turns may answer without another tool call; responses
+that bypass the initial requirement still fail validation.
 
 ### Implemented SQL policy v1
 

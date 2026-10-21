@@ -1,6 +1,7 @@
 """Parameterized search and bounded execution behind validated internal contracts."""
 
 import asyncio
+import json
 import math
 import os
 import sys
@@ -117,7 +118,12 @@ def serialized(result: ToolResult) -> dict[str, Any]:
 
 
 def byte_size(result: ToolResult) -> int:
-    return len(result.model_dump_json().encode("utf-8"))
+    return len(tool_message_content(serialized(result)).encode("utf-8"))
+
+
+def tool_message_content(result: dict[str, Any]) -> str:
+    """Use the same envelope serialization for bounds and model delivery."""
+    return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
 
 async def validate_sql(query: str, budget: ToolBudget) -> None:
