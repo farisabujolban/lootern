@@ -18,7 +18,7 @@ def test_api_openapi_and_custom_validation_errors() -> None:
         async def answer(self, message: str) -> str:
             raise AssertionError("Invalid input must not reach the agent.")
 
-    with TestClient(create_app(service=NoCalls())) as client:
+    with TestClient(create_app(service=NoCalls(), enable_docs=True)) as client:
         for body in (
             {},
             {"message": " "},

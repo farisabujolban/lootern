@@ -359,8 +359,12 @@ pnpm dev
 ```
 
 Open [React](http://127.0.0.1:5173/) and ask which tables and columns are available.
-[Swagger UI](http://127.0.0.1:8000/docs) exposes the same chat endpoint. Only schema
-inspection, empty conversation history, and plain-text answers are implemented.
+[Swagger UI](http://127.0.0.1:8000/docs) exposes the same chat endpoint during
+development. `pnpm dev` starts the API through `app.dev:app`, which explicitly
+enables `/docs`, `/redoc`, `/docs/oauth2-redirect`, and `/openapi.json` on the
+loopback API server. `pnpm start` and the production image use `app.main:app`;
+all four documentation endpoints return 404 there. Only schema inspection,
+empty conversation history, and plain-text answers are implemented.
 
 ### Run the built application in Docker
 
@@ -478,7 +482,8 @@ pnpm api:types:verify
 Commit `apps/web/src/generated/api.d.ts` with related backend/frontend changes;
 regenerate rather than editing declarations. Keep OpenAPI JSON temporary.
 Generation requires both toolchains but no running application, database,
-provider, credentials, or built assets.
+provider, credentials, or built assets. It calls `app.openapi()` directly, so
+production HTTP documentation endpoints remain disabled.
 
 Checking fails for missing or stale output without refreshing it. Recover by
 running `pnpm api:types:generate`, reviewing the diff, adapting request
@@ -927,10 +932,13 @@ also fail.
 The runner's hook verifies that no passive records remain before ZAP reads
 alerts. A missing completion signal also fails, because ZAP's own passive-wait
 timeout can otherwise return success with unprocessed responses.
-No warning-ignore flags or suppressions are configured. The October 20, 2026 local scan
-found three missing security headers, plus an informational app marker; opting in
-currently blocks until findings are reviewed and resolved. Installing this
-check does not change production headers or silently suppress findings.
+No warning-ignore flags or suppressions are configured. The initial October 20,
+2026 scan found three missing security headers, plus an informational app marker.
+FastAPI now sends CSP, anti-clickjacking, and `nosniff` protections on application
+responses. The built page uses a fresh style nonce for Radix; development-only
+API documentation has a separate policy for its CDN assets and generated styles.
+See the [browser security policy](docs/design/chat-application.md#browser-security-headers).
+New findings still block the opted-in scan and require review.
 
 Each run prints its unique ignored `artifacts/zap/<run>/` directory. It contains
 `run.json` with exact image identities, `scanner.log`, `app.log`, and generated
@@ -1064,8 +1072,9 @@ Each integration test uses a newly generated database on the disposable server;
 never point this suite at a developer database.
 
 The image check starts a separate container and verifies the page and referenced
-JavaScript/CSS, `/openapi.json`, `/docs`, `/redoc`, typed invalid-request responses,
-and `/health`, then removes it. It checks non-root execution and absence of
+JavaScript/CSS, typed invalid-request responses, and `/health`, then removes it.
+It requires `/docs`, `/redoc`, `/docs/oauth2-redirect`, and `/openapi.json` to
+return 404 in production. It checks non-root execution and absence of
 owner credentials. Separate starts must fail for missing assets, missing
 reader/provider credentials, and invalid required ports. Only dummy application
 credentials reach the container; the check needs no successful chat request or
