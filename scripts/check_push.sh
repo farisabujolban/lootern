@@ -21,8 +21,19 @@ pnpm secrets:staged
 pnpm secrets:verify
 pnpm secrets:history
 pnpm audit:python
+pnpm audit:javascript
+
+# Independent opt-in source scan, after audits and before tests/builds.
+if [ "${SCAN_CODE:-0}" = 1 ]; then
+    pnpm security:scan
+fi
 pnpm test:coverage
 pnpm build
+
+# Fresh assets are shared, but browser/server/audit runs are never cached.
+pnpm browser:verify
+pnpm test:browser --built
+pnpm test:performance --built
 
 # Remove only this invocation's image tag; test runners clean their containers.
 image="lootern-pre-push:run-$$"
@@ -32,3 +43,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 docker build --tag "$image" .
 uv run --locked --no-sync python scripts/check_image.py "$image"
+
+# Explicit opt-in reuses the built image, before optional vulnerability scanning.
+if [ "${SCAN_ZAP:-0}" = 1 ]; then
+    uv run --locked --no-sync python scripts/scan_zap.py --image "$image"
+fi
+
+# Explicit opt-in scans the same image before the existing EXIT cleanup.
+if [ "${SCAN_IMAGE:-0}" = 1 ]; then
+    uv run --locked --no-sync python scripts/scan_image.py --image "$image"
+fi

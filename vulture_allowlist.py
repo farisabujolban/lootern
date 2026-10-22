@@ -9,12 +9,14 @@ from typing import Any
 dynamic: Any = None
 
 _ = (
-    # FastAPI registers these nested callbacks in app/main.py.
+    # FastAPI registers these nested callbacks in app/factory.py.
     dynamic.invalid_request,
     dynamic.app_error,
     dynamic.unexpected_error,
     dynamic.chat,
     dynamic.health,
+    # FastAPI registers the OAuth redirect callback in app/security.py.
+    dynamic.oauth_redirect,
     # Pydantic reads configuration, serializes fields, and calls validators by name.
     # contracts.py defines the API/schema fields; settings.py defines the source hook.
     dynamic.model_config,
@@ -52,4 +54,8 @@ _ = (
     dynamic.run_manager,
     # Pytest reads the module-level integration marker in tests/test_integration.py.
     dynamic.pytestmark,
+    # FastAPI registers fixture-only routes in tests/browser_server.py.
+    dynamic.reset,
+    dynamic.release,
+    dynamic.state,
 )

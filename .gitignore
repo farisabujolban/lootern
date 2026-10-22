@@ -27,7 +27,7 @@ __pycache__/
 *.swp
 Thumbs.db
 
-# Integration proof-of-concept build and test outputs.
+# Application build and test outputs.
 node_modules/
 dist/
 .turbo/
@@ -37,3 +37,10 @@ dist/
 # Local application coverage reports and measurement data.
 coverage/
 .coverage*
+
+# Local browser and audit reports, including synthetic network traces.
+apps/web/playwright-report/
+apps/web/test-results/
+artifacts/browser/
+artifacts/lighthouse/
+artifacts/zap/

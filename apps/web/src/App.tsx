@@ -45,8 +45,8 @@ export default function App() {
             </header>
             <section className="mt-18.5 mb-8.25 max-[500px]:mt-12.5">
                 <p className="my-[1em] text-xs leading-[1.6] text-footer">
-                    No March catalog is loaded. This page inspects a disposable
-                    fixture schema.
+                    Inspect the database structure. Game search and analysis are
+                    not available yet.
                 </p>
                 <h1 className="my-4.75 text-[clamp(35px,6vw,57px)] leading-[1.1] font-semibold tracking-[-2px]">
                     A first look inside
@@ -55,9 +55,8 @@ export default function App() {
                 </h1>
                 <p className="my-[1em] max-w-133.75 text-base leading-[1.65] font-normal text-description">
                     Ask about the available tables and columns. One agent, one
-                    schema tool, and a real PostgreSQL connection. This demo
-                    uses synthetic data because it is an integration proof of
-                    concept.
+                    schema tool, and a PostgreSQL connection. Answers describe
+                    the schema without reading game records.
                 </p>
             </section>
             <QuestionForm

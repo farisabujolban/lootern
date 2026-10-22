@@ -18,6 +18,37 @@ services:
       retries: 12
       start_period: 10s
 
+  app:
+    profiles: [app]
+    image: lootern:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-steam}
+      LOOTERN_READER_USER: ${LOOTERN_READER_USER:-lootern_reader}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      LOOTERN_READER_PASSWORD: ${LOOTERN_READER_PASSWORD:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-${GEMINI_API_KEY:-}}
+      CHAT_RATE_LIMIT_REQUESTS: ${CHAT_RATE_LIMIT_REQUESTS:-10}
+      CHAT_RATE_LIMIT_WINDOW_SECONDS: ${CHAT_RATE_LIMIT_WINDOW_SECONDS:-60}
+      CHAT_MAX_CONCURRENT_RUNS: ${CHAT_MAX_CONCURRENT_RUNS:-2}
+      CHAT_RATE_LIMIT_MAX_CLIENTS: ${CHAT_RATE_LIMIT_MAX_CLIENTS:-10000}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    stop_grace_period: 15s
+
 volumes:
   postgres_data:
     name: ${POSTGRES_VOLUME_NAME:-lootern_postgres_data}

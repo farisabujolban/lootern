@@ -4,17 +4,17 @@
 
 Lootern is a planned AI-powered Steam game explorer for discovering hidden gems,
 comparing games, and exploring player statistics through natural-language queries.
-Its integration proof of concept connects a React interface to a Python LLM agent
-and PostgreSQL; game search and analysis remain future work.
+Its React interface connects to a Python AI agent and PostgreSQL. Schema
+inspection and catalog migrations are implemented; game search and analysis remain future work.
 
 **Contributors:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
 
-## Integration proof of concept
+## Application
 
-The repository includes a minimal React/FastAPI/LangChain integration using one
-schema tool and an isolated PostgreSQL fixture with one synthetic row.
-Follow the [proof-of-concept setup and commands](experiments/integration-poc/README.md).
-The production game schema and March importer remain unimplemented.
+The React/FastAPI/LangChain application inspects the catalog schema in the
+normal PostgreSQL database. Follow [application setup](#application-setup).
+Alembic implements the [agreed ER diagram](docs/diagrams/README.md#full-proposed-diagram).
+Setup creates an empty schema.
 
 ## Project documents
 
@@ -24,7 +24,7 @@ The production game schema and March importer remain unimplemented.
 - [Full chat design](docs/design/chat-application.md): conversation, tools,
   limits, interface, and container delivery. The
   [minimal integration design](docs/design/database-access.md) explains the
-  narrower implemented proof of concept.
+  implemented schema and database access.
 - [Catalog decision](docs/decisions/002-catalog-source.md): March 2025 cleaned CSV
   as the sole catalog, with [source evidence](docs/catalog-validation/README.md) and a
   [planned import design](docs/design/catalog-import.md). Fronkon JSON is excluded
@@ -44,7 +44,8 @@ lootern/
 ├── apps/
 │   ├── api/                      FastAPI, agent, schema tool, and database access
 │   └── web/                      React/TypeScript/Vite frontend
-├── experiments/integration-poc/   Isolated Compose fixture and Alembic history
+├── alembic.ini                   Application migration configuration
+├── migrations/                   Immutable schema revision history
 ├── package.json                  Root development/build/check/test commands
 ├── pnpm-workspace.yaml
 ├── pnpm-lock.yaml
@@ -53,9 +54,9 @@ lootern/
 ├── uv.lock
 ├── compose.yaml                  Normal project PostgreSQL service
 ├── data/{raw,cleaned}/            Ignored inputs and generated outputs
-├── scripts/                      Data validation and fixture tools
-├── sql/                          Production schema/seed/queries, still placeholders
-├── tests/test_poc.py              Focused backend proof-of-concept tests
+├── scripts/                      Data validation and database maintenance
+├── sql/                          Generated schema and existing seed/query placeholders
+├── tests/test_app.py              Backend API and agent tests
 └── docs/
     ├── decisions/                Catalog and application ADRs
     ├── design/                   Design index, application and data designs
@@ -71,7 +72,7 @@ on disk does not establish a database import.
 
 Cleaning, table mapping, insert generation, and application tools must follow
 the final relational schema and the [March import design](docs/design/catalog-import.md).
-The proof-of-concept Dockerfile and isolated Compose app service are implemented;
+The Dockerfile and root Compose app service are implemented;
 production game analysis remains separate work.
 
 ## Milestones
@@ -125,6 +126,47 @@ assigned review, submit an overall demo rating from 0 to 10 and a comment in
 Canvas Peer Review containing the rating, at least one strength, at least one
 weakness, and at least one suggestion for the proposal.
 
+## Development environment
+
+Supported development environments are macOS, Linux, and WSL 2 on Windows.
+Windows contributors must run repository commands and Git hooks inside WSL 2
+using Linux-installed tools. Native Windows execution is outside the supported scope.
+
+### Windows setup with WSL 2
+
+1. Install WSL with Ubuntu from an administrator PowerShell terminal:
+
+   ```powershell
+   wsl --install -d Ubuntu
+   ```
+
+   Restart if prompted, finish Ubuntu setup, and use `wsl --list --verbose` to
+   confirm Ubuntu uses version 2. To convert an existing Ubuntu installation,
+   run `wsl --set-version Ubuntu 2` from PowerShell.
+2. Install Docker Desktop and select its WSL 2 backend with Linux containers.
+   Under **Settings > Resources > WSL Integration**, enable Ubuntu integration.
+   The schema export and restore checks use `--network host`; they also require
+   Docker Desktop 4.34 or later with **Settings > Resources > Network > Enable
+   host networking** enabled. Apply the settings and restart Docker Desktop.
+3. Clone the repository into Ubuntu's Linux filesystem, for example
+   `~/projects/lootern`. Keep the checkout there for filesystem performance and
+   file-change notifications. See [Docker's WSL 2 guidance](https://docs.docker.com/desktop/features/wsl/best-practices/).
+4. Install Git, uv, Node, and pnpm inside Ubuntu using the versions and locked
+   setup commands in [application setup](#application-setup) and
+   [Git hooks and commit messages](#git-hooks-and-commit-messages).
+   Run all subsequent commands from the repository root in Ubuntu, including
+   dependency installation, Git hook installation, tests, commits, and pushes.
+   Recreate `.venv` and `node_modules` with those setup commands when moving
+   an existing checkout from Windows; use a fresh clone to avoid reusing
+   Windows-installed dependencies.
+5. Confirm `docker info` works from Ubuntu, then follow
+   [first-time database setup](#first-time-setup) and [application setup](#application-setup).
+   Run `pnpm verify:push` from Ubuntu to verify the complete development setup.
+
+See Microsoft's [WSL installation instructions](https://learn.microsoft.com/en-us/windows/wsl/install)
+and Docker's [WSL integration](https://docs.docker.com/desktop/features/wsl/)
+and [host networking instructions](https://docs.docker.com/engine/network/drivers/host/).
+
 ## Run the database
 
 The Docker setup is merged into `main`. It uses the official PostgreSQL
@@ -133,12 +175,9 @@ The Compose project identifier is `lootern`. New installations use
 `lootern_postgres_data`; existing installations can select their current volume
 with `POSTGRES_VOLUME_NAME` in `.env`. Follow the transition steps below before
 starting an existing installation with this configuration.
-This Compose file runs PostgreSQL for the normal project. The separate
-[integration proof of concept](experiments/integration-poc/README.md) has its own
-database and application startup.
-This normal database setup needs no custom image and loads no schema or data
-automatically. The separate proof of concept has a
-[built app image](experiments/integration-poc/README.md#run-the-built-application-in-docker).
+The root Compose file runs PostgreSQL and optionally the built app through its
+`app` profile. Database startup loads no schema or data automatically. Schema
+creation and upgrades run through the explicit [application setup](#application-setup).
 
 For AI-assisted startup, open this repository in Codex and ask to use
 `$run-project`. The manual instructions follow.
@@ -162,7 +201,7 @@ an independent local database and persistent volume.
 
 ```sh
 docker compose config --quiet
-docker compose up -d --wait
+docker compose up -d --wait db
 docker compose ps
 ```
 
@@ -203,45 +242,43 @@ SELECT current_database(), current_user;
 \q
 ```
 
-No application tables exist until the group implements and runs the schema.
+No application tables exist until migrations run.
 This console is suitable for the database demonstration.
 
 ### Run agreed SQL files manually
 
-Once schema, seed data, and queries are implemented, run them in order:
+Use `pnpm db:migrate` to create or upgrade the schema and then regenerate
+`sql/schema.sql` from a fresh temporary database at the exact applied revision.
+The entire file is replaced atomically after generation succeeds. Docker supplies
+the pinned PostgreSQL export client; maintenance needs CREATEDB permission.
+If migration commits but export fails, the command returns nonzero and explicitly
+reports both outcomes. Retry `pnpm db:schema:export` without upgrading again.
+`pnpm db:schema:check` independently rebuilds migration head and checks the
+committed file without modifying it. Both commands clean up only their own scratch
+database. Keep the target server on the pinned PostgreSQL 17.11 version for
+repeatable output and restore compatibility.
+It is not a second schema source for normal setup. If a standalone schema SQL
+submission is required, export it from a clean migrated database, excluding
+Alembic's bookkeeping table. Do not apply both creation paths to one database.
 
-```sh
-docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema.sql
-docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/seed.sql
-docker compose exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/queries.sql
-```
+`sql/seed.sql` and `sql/queries.sql` remain placeholders for later data loading
+and query demonstrations. Catalog/monthly loaders and a seed-loading command
+are deferred. The application starts against an empty migrated schema; schema
+inspection does not establish catalog coverage.
 
-The current SQL files are placeholders. These commands do not reset the
-database; rehearse completed scripts in a dedicated fresh database when needed.
+### Application and maintenance connections
 
-### Connect the future local Python application
-
-Use these connection parameters with the Python PostgreSQL driver:
-
-| Parameter | Value |
-| --- | --- |
-| Host | `127.0.0.1` |
-| Port | POSTGRES_PORT from `.env` (default `5433`) |
-| Database | POSTGRES_DB from `.env` (default `steam`) |
-| User | POSTGRES_USER from `.env` (default `steamdev`) |
-| Password | POSTGRES_PASSWORD from `.env` |
-
-The future application must explicitly load its environment settings;
-Docker Compose's `.env` loading does not load them into local Python.
-The image's bootstrap user has administrative privileges for development.
-Create a separate restricted database role before connecting the LLM's
-read-only query tool.
+The app loads [application settings](#application-settings) and uses the
+restricted `LOOTERN_READER_USER` login. Maintenance commands use
+`POSTGRES_USER` and `POSTGRES_PASSWORD` against the same configured database.
+The local image's bootstrap user has administrative privileges; never use it
+for the agent's queries. `pnpm db:setup` provisions the separate reader.
 
 ### Stop and restart
 
 ```sh
 docker compose down
-docker compose up -d --wait
+docker compose up -d --wait db
 ```
 
 The named volume preserves data across these commands and container
@@ -281,8 +318,8 @@ The tested Compose file is identical across PRs #46, #47, and #49. Tests used
 temporary ports and disposable volumes; they did not migrate the existing
 project database. All test containers and volumes were removed, and existing
 container identities, states, mounts, and volume names were unchanged.
-Production game schema, data imports, and game queries remain unimplemented.
-The separate synthetic integration application is described above.
+These dated checks predate application migrations. Catalog loading and game
+queries remain unimplemented; current application setup follows below.
 
 ### References
 
@@ -290,34 +327,101 @@ The separate synthetic integration application is described above.
 - [Official image tags](https://github.com/docker-library/official-images/blob/master/library/postgres)
 - [Docker Compose environment settings](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/)
 
+## Application setup
+
+Use Node 22.22.0, pnpm 10.29.2, uv, and running Docker. From the repository root:
+
+```sh
+uv sync --locked
+pnpm install --frozen-lockfile
+pnpm db:setup
+pnpm db:migrate
+pnpm db:check
+```
+
+`db:setup` creates a missing root `.env` with generated local passwords. For an
+existing `.env`, it preserves all settings and adds a generated
+`LOOTERN_READER_PASSWORD` only if that setting is absent from the file and
+process environment. It starts only the normal `db` service and provisions the
+restricted reader. Existing reader passwords are never silently changed.
+New reader provisioning needs a maintenance role authorized to create roles.
+
+`db:migrate` explicitly upgrades the configured database and grants SELECT on
+the application's permitted tables. `db:check` verifies the current revision,
+reader permissions, schema metadata, and game count. Zero games is a valid
+empty database, not proof of an import. No command in this sequence loads sample
+rows or the March catalog. Data loading is deferred.
+
+Keep `GOOGLE_API_KEY` or `GEMINI_API_KEY` in the ignored root `.env`, then run:
+
+```sh
+pnpm dev
+```
+
+Open [React](http://127.0.0.1:5173/) and ask which tables and columns are available.
+[Swagger UI](http://127.0.0.1:8000/docs) exposes the same chat endpoint during
+development. `pnpm dev` starts the API through `app.dev:app`, which explicitly
+enables `/docs`, `/redoc`, `/docs/oauth2-redirect`, and `/openapi.json` on the
+loopback API server. `pnpm start` and the production image use `app.main:app`;
+all four documentation endpoints return 404 there. Only schema inspection,
+empty conversation history, and plain-text answers are implemented.
+
+### Run the built application in Docker
+
+After explicit setup and migrations, run:
+
+```sh
+docker compose --profile app config --quiet
+docker compose --profile app up -d --build --wait --wait-timeout 60 app
+```
+
+Open [the built app](http://127.0.0.1:8080/). `APP_PORT` overrides its published
+port. The container uses `db:5432` and the same configured `POSTGRES_DB`; it
+receives only reader/provider credentials. `/health` checks configuration and
+assets, not database contents or provider availability. Startup never migrates,
+seeds, or resets a database.
+
+Replace only the app with `docker compose --profile app up -d --build
+--force-recreate --no-deps --wait app`. Stop only the app with
+`docker compose --profile app stop app`. Preserve existing database volumes.
+
+### Application migration history
+
+`0001_application_schema` creates the initial ER model directly in `public`, with
+revision tracking in `public.alembic_version`. `0002_discovery_fields` adds an
+optional game description and category relationships for future discovery filters.
+`0003_lookup_ids` adds generated integer keys to developers, publishers, genres,
+and tags while preserving names and associations. `0004_review_source_fields`
+adds optional exported review totals and percentages independently of the
+generated count-pair total. Existing rows remain intact. The application has its own
+migration history; earlier integration revisions remain in Git history.
+Existing tables or unknown revision IDs cause migration failure rather than
+an automatic reset or version stamp. Existing databases and volumes are preserved.
+
 ## Application settings
 
-The integration application uses Pydantic Settings with explicit repository paths.
-It loads root `.env`, then `experiments/integration-poc/.env`, then the process
-environment. Later values replace earlier ones, including empty or valueless entries.
-Only the existing uppercase configuration names are read. Unrelated database
-and Compose variables do not configure the application.
+Pydantic Settings reads root `.env`, then process values. Empty process values
+also override file settings. Direct constructor values take precedence. Settings
+use explicit repository paths, independent of the working directory.
 
-A nonempty `POC_READER_PASSWORD` is required. `POC_DB_HOST` defaults to
-`127.0.0.1`, `POC_DB_PORT` defaults to 5443 and must be an integer from 1 to
-65535, and the database remains `lootern_poc`. After merging sources,
-`GOOGLE_API_KEY` takes priority over `GEMINI_API_KEY`; an empty Google key
-allows the `GEMINI_API_KEY` fallback. `GEMINI_MODEL` overrides `gemini-3.5-flash-lite`.
-Empty host and model values use their defaults. Empty or valueless ports fail
-validation. Maintenance commands additionally require `POC_DB_PASSWORD`;
-the app container receives only reader/provider credentials.
+| Setting | Purpose and default |
+| --- | --- |
+| `POSTGRES_DB` | Shared database name, defaults to `steam`; no fixture-name restriction. |
+| `POSTGRES_HOST` / `POSTGRES_PORT` | Host connection, defaults to `127.0.0.1:5433`. Compose overrides these for the app's service network. |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` | Maintenance login, default user `steamdev`. Never passed to the app container. |
+| `LOOTERN_READER_USER` / `LOOTERN_READER_PASSWORD` | Application login, default user `lootern_reader`; nonempty password required. |
 
-Importing the backend requires no credentials. Development can start without
-valid configuration and reports unavailable chat/health while keeping API docs
-accessible. Required built startup rejects missing credentials, invalid settings,
-and missing frontend assets. Settings hide credentials in representations and
-omit input values from validation error text. Do not log raw connection options
-or structured validation error inputs.
+Ports must be integers from 1 to 65535. Empty or valueless ports fail validation.
+The app never falls back to maintenance credentials. After merging sources,
+`GOOGLE_API_KEY` takes priority over `GEMINI_API_KEY`; an empty Google key permits
+fallback. `GEMINI_MODEL` overrides `gemini-3.5-flash-lite`. Empty host/model
+values use their defaults.
 
-Run `uv run --locked pytest tests/test_settings.py` for configuration tests
-without a database or live provider. See the [fixture setup](experiments/integration-poc/README.md)
-and [verification workflow](#git-hooks-and-commit-messages) for startup and
-required checks.
+Importing the backend needs no credentials. Development can start without
+valid configuration and keeps API docs available while reporting unavailable
+chat/health. Required built startup rejects missing credentials, invalid settings,
+and missing assets. Settings hide credentials and validation input values.
+Run `uv run --locked pytest tests/test_settings.py` for configuration checks.
 
 ## Chat admission and deployment
 
@@ -331,7 +435,7 @@ pending button. These are starting defaults, not measured service capacity:
 | `CHAT_MAX_CONCURRENT_RUNS` | 2 active agent runs per process |
 | `CHAT_RATE_LIMIT_MAX_CLIENTS` | 10000 retained client keys |
 
-All values must be positive integers. Set them in the root or fixture `.env`
+All values must be positive integers. Set them in the root `.env`
 or process environment; process values win. Admission settings need no
 provider/database credentials. Invalid values fail startup, including in
 development. The API development task receives shell overrides; the Compose
@@ -378,7 +482,8 @@ pnpm api:types:verify
 Commit `apps/web/src/generated/api.d.ts` with related backend/frontend changes;
 regenerate rather than editing declarations. Keep OpenAPI JSON temporary.
 Generation requires both toolchains but no running application, database,
-provider, credentials, or built assets.
+provider, credentials, or built assets. It calls `app.openapi()` directly, so
+production HTTP documentation endpoints remain disabled.
 
 Checking fails for missing or stale output without refreshing it. Recover by
 running `pnpm api:types:generate`, reviewing the diff, adapting request
@@ -405,7 +510,7 @@ local setup and CI, and uv can download it if needed. Dependencies are
 listed in `pyproject.toml`, with resolved versions committed in `uv.lock`.
 The framework choices from [#41](https://github.com/farisabujolban/lootern/issues/41)
 are recorded in [ADRs 004 through 008](docs/design/README.md#architecture-decisions)
-and implemented in the synthetic integration proof of concept.
+and implemented in the application.
 
 Use Ruff for Python formatting, import sorting, and common error checks:
 
@@ -425,12 +530,14 @@ uv run --locked vulture
 uv run --locked python scripts/verify_python_checks.py
 ```
 
+Ruff's `PTH` rules enforce pathlib alternatives for supported filesystem operations;
+they do not guarantee that filenames, external tools, or scripts work on every OS.
 The Ruff configuration targets Python 3.10-compatible syntax and excludes
 downloaded data and Markdown; SQL is outside these checks. See the
 [verification workflow](#git-hooks-and-commit-messages) for pre-push and CI coverage.
 
-Mypy 2.4.0 checks `apps/api/app`, fixture maintenance in `scripts/poc.py`, the
-image/database/enforcement and security check scripts, fixture migrations, and `tests`.
+Mypy 2.4.0 checks `apps/api/app`, database maintenance in `scripts/database.py`, the
+image/database/enforcement and security check scripts, application migrations, and `tests`.
 It checks untyped function bodies and rejects partial annotations. Application
 functions require annotations, parameterized generics, and typed returns.
 Contracts, settings, the injectable chat service, database options, and tool
@@ -461,8 +568,8 @@ has one S603 exception for its fixed checker modules and temporary fixtures.
 
 The enforcement script verifies valid fixtures first, then requires expected
 diagnostics for invalid application types, untyped function bodies, missing
-annotations, all four dependency violation classes, naming, complexity, security, and
-unused Python code. It removes its temporary application files even on failure.
+annotations, all four dependency violation classes, naming, complexity, security,
+pathlib, and unused Python code. It removes its temporary application files even on failure.
 These checks implement the Python contracts and workflow under ADRs
 [006](docs/decisions/006-use-fastapi.md) and
 [008](docs/decisions/008-use-pnpm-uv-turborepo.md).
@@ -497,14 +604,18 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Stage | Checks |
 | --- | --- |
 | Hook configuration | Pre-commit configuration validation. |
-| Application checks | Generated API-type drift; Python lint, format, types, dependencies, and Vulture; frontend types, lint, and formatting. |
+| Application checks | Generated API-type drift; browser-tooling lint/format; Python lint, format, types, dependencies, and Vulture; frontend types, lint, and formatting. |
 | Enforcement probes | API-type generation, Knip, Python checks, and frontend lint failure cases. Knip also scans workspace dependencies and unused code. |
-| Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python dependency audit. |
+| Security | Staged-secret scan, detection/redaction probes, full-history scan, and locked Python and JavaScript dependency audits. |
+| Optional source security | `SCAN_CODE=1` runs the pinned local Semgrep CE scan. |
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
-| Build and startup | Frontend build, production-image build, and image startup checks. |
+| Build and browser verification | Fresh frontend build; runner/report validation, Playwright/axe, and three Lighthouse runs per profile. |
+| Production startup | Production-image build and image startup checks; `SCAN_ZAP=1` runs a passive HTTP baseline against a disposable instance; `SCAN_IMAGE=1` scans the image with Trivy. |
+
+Tracked text files use LF endings through `.gitattributes`, including generated API types.
 
 Docker must be running. Install the pinned scanner with `pnpm secrets:install`,
-use a full Git checkout, and provide network access for the dependency audit.
+use a full Git checkout, and provide network access for the dependency audits.
 Hooks reuse installed uv, pnpm, and repository-local Gitleaks tools. The runner
 disables automatic uv syncing, including inside Turborepo tasks; prepare
 locked dependencies with the commands above. Docker builds perform their own
@@ -540,6 +651,94 @@ Run the corresponding enforcement probe after changing check configuration.
 [the frontend analysis record](docs/design/frontend-analysis.md) explains its
 scope, reviewed findings, and upgrade checks.
 
+### Browser, accessibility, and performance checks
+
+Playwright 1.64.1 and `@axe-core/playwright` 4.14.0 test the built frontend
+served by a test-only FastAPI application. After the locked installs, provision
+the matching Chromium and a separate pinned Chrome for Testing:
+
+```sh
+pnpm --filter @lootern/web exec playwright install chromium
+pnpm browser:install:chrome
+```
+
+On Linux and WSL 2, provision Chromium system libraries with
+`pnpm --filter @lootern/web exec playwright install --with-deps chromium`.
+The library installation may require administrator access. Use a Linux Node
+installation inside WSL 2. Lighthouse's Chrome for Testing 155.0.8059.84 is
+installed under ignored `.tools/chrome/` by the pinned `@puppeteer/browsers`
+3.2.5 tool. It supports macOS ARM64/x64 and Linux/WSL 2 x64. Google does not
+provide this Chrome build for Linux ARM64, so the full browser/performance push
+suite requires one of those Chrome platforms. No system Chrome is selected
+automatically. An explicit `CHROME_PATH` must report the same pinned version.
+
+Run from the root:
+
+```sh
+pnpm test:browser
+pnpm test:performance
+pnpm browser:verify
+# After changing browser or axe enforcement, using a fresh build:
+pnpm build
+pnpm browser:probe
+```
+
+Standalone browser/performance commands each build their own assets. Pre-push
+builds once, then runs browser/axe and Lighthouse sequentially with `--built`,
+before production-image checks. These tasks run directly without a task cache.
+The synthetic server binds a unique loopback socket, waits up to 30 seconds
+for readiness, and stops its owned processes on completion, failure, timeout,
+or interruption. Missing assets and port collisions fail without reusing an
+existing server. No developer `.env`, provider, or database is used by this
+server; its admission settings explicitly disable dotenv files.
+
+Playwright runs one Chromium worker with no retries at 1280 x 800 and
+375 x 812, using English and UTC. Its tests have a 45-second limit and a
+nine-minute suite limit. Default whole-page axe rules run on the initial,
+empty, whitespace, pending, answer, long-answer, error, and recovered states.
+All violations block the command; no rules or page regions are excluded.
+Keyboard tests check native newlines, submission, focus recovery, and scrolling.
+The main success/error scenarios use the real API route and a synthetic service;
+explicit browser-client tests intercept malformed responses/network failures.
+Unexpected external browser requests fail. `browser:probe` creates and removes
+disposable broken-send and missing-image-description tests and requires both
+to fail. `browser:verify` checks server isolation/lifecycle, resolved Lighthouse
+profile identities, and report validation.
+
+Lighthouse CI CLI 0.15.1 uses locked Lighthouse 13.5.0 and the separately
+provisioned Chrome. It collects three fresh-profile, cold-cache runs each for
+mobile and desktop, sequentially, on the built initial page. Locale, viewport,
+CPU/network simulation, and collection limits are fixed in
+[`lighthouse.config.mjs`](lighthouse.config.mjs). Lighthouse selects the user
+agent matching each profile's form factor. Reports retain individual
+scores, FCP, LCP, TBT, CLS, and per-profile medians. Collection errors, missing
+reports/metrics, missing Chrome, and unreachable pages block pre-push.
+Numeric performance scores remain advisory until a separate budget decision.
+Lighthouse 13 requires Node 22.19 or newer; the pinned setup remains Node 22.22.0.
+Treat reports from Lighthouse 13 as a new baseline when comparing earlier
+Lighthouse 12 scores.
+
+Reports stay local and untracked:
+
+- `apps/web/playwright-report/` contains the latest browser report and axe JSON,
+  including incomplete findings for manual review.
+- `apps/web/test-results/` contains screenshots/traces on failure.
+- `artifacts/browser/` contains per-run server logs, build hashes, commit and
+  machine metadata, and disposable enforcement-probe diagnostics.
+- `artifacts/lighthouse/` contains timestamped profile configurations, JSON/HTML
+  reports, metadata, and summaries. Retain comparable baselines locally; remove
+  old run directories manually when no longer needed.
+
+These directories, browser binaries, and test helpers are excluded from the
+Docker context. No command uploads reports. The existing Python CI workflow
+is unchanged. Automated browser/axe checks do not establish screen-reader
+usability or WCAG conformance, and Lighthouse does not measure AI latency or
+real-user Core Web Vitals. UI-change authors maintain their scenario fixtures
+and record manual keyboard/screen-reader evidence in their PR; repository
+maintainers review runner and tool/browser upgrades. See
+[ADR 012](docs/decisions/012-browser-accessibility-testing.md) and the
+[verification design](docs/design/frontend-analysis.md#browser-accessibility-and-performance-verification).
+
 ## Security checks
 
 After the locked uv and pnpm installs, install Gitleaks once per checkout and
@@ -551,6 +750,9 @@ pnpm secrets:staged
 pnpm secrets:verify
 pnpm secrets:history
 pnpm audit:python
+pnpm audit:javascript
+# After changing audit or push enforcement:
+uv run --locked pytest tests/test_javascript_audit.py tests/test_push_checks.py
 ```
 
 Gitleaks 8.30.0 uses the upstream default rules through `.gitleaks.toml`.
@@ -588,8 +790,244 @@ automatic fixes. The pre-push audit requires network access. A service outage
 or collection failure blocks the push rather than counting as a clean result.
 Advisory results are never Turborepo task outputs or cached proof of a clean audit.
 
-History scans and network-dependent audits stay outside `pnpm check` and
+The root `audit:javascript` wrapper runs [pnpm's built-in audit](https://pnpm.io/10.x/cli/audit)
+`pnpm audit --json --audit-level=low --optional --ignore-registry-errors=false`
+against the shared `pnpm-lock.yaml` from the repository root. It covers every
+workspace package and the root, including production, development, and optional
+dependencies. It prints the complete JSON report with advisory details and paths.
+Low and moderate findings remain visible but do not block pushes; high or critical
+findings do. Missing tools, invalid or incomplete reports, and audit service or
+network errors fail the check. It installs no scanner, changes no dependencies or
+lockfiles, and adds no ignored findings or automatic fixes. Each invocation queries
+the configured registry afresh; no saved report or task cache can satisfy it.
+
+The pins in `package.json` and overrides in `pnpm-workspace.yaml` remediate the
+old Lighthouse CI dependency graph without ignoring advisories. Lighthouse 13.5.0
+and `@puppeteer/browsers` 3.2.5 remove `extract-zip`. The overrides select
+`tmp` 0.2.7 for Lighthouse CI and its editor dependency, and `basic-ftp` 6.2.1
+for proxy support.
+The root `proxy-agent` 8.0.2 provides the browser installer's optional proxy peer;
+Lighthouse CI uses the same version through an override. A package extension
+provides Sentry's required transitive `@opentelemetry/core` peer at its consumer.
+Remove these overrides/extensions when upstream dependencies provide the fixes,
+then rerun the audit and full push suite. The low/moderate policy above still
+applies; these overrides do not suppress findings.
+
+The scoped `uuid` 11.1.1 override fixes Lighthouse CI's buffer-bounds advisory.
+`sprintf-js` 1.0.3 remains through `@lhci/utils` → `js-yaml` 3 → `argparse` 1.
+The audit lists no patched `sprintf-js` release. Forcing `argparse` 2.0.1 makes
+`js-yaml --version` return no version output; upgrading to `js-yaml` 4 would
+remove the `safeLoad` API used by Lighthouse CI. Keep this dependency chain to
+preserve the tooling's existing behavior. Its moderate advisory remains visible
+under the policy above; no advisory exception or suppression is configured.
+
+History scans and network-dependent audits stay outside `pnpm check`, builds, and
 application startup, following [ADR 008](docs/decisions/008-use-pnpm-uv-turborepo.md).
+
+### Optional source scan
+
+`pnpm security:scan` runs Semgrep Community Edition 1.140.0 against the full
+selected current working tree. Install the separate uv tool once on macOS,
+Linux, or inside WSL 2, from the repository root:
+
+```sh
+UV_TOOL_DIR="$PWD/.tools/uv-tools" UV_TOOL_BIN_DIR="$PWD/.tools/bin" \
+  uv tool install --python 3.12 --exclude-newer 2025-10-31 semgrep==1.140.0
+pnpm security:scan
+SCAN_CODE=1 pnpm verify:push
+SCAN_CODE=1 git push
+# Optional source and image scans:
+SCAN_CODE=1 SCAN_IMAGE=1 git push
+# After changing rules, the wrapper, or push integration:
+pnpm security:scan:verify
+uv run --locked pytest tests/test_scan_code.py tests/test_push_checks.py
+```
+
+The dependency cutoff keeps this CLI release compatible with its own tool
+environment. Application dependencies and lockfiles do not include Semgrep.
+The wrapper prefers `.tools/bin/semgrep`, then `semgrep` on PATH, and rejects
+other versions. Pushes never install it. The pinned CLI uses its `--legacy`
+Python frontend with the OSS engine for the tested JSON output contract.
+
+The scan includes maintained Python, TypeScript and TSX sources, tests,
+scripts, migrations, and configuration, including unignored new files.
+It excludes dependencies, caches, builds, datasets, environment files, and
+`apps/web/src/generated/`. Git-ignored untracked files are outside the scope;
+tracked files still participate. Deleted files are absent from this working-tree
+scan. Source symlinks fail instead of silently following outside the repository.
+It does not scan every pushed commit. Commit the intended changes and keep
+the tree clean before pushing.
+
+Selected bytes and checksum-verified local rules are copied to a disposable
+scan directory. Semgrep's default test exclusions and Git/user ignore policies
+are disabled there. The wrapper compares every scanned path with its inventory
+and requires all three source extensions. A Python syntax preflight also catches
+invalid syntax that the engine can otherwise overlook. It rejects empty rules, skipped rules,
+structured errors, parse failures, timeouts, incomplete output, and any finding,
+including warnings. Rule IDs and original file locations appear locally.
+No automatic fixes or suppressions are applied.
+
+The [pinned rule inventory](.semgrep/README.md) records upstream provenance,
+license terms, fixtures, and coverage limits. All rules are local; scanning
+needs no registry access, login, or upload. The child process receives no
+application credentials or account token. Telemetry and version checks are
+disabled, and settings/logs exist only in the temporary directory. Reports
+are not saved in the repository. Every scan runs fresh without Turborepo caching.
+
+`SCAN_CODE=1` runs after dependency audits and before tests/builds; failures
+stop the push. It is independent of `SCAN_IMAGE=1`. Ordinary pushes, `pnpm check`,
+startup, builds, and CI do not require or invoke Semgrep. The
+[source-scan design](docs/design/chat-application.md#optional-local-semgrep-security-analysis)
+owns the acceptance criteria.
+
+### Optional ZAP scan
+
+`pnpm security:zap` builds the current application and runs Zed Attack Proxy
+(ZAP) 2.17.0's passive baseline against a disposable instance. Install Docker
+and pull the pinned official scanner image once on macOS, Linux, or inside WSL 2:
+
+```sh
+docker pull ghcr.io/zaproxy/zaproxy:2.17.0@sha256:5ccfff9a411743ab2615136a2edd7416bec9ce41572fa94e935df38c14adb2b6
+pnpm security:zap
+# Reuse an existing local application image without rebuilding or removing it:
+pnpm security:zap --image lootern:local
+# Reuse the production image built by the pre-push suite:
+SCAN_ZAP=1 pnpm verify:push
+SCAN_ZAP=1 git push
+# All optional security checks:
+SCAN_CODE=1 SCAN_ZAP=1 SCAN_IMAGE=1 git push
+# After changing the runner or push integration:
+uv run --locked pytest tests/test_scan_zap.py tests/test_push_checks.py
+```
+
+The multi-platform digest pins the scanner and bundled add-ons. Pushes never
+pull or update ZAP; the runner fails if that image is missing locally. The
+standalone command builds one fresh app image and removes only its generated
+tag. The hook reuses its existing image after startup checks and before Trivy.
+Only the literal value `1` enables each independent opt-in. Default pushes,
+`pnpm check`, application startup, and CI do not invoke or require ZAP.
+
+The runner creates an internal Docker network, starts the app with fixed fake
+credentials and tracing disabled, and checks readiness inside the app container.
+It publishes no ports, mounts no host files or Docker socket, and loads no
+`.env`. Both containers have no external egress on that network. The target is
+always the owned app, never an arbitrary URL or an existing running service.
+No database container, developer data, or valid provider credential is used.
+Readiness checks serving capability, not database connectivity.
+
+The traditional spider crawls the built anonymous page and discovers linked
+resources for passive response checks. It does not run JavaScript, process or
+submit forms, import OpenAPI, or send chat messages. This scan does not cover
+API operations, authentication, provider/database behavior, deployed TLS, or
+browser interactions. Existing checks cover their own boundaries. See the
+[baseline documentation](https://www.zaproxy.org/docs/docker/baseline-scan/)
+and [ZAP design](docs/design/chat-application.md#optional-local-zap-baseline-scan).
+
+Any baseline warning or failure blocks the opted-in push, including low-risk
+findings. Informational markers that ZAP excludes from its warning count remain
+visible in reports without independently blocking the scan. The wrapper also
+rejects a non-informational JSON alert even if the scanner returns zero. Scanner
+errors, missing or malformed reports, missing target/URL coverage, and timeouts
+also fail.
+The runner's hook verifies that no passive records remain before ZAP reads
+alerts. A missing completion signal also fails, because ZAP's own passive-wait
+timeout can otherwise return success with unprocessed responses.
+No warning-ignore flags or suppressions are configured. The initial October 20,
+2026 scan found three missing security headers, plus an informational app marker.
+FastAPI now sends CSP, anti-clickjacking, and `nosniff` protections on application
+responses. The built page uses a fresh style nonce for Radix; development-only
+API documentation has a separate policy for its CDN assets and generated styles.
+See the [browser security policy](docs/design/chat-application.md#browser-security-headers).
+New findings still block the opted-in scan and require review.
+
+Each run prints its unique ignored `artifacts/zap/<run>/` directory. It contains
+`run.json` with exact image identities, `scanner.log`, `app.log`, and generated
+`report.html` and `report.json`. If startup or scanning fails before report
+creation, only available diagnostics remain. Reports can contain response
+snippets; do not commit or upload them. Remove old report directories explicitly
+when no longer needed. Containers and the network are removed on completion,
+failure, timeout, or catchable interruption. Cleanup failures fail the command.
+An uncatchable kill or daemon failure can leave resources prefixed `lootern-zap-`;
+remove only the names belonging to that run, never prune shared resources.
+
+App readiness is bounded at 60 seconds, spidering at one minute, ZAP startup
+and passive waiting at five minutes each, and the scanner process at twelve
+minutes. A standalone image build has a separate twenty-minute limit. Update
+the scanner digest in `scripts/scan_zap.py` and this setup command together,
+then rerun wrapper tests and a real-engine scan before review.
+
+### Optional image scan
+
+`pnpm docker:scan` builds the root Dockerfile from the current working tree with
+an invocation-specific local tag, prints its image ID, and scans that exact
+runtime image with Trivy 0.75.0. Install Docker and the pinned Trivy binary
+before running it. No tool is installed automatically.
+
+Download the archive for your platform from the immutable
+[Trivy 0.75.0 release](https://github.com/aquasecurity/trivy/releases/tag/v0.75.0).
+The following SHA-256 values come from that release's `trivy_0.75.0_checksums.txt`:
+
+| Platform | Archive | SHA-256 |
+| --- | --- | --- |
+| macOS Apple Silicon | `trivy_0.75.0_macOS-ARM64.tar.gz` | `4a77108cccf8e55c8d6823e1e759939a622277e66cd0daa3c1fc621ed69e4568` |
+| macOS Intel | `trivy_0.75.0_macOS-64bit.tar.gz` | `291edaa9778acbe4693d067b5ad60ee11570e5ac68296e85595417528ca641e4` |
+| Linux / WSL 2 x64 | `trivy_0.75.0_Linux-64bit.tar.gz` | `c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f` |
+| Linux / WSL 2 ARM64 | `trivy_0.75.0_Linux-ARM64.tar.gz` | `a1ee9f6ffb7d112b64ff726a2a0717c21175c1114361391f4a132956751a13b3` |
+
+From the repository root, select the archive from the table, then download and
+verify it before extraction. For example, on Apple Silicon macOS:
+
+```sh
+curl -fL --output /tmp/trivy_0.75.0.tar.gz \
+  https://github.com/aquasecurity/trivy/releases/download/v0.75.0/trivy_0.75.0_macOS-ARM64.tar.gz
+shasum -a 256 /tmp/trivy_0.75.0.tar.gz
+# Compare the complete hash above with the matching table entry before continuing.
+mkdir -p .tools/trivy
+tar -xzf /tmp/trivy_0.75.0.tar.gz -C .tools/trivy trivy
+.tools/trivy/trivy version
+```
+
+On Intel macOS, substitute the macOS-64bit archive. On Linux and WSL 2, use the
+matching Linux archive and `sha256sum` instead of `shasum -a 256`. Run inside
+WSL 2 with Docker integration enabled; use a Linux binary. The scanner prefers
+`.tools/trivy/trivy`, then `trivy` on PATH, and rejects other versions. The
+[upstream installation guide](https://trivy.dev/docs/latest/getting-started/installation/)
+lists other installation options; an unpinned package-manager install may not
+match this repository's required version.
+
+```sh
+pnpm docker:scan
+# Reuse the image already built and tested by the push suite:
+SCAN_IMAGE=1 pnpm verify:push
+SCAN_IMAGE=1 git push
+# After changing scan or push enforcement:
+uv run --locked pytest tests/test_scan_image.py tests/test_push_checks.py
+```
+
+The scan uses only the local Docker image source and vulnerability scanner,
+covering operating-system packages and supported application dependencies in the
+final runtime image. Build stages and the separate PostgreSQL image are outside
+its scope. HIGH/CRITICAL findings fail, including findings without a fix.
+Lower severities do not block this scan. Missing tools, a stopped Docker daemon,
+build failures, database-update errors, and scanner errors also fail. Diagnostics
+remain visible. No packages are fixed and no vulnerabilities are suppressed.
+
+Trivy uses its persistent database and analysis caches, with normal database
+updates enabled, which may require network access. Each invocation scans again;
+there is no saved-report or Turborepo task-cache shortcut. User `TRIVY_*`
+variables, `trivy.yaml`, and `.trivyignore` files do not override this command's
+policy. Docker selection and ordinary proxy settings are retained. No report
+upload, GitHub Actions job, or telemetry is enabled by this command.
+
+The standalone command removes only its generated tag after success, failure,
+or a handled interruption. The opt-in push path scans the push suite's image
+before its existing cleanup, without rebuilding. Scan failure blocks that push.
+Existing images, containers, and database volumes are preserved. Run the scan
+before opening a PR that changes the Dockerfile or dependencies and before
+publishing an image. Ordinary pushes, `pnpm check`, builds, and application
+startup do not require Trivy. The
+[image-scan design](docs/design/chat-application.md#optional-local-image-vulnerability-scan)
+owns the workflow's scope and acceptance criteria.
 
 ## Application tests and production startup checks
 
@@ -603,10 +1041,10 @@ pnpm test:integration
 pnpm test:isolated
 pnpm test:coverage
 pnpm build
-docker build --tag lootern-poc:ci .
+docker build --tag lootern:ci .
 pnpm test:image
 # Or check an existing image tag:
-pnpm test:image lootern-poc:local
+pnpm test:image lootern:local
 ```
 
 `test:unit` runs backend API, agent, and settings tests without a database or
@@ -629,19 +1067,20 @@ both apps through Turborepo without caching. `test:coverage` runs those tests
 with coverage; there is no need to run both for the same verification. Tests
 use deterministic provider substitutes and make no AI provider calls. The
 [integration design](docs/design/database-access.md#minimum-acceptance-checks-and-handoff)
-records fixture migration and role checks. See the
-[fixture instructions](experiments/integration-poc/README.md#fixture-test-boundary)
-for optional use of an explicitly configured disposable test server.
+records migration and role checks. Test data lives under `tests/fixtures/`.
+Each integration test uses a newly generated database on the disposable server;
+never point this suite at a developer database.
 
 The image check starts a separate container and verifies the page and referenced
-JavaScript/CSS, `/openapi.json`, `/docs`, `/redoc`, typed invalid-request responses,
-and `/health`, then removes it. It checks non-root execution and absence of
+JavaScript/CSS, typed invalid-request responses, and `/health`, then removes it.
+It requires `/docs`, `/redoc`, `/docs/oauth2-redirect`, and `/openapi.json` to
+return 404 in production. It checks non-root execution and absence of
 owner credentials. Separate starts must fail for missing assets, missing
 reader/provider credentials, and invalid required ports. Only dummy application
 credentials reach the container; the check needs no successful chat request or
 provider/database connection. Health checks configuration and assets only.
 
-Live AI checks remain manual and opt-in after explicit fixture setup, with the
+Live AI checks remain manual and opt-in after explicit application setup, with the
 tested commit, commands, results, and limitations recorded in the relevant PR.
 The [integration verification boundaries](docs/design/database-access.md#verification-boundaries-and-historical-evidence)
 link dated evidence. See the [verification workflow](#git-hooks-and-commit-messages)
@@ -664,10 +1103,14 @@ for their inclusion in checks and hooks.
 
 ## Dependency updates and pull requests
 
-Dependabot proposes weekly updates for uv-managed Python dependencies and
-GitHub Actions. Review these pull requests, run `pnpm verify:push` locally
+Dependabot proposes weekly updates for pnpm-managed JavaScript dependencies,
+uv-managed Python dependencies, and GitHub Actions, with up to five open
+version-update pull requests per ecosystem. The JavaScript entry uses
+[Dependabot's `npm` ecosystem](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#package-ecosystem)
+at the repository root to cover the workspace manifests and shared `pnpm-lock.yaml`.
+Review these pull requests, run `pnpm verify:push` locally
 on the PR branch, and wait for `lint-and-test` to pass before merging.
-Bots do not run your local hooks. Dependency versions come from `pyproject.toml` and
+Bots do not run your local hooks. Python dependency versions come from `pyproject.toml` and
 `uv.lock`, so Ruff configuration does not duplicate a version constraint.
 
 The recorded branch-protection check found enforcement unavailable for this

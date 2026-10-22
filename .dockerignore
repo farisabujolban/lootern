@@ -27,3 +27,12 @@
 **/.turbo
 **/__pycache__
 **/*.tsbuildinfo
+
+# Browser helpers, browser binaries, traces, and reports stay on the host.
+tests/
+artifacts/
+.tools/
+apps/web/tests/
+apps/web/playwright.config.ts
+apps/web/playwright-report/
+apps/web/test-results/

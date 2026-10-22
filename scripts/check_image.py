@@ -84,7 +84,7 @@ def request(
 
 
 def check_serving(image: str, environment: dict[str, str]) -> None:
-    # Catch images that start but cannot serve built assets, API docs, or typed responses.
+    # Catch missing built assets, exposed developer docs, or broken typed responses.
     with container(image, {**environment, "CHAT_RATE_LIMIT_REQUESTS": "1"}) as name:
         port = docker("port", name, "8000/tcp").rsplit(":", 1)[1]
         base = f"http://127.0.0.1:{port}"
@@ -110,7 +110,7 @@ def check_serving(image: str, environment: dict[str, str]) -> None:
             docker("inspect", "--format", "{{json .Config.Env}}", name)
         )
         require(
-            not any(value.startswith("POC_DB_PASSWORD=") for value in runtime_env),
+            not any(value.startswith("POSTGRES_PASSWORD=") for value in runtime_env),
             "Owner credential reached app.",
         )
         status, headers, page = request(base, "/")
@@ -139,14 +139,11 @@ def check_serving(image: str, environment: dict[str, str]) -> None:
                 require(
                     "text/css" in headers["Content-Type"], "Wrong CSS content type."
                 )
-        status, _, body = request(base, "/openapi.json")
-        require(status == 200, "OpenAPI unavailable.")
-        operation = json.loads(body)["paths"]["/api/chat"]["post"]
-        require(
-            operation["operationId"] == "chat", "Chat operation missing from OpenAPI."
-        )
-        for path in ("/docs", "/redoc"):
-            require(request(base, path)[0] == 200, f"API documentation missing: {path}")
+        for path in ("/docs", "/redoc", "/docs/oauth2-redirect", "/openapi.json"):
+            require(
+                request(base, path)[0] == 404,
+                f"Developer documentation exposed in production: {path}",
+            )
         status, headers, body = request(base, "/api/chat", {"message": " "})
         error = json.loads(body)
         require(
@@ -156,7 +153,8 @@ def check_serving(image: str, environment: dict[str, str]) -> None:
         require(headers["X-Request-ID"] == error["request_id"], "Request IDs differ.")
         check_rate_admission(base)
     print(
-        "Built image passed page, asset, API documentation, validation, and health checks."
+        "Built image passed page, asset, developer-doc exclusion, validation, "
+        "and health checks."
     )
 
 
@@ -195,7 +193,11 @@ def check_failure(
                         value and value in logs
                         for key, value in environment.items()
                         if key
-                        in ("POC_READER_PASSWORD", "GOOGLE_API_KEY", "GEMINI_API_KEY")
+                        in (
+                            "LOOTERN_READER_PASSWORD",
+                            "GOOGLE_API_KEY",
+                            "GEMINI_API_KEY",
+                        )
                     ),
                     "Startup logs exposed a credential.",
                 )
@@ -217,13 +219,13 @@ def check_failure(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("image", nargs="?", default="lootern-poc:ci")
+    parser.add_argument("image", nargs="?", default="lootern:ci")
     args = parser.parse_args()
     # Deliberately fake app-only credentials. No valid chat/provider call is made.
     environment = {
-        "POC_READER_PASSWORD": "ci-reader",
+        "LOOTERN_READER_PASSWORD": "ci-reader",
         "GOOGLE_API_KEY": "ci-no-provider-calls",
-        "POC_DB_PORT": "5432",
+        "POSTGRES_PORT": "5432",
     }
     # Valid reader/provider settings must start without any owner credential.
     check_serving(args.image, environment)
@@ -232,16 +234,18 @@ def main() -> None:
     # Provider credentials must not compensate for an empty reader password.
     check_failure(
         args.image,
-        {**environment, "POC_READER_PASSWORD": ""},
-        "Missing POC_READER_PASSWORD",
+        {**environment, "LOOTERN_READER_PASSWORD": ""},
+        "Missing LOOTERN_READER_PASSWORD",
     )
     # An integer outside the port range must fail even when credentials are valid.
-    check_failure(args.image, {**environment, "POC_DB_PORT": "0"}, "greater_than_equal")
+    check_failure(
+        args.image, {**environment, "POSTGRES_PORT": "0"}, "greater_than_equal"
+    )
     # Nonnumeric ports must fail without echoing their raw value in startup logs.
     check_failure(
         args.image,
-        {**environment, "POC_DB_PORT": "invalid-port-sentinel"},
-        "POC_DB_PORT must be an integer",
+        {**environment, "POSTGRES_PORT": "invalid-port-sentinel"},
+        "POSTGRES_PORT must be an integer",
     )
     # Reader credentials must not allow built startup without a provider key.
     check_failure(

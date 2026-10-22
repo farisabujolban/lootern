@@ -14,8 +14,8 @@ concurrent players.
 The initial contract separates those periods, preserves source identity, and keeps
 unknown values distinguishable from measured zeros. It covers metrics imports
 and query semantics, not catalog adoption, publisher ranking policy, historical
-price/review collection, or the complete schema. Tables and loaders are not yet
-implemented.
+price/review collection, or the complete schema. Application migrations implement
+the tables and constraints; loaders and analytical queries remain unimplemented.
 
 ## Approach and data lifecycle
 
@@ -29,7 +29,8 @@ For an import, the proposed loader would:
 1. Preserve the raw file and identify its source artifact by source name and
    SHA-256 content hash. Reuse that identity for a repeated import.
 2. Parse records in staging and apply the source-specific mappings below.
-   Hold unmatched AppIDs and invalid/conflicting rows for review.
+   Hold invalid/conflicting rows for review. Exclude unmatched AppIDs from
+   PostgreSQL under ADR 011 and retain the original CSV for audit.
 3. Load valid rows under the defined keys and constraints. A repeated file
    must not create duplicate metrics; changed values under an existing monthly
    key require review.
@@ -60,8 +61,8 @@ trends using the adjacent-month rules below. Missing changes are not zero.
 The original 2019 catalog joined 60 of the 98 AppIDs and 4,648 monthly rows.
 The selected March catalog joins 87 AppIDs and 4,738 rows, leaving 11 AppIDs
 and 533 rows unmatched. These are different catalog joins, not conflicting
-measurements. Resolve database treatment under #36 without inventing metadata
-or silently dropping unmatched observations.
+measurements. Follow [ADR 011](../decisions/011-unmatched-player-appids.md): exclude unmatched
+observations from PostgreSQL, preserve the original CSV, and report exclusions.
 
 The [original inspection](https://github.com/farisabujolban/lootern/blob/0f0c7b205b25d33c659298deb84c66e5c1d7e54a/docs/dataset-inspection.md)
 preserves the retired 2019 mappings, query-gap assessment, and normalization
@@ -113,7 +114,7 @@ unless supplied. Release, publication, and acquisition dates cannot substitute
 for observation dates. Preserve coarser source date precision in provenance.
 
 Review game/month conflicts; multiple competing sources require a new key/query
-policy. Resolve unmatched AppIDs under #36 before loading Game foreign keys.
+policy. Apply the accepted [unmatched-AppID exclusion](../decisions/011-unmatched-player-appids.md) before loading Game foreign keys.
 
 ## Entity–relationship (ER) model
 
@@ -240,8 +241,9 @@ Absent months are absent records, not invented zero-player months.
 
 ## Validation and delivery
 
-Source definitions and the Fronkon mapping above have been inspected; executable
-schema/loader/query checks remain proposed. Validate these behaviors before
+Source definitions and the Fronkon mapping above have been inspected. The
+application test suite verifies schema constraints; loader and analytical-query
+acceptance checks remain proposed. Validate these behaviors before
 using metrics in demonstrations:
 
 | Requirement | Proposed acceptance check |
@@ -250,7 +252,7 @@ using metrics in demonstrations:
 | Honest missingness and units | Verify ambiguous zero, missing, unverified, and measured-zero cases independently for average/median; confirm recent fields never enter lifetime columns. |
 | Valid owners and monthly counts | Reject invalid bounds, negative counts, and average > peak; preserve affected raw records for review. |
 | Correct monthly trends | Check adjacent, skipped, and zero-baseline months; missing/undefined changes return NULL. |
-| Traceable coverage | Reconcile loaded, unmatched, invalid, and conflicting rows against staging; answers report usable counts. |
+| Traceable coverage | Reconcile loaded, excluded, invalid, and conflicting rows against the preserved inputs; answers report usable counts. |
 
 Implement approved keys/constraints first, then transformations and example
 queries under #23, #26, #27, #24, #29, and #32. Verify an initial import in an

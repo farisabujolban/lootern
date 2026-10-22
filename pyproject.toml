@@ -50,7 +50,7 @@ package_module_name_map = { numpy = ["numpy"], matplotlib = ["matplotlib"] }
 DEP002 = ["uvicorn"]
 
 [tool.vulture]
-paths = ["apps/api/app", "scripts", "experiments/integration-poc/migrations", "tests", "vulture_allowlist.py"]
+paths = ["apps/api/app", "scripts", "migrations", "tests", "vulture_allowlist.py"]
 min_confidence = 60
 
 [tool.coverage.run]
@@ -72,7 +72,7 @@ output = "coverage/python/coverage.xml"
 python_version = "3.10"
 mypy_path = "$MYPY_CONFIG_FILE_DIR/apps/api"
 explicit_package_bases = true
-files = ["apps/api/app", "scripts/export_openapi.py", "scripts/poc.py", "scripts/check_image.py", "scripts/test_database.py", "scripts/verify_python_checks.py", "scripts/check_secrets.py", "scripts/audit_python.py", "experiments/integration-poc/migrations", "tests"]
+files = ["apps/api/app", "scripts/browser_checks.py", "scripts/browser_probe.py", "scripts/export_openapi.py", "scripts/database.py", "scripts/schema_snapshot.py", "scripts/check_image.py", "scripts/scan_image.py", "scripts/scan_zap.py", "scripts/scan_code.py", "scripts/test_database.py", "scripts/verify_python_checks.py", "scripts/check_secrets.py", "scripts/audit_python.py", "scripts/audit_javascript.py", "migrations", "tests"]
 check_untyped_defs = true
 disallow_incomplete_defs = true
 warn_unused_ignores = true
@@ -91,7 +91,7 @@ line-length = 88
 extend-exclude = ["data", "*.md"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "B", "N", "C90", "S"]
+select = ["E4", "E7", "E9", "F", "I", "B", "N", "C90", "S", "PTH"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -111,4 +111,4 @@ pythonpath = [".", "apps/api"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 addopts = "--strict-markers"
-markers = ["integration: requires the isolated PostgreSQL fixture; never skipped if unavailable"]
+markers = ["integration: requires disposable PostgreSQL; never skipped if unavailable"]

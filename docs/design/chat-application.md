@@ -13,6 +13,7 @@ Technology rationale: [Psycopg 3](../decisions/004-use-psycopg3.md),
 [repository tooling](../decisions/008-use-pnpm-uv-turborepo.md),
 [Alembic migrations](../decisions/009-use-alembic-sql-migrations.md), and
 [container delivery](../decisions/010-containerize-built-application.md).
+Analytical SQL policy: [ADR 013, pglast validation before restricted execution](../decisions/013-validate-analytical-sql-with-pglast.md).
 
 ## Scope and current behavior
 
@@ -21,12 +22,11 @@ describes natural-language game discovery, comparisons, player statistics,
 and similarity using genres and tags. These functions share the chat entry
 point. Database tools are internal Python functions, not public endpoints.
 
-The [minimal integration proof of concept](database-access.md) now connects
-React, FastAPI, a LangChain AI agent, Psycopg, and an isolated PostgreSQL fixture.
-It implements schema inspection, typed requests, fixture migrations, and the
-pnpm/uv/Turborepo workflow. Its [verification boundaries](database-access.md#verification-boundaries-and-historical-evidence)
-link dated checks without treating them as current test results. It accepts
-empty history and returns plain-text answers.
+The [database integration](database-access.md) connects React, FastAPI, a
+LangChain AI agent, Psycopg, and the configured PostgreSQL database. It implements
+schema inspection, typed requests, catalog migrations, and the pnpm/uv/Turborepo
+workflow. Its [verification boundaries](database-access.md#verification-boundaries-and-historical-evidence)
+link dated checks. The current app accepts empty history and returns plain text.
 The chat page uses Tailwind CSS through Vite and selected shadcn/ui Button,
 Textarea, ScrollArea, and Alert components with charcoal panels and gold
 accents. Its checks validate utility classes
@@ -34,10 +34,9 @@ and formatting, including class lists in `cn()` and `cva()`.
 
 This document describes the expanded application. Search, analytical SQL,
 conversation history, and Markdown answers remain implementation work.
-The fixture now also runs in one FastAPI/React image under
-ADR 010; production database setup and full application delivery remain future work. Production SQL is still a
-placeholder and no March loader exists. Proposed contracts and limits below
-must not be confused with the narrower proof-of-concept behavior.
+The app runs in one FastAPI/React image under ADR 010. Root Alembic revisions
+create the catalog schema; no March loader, game search, or analytical query
+tool is implemented. The selected tool contracts below describe future behavior.
 
 The initial design covers one chat page, read-only database analysis,
 browser-memory conversation history, and local startup. Separate game pages,
@@ -161,7 +160,13 @@ Generate the OpenAPI specification from FastAPI routes and Pydantic input,
 success, and error models. Use `/openapi.json` as the machine-readable
 contract, with Swagger UI at `/docs` and ReDoc at `/redoc`, following
 [FastAPI's built-in documentation support](https://fastapi.tiangolo.com/tutorial/first-steps/#openapi).
-These support routes accompany the existing application entry points.
+These support routes are available only through the loopback development entry
+point `app.dev:app`, used by `pnpm dev`. The application factory disables
+documentation by default; development explicitly calls `create_app(enable_docs=True)`.
+Normal startup through `app.main:app`, including `pnpm start` and the production
+image, returns 404 for `/docs`, `/redoc`, `/docs/oauth2-redirect`, and
+`/openapi.json`. Disabling the HTTP endpoints preserves `app.openapi()` for
+build-time schema export and frontend type generation without a running server.
 
 Give `/api/chat` a stable operation identifier, describe its fields and bounds,
 and include representative request, answer, and failure examples. Explicitly
@@ -175,6 +180,33 @@ Keep the specification generated from code. Do not maintain a second manual
 schema beside the implementation. OpenAPI describes the HTTP boundary; SQL
 permissions, agent grounding, and other behavioral rules still require tests.
 Serve the documentation routes independently of frontend static-file handling.
+
+### Browser security headers
+
+FastAPI responses include `X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, and an enforced Content Security Policy. The default
+policy permits same-origin resources, blocks object embeds and document base
+changes, prohibits framing through `frame-ancestors 'none'`, and limits form
+destinations to the same origin. Headers also cover static assets, validation,
+admission rejections, missing resources, and unexpected errors.
+
+The built app allows no inline scripts or unrestricted inline styles. Each HTML
+response gets a fresh style nonce exposed through a `csp-nonce` meta element;
+the Radix ScrollArea viewport passes it to its generated style element. HTML
+uses `Cache-Control: no-store` so intermediaries do not reuse a nonce-bearing
+document. Vite serves development HTML separately; these headers apply to
+FastAPI responses and the built application.
+
+The development-only `/docs`, `/redoc`, and `/docs/oauth2-redirect` HTML responses
+have a separate policy. It permits the existing jsDelivr documentation assets,
+a fresh nonce for Swagger's inline initialization, the FastAPI favicon,
+ReDoc's logo, generated styles, and blob search worker. Inline scripts remain
+blocked without a nonce. Inline styles are permitted only on documentation pages.
+ReDoc uses system fonts
+instead of fetching Google Fonts. These permissions do not apply to the app
+page or API responses. Documentation URLs preserve the configured proxy root
+path. Browser checks verify the app can render an answer and its nonce-bearing
+style while rejecting an injected script.
 
 ### Generated frontend types and validation
 
@@ -330,58 +362,207 @@ DoS or distributed DoS protection.
 
 ## Tool contracts and database boundary
 
-Use validated Python input models and one tool-result envelope. Success
-contains `data` and `metadata`, including returned row count, truncation,
-and applicable coverage limitations. Failure contains a stable code and a
-safe message. Unexpected exceptions reach the API handler; known SQL-policy,
-timeout, and query errors return typed tool failures.
+This section records the selected approach for
+[#42](https://github.com/farisabujolban/lootern/issues/42) for teammates implementing
+and reviewing the tools. Use Pydantic contracts, direct parameterized search,
+pglast SQL validation, configurable hard execution limits, and automated contract
+and PostgreSQL tests. The specification remains broader than the implementation.
+Current schema lookup returns `SchemaResult`; it does not yet use the common
+envelope below. Search, analytical SQL, and pglast remain unimplemented.
+
+[ADR 013](../decisions/013-validate-analytical-sql-with-pglast.md) owns the SQL
+policy's lasting rationale and rejected alternatives. [ADR 004](../decisions/004-use-psycopg3.md)
+already selects direct Psycopg queries; [ADR 005](../decisions/005-use-langchain.md)
+retains these three internal tools. This design extends those decisions without
+changing the framework or exposing public database-tool endpoints.
+
+### Typed inputs, results, and errors
+
+Define tool inputs and outputs with Pydantic models in the backend. Reject extra
+fields and inappropriate type coercion, and validate semantic rules explicitly.
+Generate the agent-facing JSON Schemas from these models. Do not maintain a
+second handwritten machine-readable schema. Validate tool results before giving
+them to the model. Schema generation does not replace runtime validation.
 
 | Tool | Inputs | Success behavior |
 | --- | --- | --- |
-| `get_database_schema()` | None | Approved tables, columns, types, keys, relationships, and documented analytical meanings from the implemented schema. |
-| `search_games(keywords, filters)` | Optional keywords and a validated filter object | Parameterized SQL returns bounded game records with Steam AppIDs and relevant metadata. |
-| `execute_sql(query)` | One SQL string | Validated analytical query returns column names, JSON-compatible rows, and truncation metadata. |
+| `get_database_schema()` | Empty object; no caller-selected schema or table names. | `data.tables` describes all approved tables, columns, types, nullability, keys, relationships, and analytical meanings. |
+| `search_games(keywords, filters)` | Optional keyword string and a typed filter object, defaulting to no filters. | `data.games` contains one record per matching Steam AppID, with title, release date, and nullable platform booleans. |
+| `execute_sql(query)` | One nonblank SQL string, subject to bounded parser input. | `data.columns` contains ordered column names and types; `data.rows` contains corresponding ordered cell arrays. Arrays preserve duplicate SQL column labels. |
 
-Define filter names, types, ordering, and combinations against the finalized
-schema under [#42](https://github.com/farisabujolban/lootern/issues/42).
-Reject unknown filters and sort keys. Bind values separately; map any dynamic
-identifier or sort direction through application allowlists. Normalize SQL
-NULL to JSON null, dates to ISO strings, and exact decimal values to strings.
-Do not silently convert missing values to zero.
+Use a discriminated result with `ok: true`, typed `data`, and `metadata` for
+success, or `ok: false` and `error: {code, message, retryable}` for failure.
+Success metadata contains `returned_rows`, `truncated`, and `limitations`.
+`returned_rows` counts returned game/query rows; it is null for schema metadata.
+An empty successful search has zero rows and `truncated: false`. It is not an
+error or evidence that a game does not exist outside this dataset.
 
-For generated SQL, require a PostgreSQL-aware parser and fail closed on
-unsupported syntax. Permit one SELECT query, including approved read-only
-CTEs, joins, and aggregations. Inspect nested statements and expressions;
-reject data-modifying CTEs, multiple statements, SELECT INTO, row-locking
-clauses, unapproved relations, and unapproved function calls. Restrict casts
-and operators to approved types and implementations as well. A SELECT prefix
-or keyword denylist alone is insufficient.
+Normalize SQL NULL to JSON null, dates and timestamps to ISO strings, and exact
+decimal values to strings. Reject unsupported result types with a typed failure.
+Do not substitute zero for missing data. Document serialization in the generated
+models and test it independently of answer wording.
 
-Execute accepted queries in a
-[read-only transaction](https://www.postgresql.org/docs/current/sql-set-transaction.html)
-with database-enforced statement timeout and a fixed search path. Read-only
-transactions are another control, not proof that arbitrary functions are
-safe. Under [#43](https://github.com/farisabujolban/lootern/issues/43), provision
-a separate role with access only to approved application relations. Verify
-its effective privileges, including inherited and PUBLIC grants, before
-connecting the agent. Do not use Docker bootstrap credentials for these tools.
+| Tool error code | Meaning and handling |
+| --- | --- |
+| `invalid_arguments` | Invalid input, unknown filter, or invalid bounds. Do not execute SQL. |
+| `schema_unavailable` | Required schema metadata is missing or inconsistent. Return migration guidance without a partial successful schema. |
+| `sql_rejected` | Parsing or policy validation failed. Return a safe reason category without executing the statement. |
+| `query_error` | An accepted statement failed in PostgreSQL. Roll back and return a safe category, without raw database diagnostics. |
+| `database_timeout` | PostgreSQL stopped the statement. Roll back and release the connection. |
+| `result_too_large` | Required metadata or one complete row cannot fit the result bound, or a result type cannot be serialized. Return no malformed or silently shortened row. |
+| `database_unavailable` | Required database access failed. End the chat request with its existing service-unavailable response. |
 
-Bound result retrieval by rows and serialized bytes. Detect and label
-truncation instead of presenting partial rows as the entire catalog. Query
-aggregation should occur in PostgreSQL, rather than computing global totals
-from a truncated list. Roll back failed transactions and release connections.
+Argument, policy, query, and oversized-result errors are non-retryable for an
+unchanged call. A revised call may consume another tool slot while time remains.
+Do not automatically replay timed-out queries. Temporary database unavailability
+may be marked retryable for a later manual request. Unexpected exceptions reach
+the API's generic error handler. Tool failures must not become successful empty
+results or expose stack traces, SQL text, credentials, or source payloads.
 
-Schema and tool descriptions must match actual supported data. Apply the
-adopted metrics, similarity, ranking, price/review, and DLC rules linked from
-the design index. Pending data proposals do not establish available features.
-Missing historical observations must yield an explicit limitation rather than
-invented trends or a false zero.
+### Schema inspection and analytical meanings
+
+Retain live introspection of the explicit application relation allowlist in
+`app/schema.py`, supplemented by maintained descriptions from the
+[database design](database-access.md), [metrics contract](metrics.md), and
+[price/review scope](price-review-comparison.md). Metadata describes supported
+fields and known limitations; it does not certify that observations are loaded.
+Exclude unrelated relations, sample rows, and maintenance objects.
+
+Return the complete approved schema or a typed failure. The 50-row data limit
+does not cut tables, columns, or constraints from schema lookup. Its serialized
+envelope still obeys the byte limit. If it cannot fit, fail explicitly and revise
+the metadata contract before enabling a larger schema. Static descriptions alone
+were rejected because they can drift; unrestricted introspection was rejected
+because it exposes objects outside the tools' analytical scope.
+
+### Parameterized game search
+
+Use application-written SQL through Psycopg under ADR 004. Bind every input value
+separately. Map identifiers and sort direction through application allowlists;
+neither the user nor the model supplies SQL fragments. Initial keyword matching
+is a literal case-insensitive substring of `game.title`. Trim surrounding
+whitespace, treat empty keywords as absent, and escape `%`, `_`, and the escape
+character before adding application-owned substring wildcards. Parameter binding
+prevents values from becoming SQL syntax; it does not define wildcard semantics.
+
+The initial filter vocabulary follows implemented keys and fields:
+
+| Filter | Validation and combination |
+| --- | --- |
+| `appids` | Nonempty list of positive Steam AppIDs when supplied. Match any listed AppID. |
+| `genre_ids`, `tag_ids`, `developer_ids`, `publisher_ids` | Nonempty lists of positive lookup IDs. Match any ID within each list. |
+| `category_names` | Nonempty list of trimmed, nonblank exact category names, following the implemented name key. |
+| `windows`, `mac`, `linux` | Optional booleans. Omission means no restriction; false requires a known false value. |
+| `released_from`, `released_to` | Inclusive ISO calendar-date bounds on `release_date`; lower must not exceed upper. |
+| `sort_by`, `sort_direction` | `title`, `release_date`, or `appid`; `asc` or `desc`. Default to title ascending. |
+
+Combine supplied filter families and keywords with AND. Lists use OR within
+their own family. Reject supplied empty lists and unknown keys. Deduplicate list
+values, and use EXISTS-style association filters so joins do not duplicate games.
+An unknown lookup ID/name yields no matches for that value. Unknown database
+values do not satisfy a boolean or date constraint. Use NULLS LAST for nullable
+sort fields and ascending AppID as the final tie-breaker. Initial search has no
+pagination or caller-controlled result cap.
+
+Generate bounded list lengths and string bounds in the Pydantic schemas and test
+their boundaries before registration. Price/free-to-play filters and derived
+rankings are excluded until their source meanings and rules are resolved under
+the linked data designs and #40. Do not infer currency or free-to-play status
+from an unresolved source value. Fuzzy matching and relevance ranking are
+deferred because they add matching, indexing, and ranking rules without measured
+need in the initial title search.
+
+### Analytical SQL validation and execution
+
+Use pglast and the allowlist policy in ADR 013. Pin and verify parser/server
+compatibility and dependency distribution requirements before registering
+`execute_sql`. Check a SQL byte-length bound before parsing, bound parser
+execution, and reject excessive syntax-tree size or nesting before traversal.
+Test each boundary before enablement. Tree checks happen after parsing and do
+not bound the parse phase; a database statement timeout does not bound parser work.
+
+Permit one SELECT query, including supported read-only CTEs, joins, and
+aggregations. Traverse all nested statements and expressions. Reject multiple
+statements, data-modifying CTEs, SELECT INTO, row locks, recursive CTEs, utility
+commands, unsupported nodes, and access outside the approved relations. Resolve
+CTE names and aliases by scope rather than treating them as physical tables.
+Initial execution accepts approved public application tables and reviewed
+built-in scalar/aggregate operations over their supported types.
+
+Maintain a versioned policy inventory of allowed syntax nodes, relations,
+function signatures, operators, and casts beside the validator. Start with only
+operations needed by representative approved questions. Verify actual PostgreSQL
+object resolution, including overloads and implicit casts; a familiar function
+name or a parsed SELECT is not proof of safety. Exclude user-defined functions,
+types, operators, casts, and extensions unless a later reviewed policy explicitly
+supports them. Execute the exact validated statement without a permissive retry
+or transformation that could change its meaning.
+
+Use a [read-only transaction](https://www.postgresql.org/docs/current/sql-set-transaction.html),
+a fixed search path with trusted built-ins first, explicit application relation
+resolution, and database-enforced timeouts. Reuse reader provisioning, but extend
+the effective-access checks under [#43](https://github.com/farisabujolban/lootern/issues/43)
+for the broader tool. Check inherited/PUBLIC grants, accessible unrelated objects,
+and ability to create objects or temporary relations that could affect resolution.
+Keep owner credentials out of the application. Existing schema-reader checks
+alone do not establish this execution boundary.
+
+### Bounded retrieval and answer grounding
+
+Retrieve incrementally with a bounded cursor, rather than fetching all rows and
+then slicing them. Return at most 50 complete data rows. A bounded extra-row
+probe can distinguish exactly 50 rows from more than 50. Enforce the 64 KiB cap
+on the complete UTF-8 serialized tool envelope, including metadata. If either
+bound omits rows, set `truncated: true` and explain which bound stopped retrieval.
+Stop fetching and release resources once truncation is known. Never split a row,
+cell, or JSON document to fit. If the first row cannot fit, return
+`result_too_large`. Schema lookup requires complete metadata as specified above.
+
+Compute global totals and aggregations in PostgreSQL before retrieval. The agent
+must not calculate a catalog-wide total from a truncated game list. Respect an
+explicit query LIMIT as part of the question's SQL semantics, and explain that a
+requested subset does not establish total coverage. SQL errors roll back the
+transaction; success, timeout, cancellation, and truncation all release cursors
+and connections. Calls within one answer still do not share a database snapshot.
+
+Apply the adopted metrics, similarity, ranking, price/review, and DLC rules
+linked from the design index. Missing historical observations yield limitations
+rather than invented trends or false zeros. The model may explain unsupported
+questions; it must not invent data or use unregistered tools to bypass policy.
+
+### Local alternatives and documentation ownership
+
+The following alternatives are rejected for the current scope. Revisit them if
+the stated requirements change. ADR 013 owns the separate parser/execution
+comparison, and ADR 004 owns the database-query abstraction comparison.
+
+| Choice retained here | Alternatives rejected for now and reason |
+| --- | --- |
+| Pydantic contracts and generated JSON Schemas | Loose dictionaries/descriptions lack a consistent enforced contract. Independent handwritten JSON Schemas duplicate Python validation without a separate-language service requirement. |
+| Parameterized search and simple title matching | Model-generated SQL for ordinary search adds unnecessary variability. Fuzzy search and advanced ranking add unneeded initial matching rules. ORM/query-builder application queries remain excluded under ADR 004. |
+| Configurable hard execution bounds | Adaptive complexity-based budgets add estimation and tuning before workload evidence exists. Browser-only timeouts and row-only bounds do not bound server work or serialized output. |
+| Contract tests and isolated PostgreSQL tests | Mocks alone cannot establish database permissions, timeouts, or SQL behavior. Manual/live-model checks alone are not repeatable acceptance evidence. |
+| Extend this design and add ADR 013 | A second tool design would duplicate existing ownership. Issue-only documentation is harder to discover and maintain. Detailed contracts in an ADR mix changeable behavior with lasting rationale. |
+
+This design owns the tool behavior, contracts, limits, and acceptance plan.
+[The design index](README.md) links it and ADR 013. Existing ADRs remain historical
+records; this policy extends them rather than superseding their framework choices.
+Future implementation generates machine-readable schemas from code and updates
+this human-readable contract when behavior changes. Repository documentation does
+not establish that the planned tools are implemented or enabled.
 
 ## Proposed execution bounds
 
-These defaults are starting configuration proposals, not measured service
-targets. Verify them against representative questions before integration.
-Backend enforcement is authoritative; frontend restrictions improve feedback.
+For the expanded three-tool agent, select configurable hard limits with initial
+defaults of 8 tool calls, 5 seconds per statement, 50 data rows/64 KiB per tool
+result, and a 60-second request deadline. These are implementation targets rather
+than measured service targets. Current schema-only behavior still has one tool
+call, two model calls, and a 30-second deadline. This document does not change
+those running defaults. Other expanded chat bounds below remain proposals.
+
+Validate settings at startup and enforce them in the backend; frontend bounds
+provide feedback. Verify representative questions before enabling the expanded
+agent, then tune defaults using measured duration, returned size, and tool counts.
 
 | Boundary | Initial proposal |
 | --- | --- |
@@ -390,18 +571,65 @@ Backend enforcement is authoritative; frontend restrictions improve feedback.
 | HTTP JSON body | 64 KiB, enforced before unbounded body parsing. |
 | Agent tool calls | At most 8 per request, including rejected calls. |
 | Database statement | 5 seconds, through PostgreSQL `statement_timeout`. |
-| Tool result | At most 50 rows and 64 KiB serialized data. |
+| Tool result | At most 50 data rows and 64 KiB for the complete serialized envelope; schema metadata must be complete. |
 | Final answer | At most 16,000 characters, plus at most 10 limitations of 512 characters each. |
 | Agent request | 60-second backend deadline; 70-second browser timeout. |
 | Concurrent agent runs | Use the implemented admission policy described above. |
 
-Use the remaining request deadline for provider waits and tool execution.
-Meter calls before dispatch; a framework recursion setting alone does not
-define the application's tool budget. Disable hidden automatic provider
-retries initially, and verify the integration obeys configured timeouts.
-Limits must stop new work and trigger resource cleanup. PostgreSQL's
+Use a monotonic backend deadline for provider waits, connections, validation,
+database execution, retrieval, and serialization. Cap each statement by the
+smaller of five seconds or the remaining request budget, and enforce the outer
+deadline during retrieval as well. Meter calls before argument validation and
+dispatch, including each call in a parallel batch; reserve slots atomically so
+concurrency cannot exceed the budget. A framework recursion setting alone does
+not define the application's tool budget. Stop new calls at exhaustion and
+return the defined non-retryable `execution_limit` response. Keep provider retries
+disabled, verify configured timeouts, and bound model-only loops as well as tool
+calls. Set and test the expanded model-call cap before replacing the current
+two-call schema-only flow. Limits must trigger resource cleanup. PostgreSQL's
 [statement timeout](https://www.postgresql.org/docs/current/runtime-config-client.html)
 bounds database execution independently of browser behavior.
+
+### Tool acceptance and rollout
+
+Use automated Pydantic/contract tests and isolated PostgreSQL integration tests
+as the primary verification. A deterministic model substitute checks orchestration;
+live-model checks remain optional, supplementary, and explicitly opt-in. Follow
+the existing [disposable database boundary](database-access.md#seeds-and-test-fixtures).
+No check may reset developer data, change volumes, or require real catalog loading.
+
+| Boundary | Required evidence before enabling the relevant tool |
+| --- | --- |
+| Contracts | Generated schemas agree with runtime validation; reject extra fields, wrong types, invalid dates and ranges, and oversized inputs. Validate success/failure distinction, duplicate SQL labels, null/date/decimal serialization, and safe errors. |
+| Search | Known fixture results for keywords, literal wildcard characters, injection-shaped values, each filter, AND/OR combinations, NULL semantics, missing lookup IDs, association deduplication, and deterministic ties. |
+| Schema | Live keys/types agree with migrations and maintained meanings; hidden objects are excluded; missing required tables and oversized metadata fail explicitly. |
+| SQL policy | Supported SELECTs, joins, CTEs, and aggregations return known results. Reject writes, nested modifying CTEs, multiple statements, SELECT INTO, locks, recursive CTEs, unsafe functions, unapproved objects/operators/casts, and unknown nodes. Check aliases, quoted names, and name resolution. |
+| PostgreSQL permissions | Test the reader directly as well as through tools. Verify read-only behavior, permitted relation access, denied writes/creation, hidden unrelated objects, inherited/PUBLIC privileges, and trusted object resolution. |
+| Bounds and cleanup | Test 50 versus 51 rows, exact and exceeded UTF-8 byte bounds, a single oversized row, parser size/depth bounds, five-second statement cancellation, remaining deadlines, eight versus nine calls including rejected/parallel calls, model-only loops, and cleanup after failures or cancellation. |
+| Grounding | Deterministic multi-tool answers agree with known SQL and retain truncation, unknown measurements, snapshot periods, and unsupported-scope limitations. Empty data does not become a fabricated answer. |
+
+First implement the models, generated schemas, and parameterized search against
+synthetic fixtures. Next verify the pinned parser, policy inventory, serialization,
+and expanded effective-reader checks. Register search only after its checks pass;
+register `execute_sql` only after its parser and permission checks pass. Replace
+the forced single-schema-call agent flow and enable the expanded budgets only
+after deterministic orchestration, bounded-failure, and built-application checks
+pass together. Review interface/error changes through the existing generated API
+type workflow when the HTTP boundary changes.
+
+Before SQL enablement, fix and test the remaining bounded-input and policy details:
+keyword/list/query sizes, syntax-tree depth/node limits, exact built-in signatures,
+and the expanded model-call cap. These are explicit implementation gates, not
+permission to accept unspecified syntax. Record obtained results in the relevant
+PR with its tested commit and limitations. This document specifies tests and
+does not report them as passed.
+
+Deliver application changes independently of explicit migrations and data imports.
+If the broader tools fail validation, retain the working schema-only agent and
+its current limits. Do not automatically substitute another parser or weaken the
+policy. Roll back with a matching schema-compatible application image if an
+enabled tool later fails; preserve the database and prior image. Startup and
+rollback never migrate, reload, or reset catalog data.
 
 ## React and shadcn/ui interface
 
@@ -413,7 +641,7 @@ Build the conversation, message rendering, and request state in
 for input, ScrollArea for the conversation, and Alert for failures or context
 limitations. A second shared UI package is unnecessary for one frontend.
 
-The proof of concept now uses these four controls for submission, question
+The application uses these four controls for submission, question
 input, bounded answer scrolling, and failure/limitation messages. Shared source
 is in `components/ui/`; `components/chat/` owns the question form and schema
 answer layout. Short answers take their natural height; long answers scroll
@@ -468,11 +696,9 @@ apps/
     app/      # API, agent, tools, database access, settings, and admission
     package.json
 tests/        # Backend unit and PostgreSQL integration tests
-experiments/integration-poc/
-  migrations/ # Isolated fixture revisions
-  alembic.ini
-  compose.yaml
-sql/          # Production schema, seed, and query placeholders
+migrations/   # Immutable application schema revisions
+alembic.ini
+sql/          # SQL submission, seed, and query artifacts
 scripts/      # data and repository scripts
 data/         # existing ignored datasets
 docs/
@@ -491,7 +717,7 @@ Keep Python metadata at the root. The API `package.json` contains only
 private task wrappers; use explicit root-project selection and application
 import paths when invoking [uv](https://docs.astral.sh/uv/concepts/projects/run/).
 Verify command working directories rather than relying on import discovery.
-Use the pinned toolchains in the [setup instructions](../../experiments/integration-poc/README.md#first-time-setup)
+Use the pinned toolchains in the [setup instructions](../../README.md#application-setup)
 and lockfiles; `.python-version` selects Python 3.12.
 
 Implemented root commands are `pnpm dev`, `pnpm build`, `pnpm check`, and
@@ -504,8 +730,12 @@ The root README owns [hook setup and the complete verification workflow](../../R
 [Python check commands and exceptions](../../README.md#python-environment-and-quality-checks),
 and [security checks](../../README.md#security-checks). The
 [frontend analysis record](frontend-analysis.md) owns lint and test scope,
-reviewed findings, and advisory React Doctor use. Keep check commands and CI
-coverage in those documents rather than maintaining another inventory here.
+reviewed findings, advisory React Doctor use, and the
+[Playwright/axe and Lighthouse verification](frontend-analysis.md#browser-accessibility-and-performance-verification)
+under [ADR 012](../decisions/012-browser-accessibility-testing.md).
+Those browser and performance checks remain implementation work.
+Keep check commands and CI coverage in those documents rather than maintaining
+another inventory here.
 
 Development runs Vite and FastAPI as independent persistent tasks, with
 `cache: false` and no dependency between their long-running `dev` tasks.
@@ -532,7 +762,8 @@ Pydantic Settings supplies credential-dependent settings from explicit
 repository paths. The root README owns [source precedence, defaults, aliases,
 and startup behavior](../../README.md#application-settings). Reader credentials
 configure application access; owner credentials remain separate maintenance
-inputs. Connections retain the fixture database-name safety check.
+inputs. Application and maintenance use the same configured database identity.
+Only disposable test cleanup has a generated-name boundary.
 
 Settings use secret fields, omit credentials from representations, and hide
 input values in validation error text. Importing the backend loads no
@@ -547,6 +778,227 @@ imports.
 Pass required shell variables only to API tasks. Never put secrets in `VITE_*`
 variables or expose backend environment files to the web build.
 
+### Optional local Semgrep security analysis
+
+Semgrep Community Edition 1.140.0 implements optional local Python and
+TypeScript source security analysis, following the existing Trivy opt-in pattern.
+The root [README](../../README.md#optional-source-scan) owns installation and usage;
+the [rule inventory](../../.semgrep/README.md) records provenance and fixtures.
+
+Extend this design rather than creating another design or ADR. ADR 008 already
+establishes repository command wrappers and tool ownership. This addition
+introduces a reversible local check without changing application architecture,
+delivery contracts, or mandatory verification policy. The Trivy section below
+establishes the opt-in precedent. Revisit the need for an ADR if a later proposal
+requires a hosted service, source upload, or mandatory organization-wide gating.
+
+#### Scope and tool choice
+
+Semgrep adds source-pattern and taint checks alongside Ruff security rules,
+ESLint, dependency audits, Gitleaks, and Trivy. Keep those checks because they
+cover different problems. Retaining only the existing tools avoids another
+installation but leaves the requested dedicated Python/TypeScript security
+analysis absent. Separate language-specific analyzers remain viable, but would
+require two rule configurations and execution paths. Community Edition supplies
+one local interface for both languages without a paid subscription.
+
+The [Community Edition language list](https://docs.semgrep.dev/semgrep-ce-languages)
+includes Python and TypeScript. Its
+[analysis limitations](https://github.com/semgrep/semgrep#semgrep-community-edition)
+mean findings cannot establish security across function or file boundaries.
+Paid analysis and the hosted platform are outside this implementation. Reconsider
+them if demonstrated missed vulnerabilities require broader analysis.
+
+Scan the current working tree's maintained `.py`, `.ts`, and `.tsx` files,
+including backend, frontend, migrations, scripts, tests, and configuration.
+Scan the full selected tree rather than only changed files. Report that scope
+clearly because a local working-tree scan does not prove that every pushed
+commit was scanned. Exclude dependencies, build outputs, generated API types,
+caches, datasets, and environment files. Check the effective target inventory
+so scanner default ignores cannot silently remove maintained tests or scripts.
+Never treat an empty rule set or missing expected language targets as success.
+
+#### Commands, rules, and failure behavior
+
+Use `pnpm security:scan` for a standalone scan and `SCAN_CODE=1 git push`
+for the same scan through `scripts/check_push.sh`, after dependency audits and
+before tests/builds. `SCAN_IMAGE=1` remains independent; setting both variables
+requests both scans. Keep Semgrep outside default checks, startup, builds,
+and CI. Ordinary pushes must not look for or require Semgrep. Once selected,
+any scan failure must stop the push.
+
+Use a root wrapper invoking `semgrep scan`, with `--oss-only`, `--error`,
+`--strict`, `--metrics=off`, and `--disable-version-check`. The
+[CLI reference](https://docs.semgrep.dev/cli-reference) defines these options.
+Pin and validate the CLI version in the wrapper. Install it as a separate
+uv-managed tool so optional scanning does not alter application dependencies
+or require installation during a push. Document reproducible installation for
+macOS, Linux, and WSL 2 in the root README.
+
+Check in reviewed CE-compatible security rules under `.semgrep/`, preserving
+upstream source revision, license notices, and rule identifiers. Select relevant
+Python and TypeScript/TSX security rules; do not assume an OSS engine flag makes
+every available rule free or suitable. Avoid automatic registry selection and
+remote rule downloads during scans. Local pinned rules make changes reviewable
+and allow scanning without registry access after installation. Rule updates
+require a reviewed change with representative positive and negative fixtures.
+The initial CLI version is 1.140.0. Five unchanged upstream rules and their
+checksums are pinned in `.semgrep/manifest.json`; the inventory records their
+license terms and narrow coverage.
+
+Every unsuppressed finding from the selected rules fails the opted-in scan,
+regardless of rule severity. Missing tools, version mismatches, invalid rules,
+parse failures, timeouts, and incomplete scans must also fail with a diagnostic.
+Inspect structured scan errors and target coverage as well as process status;
+a partial scan must not appear clean. Show rule identifiers and file locations
+locally. Do not apply fixes or blanket suppressions automatically. Any narrow
+rule exclusion or suppression needs a recorded reason and a regression fixture.
+
+Keep scanning local, disable telemetry and version checks explicitly, and add
+no account login, findings upload, or report publishing. Do not load application
+credentials to run the scanner. Local output can contain source snippets and
+must not be committed as an incidental report. Run each requested scan fresh,
+without Turborepo result caching.
+
+#### Validation and rollout
+
+The initial macOS scan of 68 maintained targets completed in 2.02 seconds with
+no findings, including tests and scripts. Real-engine positive, negative, and
+target-inventory fixtures passed. Runtime varies by machine and working tree.
+The wrapper scans a disposable copy of the selected working-tree bytes, disables
+scanner default ignores there, and requires exact target coverage. It uses the
+pinned Python CLI frontend via `--legacy` with the OSS engine and a fixed
+dependency cutoff for its separate uv tool environment. A Python syntax
+preflight also rejects malformed Python that the engine can overlook. Structured
+TypeScript parse errors and invalid-rule failures are tested with the real engine.
+
+Acceptance checks must demonstrate detection in Python, TypeScript, and TSX,
+clean negative fixtures, intended file inclusion/exclusion, and failure on
+findings, malformed rules, missing tools, parse errors, timeouts, and incomplete
+output. Test the default push path without Semgrep installed, independent code
+and image opt-ins, both together, and propagation of scan failures. Process
+substitutes verify wrapper behavior; real-engine fixtures verify rule coverage.
+Neither substitutes nor a passing scan establish absence of vulnerabilities.
+
+Deliver the wrapper, pinned rules, fixtures, command registration, hook branch,
+and README installation/usage guidance together. Contributors opting in own
+local tool installation; rule and version updates follow ordinary repository
+review. To roll back an integration defect, remove its optional hook branch
+and command wiring without altering the existing security checks.
+
+### Optional local ZAP baseline scan
+
+The opt-in Zed Attack Proxy (ZAP) baseline scans the built application for HTTP
+security findings. The wrapper and opt-in hook implement the behavior below.
+The root
+[README](../../README.md#optional-zap-scan) owns setup and commands.
+
+Extend this existing design without a new ADR or separate design document.
+[ADR 008](../decisions/008-use-pnpm-uv-turborepo.md) owns repository command
+wrappers, and [ADR 010](../decisions/010-containerize-built-application.md)
+owns the built application image. Semgrep and Trivy already establish independent,
+optional local security checks. This reversible addition changes neither the
+application architecture nor the required verification policy. Reassess the ADR
+need if scanning becomes mandatory, targets deployed systems, or uploads findings
+to a service.
+
+#### Coverage and alternatives
+
+Use the official container's
+[baseline scan](https://www.zaproxy.org/docs/docker/baseline-scan/), which crawls
+the target and passively examines HTTP responses. Keep the traditional spider,
+disable form processing/submission, and use no active or browser-based scan.
+The initial scope is the anonymous built page and same-origin resources the
+spider discovers. It does not execute React, submit chat messages, import the
+OpenAPI contract, or establish coverage of API operations, authentication,
+provider calls, database behavior, deployment TLS, or browser interactions.
+Existing Playwright, API, database, source, secret, and dependency checks retain
+their responsibilities. A clean baseline cannot establish that the app is secure.
+
+Retaining existing checks alone avoids the scanner download and execution cost
+but omits passive HTTP findings. An
+[API scan](https://www.zaproxy.org/docs/docker/api-scan/) imports OpenAPI and
+actively scans by default; its safe mode is a possible future way to cover API
+responses. It needs a separate contract for synthetic chat/provider behavior.
+A full active scan has broader attack coverage and maintenance costs that do not
+fit this initial baseline. A desktop installation adds Java and platform setup;
+the official container reuses the Docker prerequisite on macOS, Linux, and WSL 2.
+
+#### Execution and isolation
+
+Expose `pnpm security:zap` for a standalone fresh image build and
+`SCAN_ZAP=1 git push` through `scripts/check_push.sh`. The hook runs ZAP after
+production-image startup verification, using that same image without rebuilding
+it. A `--image` option accepts an existing local image and never removes it.
+`SCAN_CODE` and `SCAN_IMAGE` remain independent and can be combined with
+`SCAN_ZAP`. Only the literal value `1` selects each scan. Default pushes must not
+inspect, download, or run ZAP. No CI job, application dependency, startup change,
+or Turborepo cache entry is added.
+
+Pin the official multi-platform ZAP 2.17.0 image by immutable index digest,
+resolved on October 20, 2026. ZAP's
+[Docker guide](https://www.zaproxy.org/docs/docker/about/) explains that stable
+images also receive base-image and add-on updates, so the version tag alone is
+insufficient. Require an explicit image pull during setup; a push never installs
+or updates the scanner. Disable runtime add-on updates with `-silent` and select
+`--autooff` so the reviewed baseline invocation has a stable execution path.
+
+Create a unique internal Docker network and two uniquely named containers.
+Run the built app with fixed fake reader/provider settings and tracing disabled.
+Publish no ports, pass no host environment file or credential, mount no source
+tree or Docker socket, and attach neither container to existing networks. The
+internal network blocks external egress, including provider calls and external
+links. Check the owned app's readiness from inside its container before starting
+ZAP against its fixed network alias. This target cannot be replaced by an
+arbitrary user URL. Readiness establishes serving capability, not database
+connectivity. Do not start PostgreSQL or alter developer volumes.
+
+Limit app readiness to 60 seconds, spidering to one minute, ZAP startup and
+passive waiting to five minutes each, and the scanner process to twelve minutes.
+Docker builds have a separate finite timeout. On success, failure, timeout, or
+catchable interruption, remove only the generated containers and network. The
+standalone wrapper removes its generated application image tag; the hook owns
+its existing image cleanup. Failure to clean up must produce a failing result.
+An uncatchable kill or daemon loss can leave named resources requiring manual
+removal; never prune unrelated Docker resources.
+
+#### Findings, reports, and acceptance
+
+Every baseline warning or failure blocks the opted-in scan, including low-risk
+findings. Informational markers that the packaged baseline excludes from its
+warning count remain visible without independently blocking the scan. Also
+reject any non-informational JSON alert even if ZAP returns zero. Interpret the
+packaged scanner's exit codes: 0 is success, 1 indicates configured failures, 2 indicates warnings,
+and 3 indicates an execution error. Do not pass warning-ignore options or a
+suppression configuration. Missing Docker/scanner images, app startup failures,
+timeouts, missing or malformed reports, an empty target-site list, and unexpected
+scanner status must also fail. Validate JSON target identity, scanner version,
+and alert contents alongside exit status. A local baseline hook must verify
+that the passive queue is empty before alert retrieval, and the wrapper must
+require its completion signal. The packaged baseline's passive timeout alone
+does not guarantee a failing exit status. Preserve generated HTML and JSON
+reports plus available scanner and app logs in a unique ignored `artifacts/zap/`
+directory. Reports are local and may contain response snippets; do not commit or
+upload them.
+
+Verify default-off behavior, all combinations of opt-ins, one-build image reuse,
+and propagation of findings/errors through the push script. Wrapper tests must
+cover readiness failure, missing prerequisites, invalid/incomplete reports,
+timeout, interruption, and resource cleanup. Exercise the real pinned engine
+against the built app and a small deliberately vulnerable HTTP fixture to
+confirm that findings fail the scan. Process substitutes test orchestration,
+not real-engine detection. Record actual results and any unrun checks separately.
+
+Contributors opting in own the scanner download and finding review. The initial
+scan identified missing CSP, anti-clickjacking, and content-type protection.
+The browser security policy above addresses these application findings without
+scanner suppressions. Future findings must be reviewed rather than weakening
+the scanner's failure policy. A future
+narrow suppression needs a recorded reason and a regression fixture. Update the
+image digest through ordinary repository review and rerun the real-engine check.
+Rollback removes the optional hook branch and command wiring while preserving
+the existing required checks.
+
 ## Container delivery
 
 [ADR 010](../decisions/010-containerize-built-application.md) selects one
@@ -557,6 +1009,10 @@ dependency preparation, and the final runtime. It copies React's output to
 the asset location FastAPI resolves, using compatible Python build/runtime
 images for native dependencies.
 
+The dependency builder and runtime inherit one digest-pinned
+`python:3.12.15-slim-trixie` base. Keeping both stages on the same Debian 13
+and Python image preserves compatibility when copying the virtual environment.
+
 Use locked pnpm and uv installs, with pinned tool and base-image versions.
 The existing `.dockerignore` excludes host `node_modules`, `.venv`, `dist`,
 task caches, Git metadata, environment files, and datasets. The final image
@@ -565,14 +1021,11 @@ development server. Uvicorn runs as a non-root user without reload, bound to
 the container network interface with one worker so the per-process agent-run
 limit retains its documented meaning.
 
-The isolated fixture's `experiments/integration-poc/compose.yaml` defines `app`
-beside `db` behind the `app` profile. The app uses `db:5432` and publishes
-`127.0.0.1:8080` by default; host development and maintenance use fixture port
-5443. Runtime settings supply reader/provider credentials without copying host
-environment files or passing owner credentials to `app`. Root `compose.yaml`
-still defines only the normal Steam database. Full production database/app
-integration remains future work and must preserve its database identity,
-volume, and configured port.
+Root `compose.yaml` defines `app` beside `db` behind the `app` profile. The app
+uses `db:5432` and publishes `127.0.0.1:8080` by default. Host development and
+maintenance use the configured normal database port. The app receives the
+configured database name and reader/provider credentials, without owner secrets
+or mounted environment files. Existing named-volume configuration is preserved.
 
 Reuse the database health check for Compose's startup readiness condition.
 It establishes server readiness, not schema or role readiness. Application
@@ -586,18 +1039,104 @@ The built application starts through Compose after explicit database setup.
 the explicit host uv maintenance command. No migration or seed script runs
 from the application container entry point. Replacing the application image
 must not recreate or reset the database volume. The
-[fixture startup instructions](../../experiments/integration-poc/README.md#run-the-built-application-in-docker)
+[application startup instructions](../../README.md#run-the-built-application-in-docker)
 own current commands and settings; the [integration design](database-access.md#verification-boundaries-and-historical-evidence)
 links dated container checks and their limits.
+
+### Optional local image vulnerability scan
+
+The local Trivy scan of the final application image complements dependency
+audits and image startup checks. `pnpm docker:scan` and the optional
+`SCAN_IMAGE=1` push integration are implemented in `scripts/scan_image.py`
+and `scripts/check_push.sh`. It follows ADR 008's
+repository command workflow and ADR 010's existing image boundary.
+
+The standalone `pnpm docker:scan` command builds the root Dockerfile from
+the current working tree under a unique local tag, then scans that exact image.
+Restrict Trivy to the local Docker image source and vulnerability scanner.
+Check the final runtime image's operating-system packages and supported
+application dependencies; build-stage dependencies and the separate PostgreSQL
+image are outside this command's scope. Existing lockfile audits remain useful
+for development and build dependencies absent from the final image.
+
+Report HIGH and CRITICAL vulnerabilities and return nonzero when either is
+found, including findings without an available fix. Missing Docker or Trivy,
+build failures, database-update failures, and scan errors must also return
+nonzero with a diagnostic. Do not automatically install tools, fix packages,
+or suppress vulnerabilities. Trivy is pinned to 0.75.0; the root README documents installation
+for macOS, Linux, and WSL 2. Trivy's
+[image command reference](https://trivy.dev/docs/latest/references/configuration/cli/trivy_image/)
+defines local image selection, scanner selection, severity filtering, and
+finding exit codes.
+
+Running the scan is optional. Keep it outside default `pnpm check`, builds,
+startup, and `pnpm verify:push`. The opt-in `SCAN_IMAGE=1 git push` path
+scans the push suite's already-built unique image before its cleanup,
+without rebuilding it. Once requested, a failed scan must fail the push.
+Ordinary pushes must not require Trivy. No GitHub Actions job or report upload
+is part of this workflow.
+
+The scan executes locally, but vulnerability database updates normally need
+network access. Reuse Trivy's database and analysis caches as supported; never
+treat a previous report or a Turborepo task-cache hit as a new scan. Print the
+scanned image identity and preserve failure diagnostics. Remove only the image
+tag created by the invocation, including after failure, and preserve existing
+images, containers, and database volumes.
+
+Acceptance checks verify a fresh build is scanned, HIGH/CRITICAL findings fail,
+lower severities do not fail, and tool, build, update, and scanner errors cannot
+appear as a passing result. Checks also cover cleanup after success and failure,
+the default push path without Trivy, and the opt-in path's image reuse and failure propagation.
+`tests/test_scan_image.py` and `tests/test_push_checks.py` exercise those
+contracts with disposable process substitutes. A passing test suite does not
+establish a clean vulnerability report for an image. The root README owns
+installation and usage guidance.
+
+#### October 19, 2026 scan status
+
+Commit `bc24be3` replaces the Bookworm Python base with the official Python
+3.12.15 slim-trixie image. On Linux/ARM64, Trivy 0.75.0 with its October 19
+database reports 44 HIGH findings and no CRITICAL findings in the rebuilt
+application image, down from 61 HIGH and two CRITICAL findings. These are
+package/CVE pairs; the distinct CVE count falls from 16 to eight. Application
+Python dependencies have no HIGH/CRITICAL findings in either scan.
+
+One shared base-image change removes eight distinct CVEs, including the
+[SQLite integer overflow](https://security-tracker.debian.org/tracker/CVE-2025-7458)
+and [OpenSSL DTLS disclosure](https://security-tracker.debian.org/tracker/CVE-2026-84782).
+The image startup and HTTP checks and all 38 image-scan/push-enforcement tests
+pass. This dated result applies to the tested architecture and database version,
+not to every future build or platform.
+
+The remaining findings have no fixed Trixie version listed by Debian as of
+October 19. Keep each visible for a later package or base-image update:
+
+| Source package | Remaining CVEs | Package/CVE pairs |
+| --- | --- | --- |
+| ncurses | [CVE-2025-69720](https://security-tracker.debian.org/tracker/CVE-2025-69720) | 4 |
+| systemd | [CVE-2026-16742](https://security-tracker.debian.org/tracker/CVE-2026-16742) | 2 |
+| acl | [CVE-2026-54369](https://security-tracker.debian.org/tracker/CVE-2026-54369) | 1 |
+| util-linux | [CVE-2026-76642](https://security-tracker.debian.org/tracker/CVE-2026-76642), [CVE-2026-78408](https://security-tracker.debian.org/tracker/CVE-2026-78408), [CVE-2026-78409](https://security-tracker.debian.org/tracker/CVE-2026-78409), [CVE-2026-78410](https://security-tracker.debian.org/tracker/CVE-2026-78410) | 36 |
+| perl | [CVE-2026-9538](https://security-tracker.debian.org/tracker/CVE-2026-9538) | 1 |
+
+The optional scan still fails on these HIGH findings. No ignore rule, severity
+change, or unfixed-finding exclusion was added. Re-run `pnpm docker:scan` after
+each subsequent fix; an upstream update or passing startup check alone does not
+establish a clean image scan.
 
 ## Schema migrations
 
 [ADR 009](../decisions/009-use-alembic-sql-migrations.md) selects Alembic for
-handwritten SQL revisions. The fixture environment, configuration, and two
-revisions live under `experiments/integration-poc/`; `pnpm db:migrate` targets
-only that fixture. A production migration history remains unimplemented.
-The proposed production layout uses root `migrations/` and `alembic.ini`,
-with dependencies managed through the existing root uv project.
+handwritten SQL revisions. Root `migrations/` and `alembic.ini` now own the
+application history. `pnpm db:migrate` upgrades the configured database through
+`scripts/database.py`; dependencies remain in the root uv project.
+`0001_application_schema` creates the initial model directly in `public`.
+`0002_discovery_fields` adds descriptions and category relationships for future
+discovery filters. `0003_lookup_ids` adds generated numeric lookup keys, and
+`0004_review_source_fields` adds optional exported review measurements. The
+current agent still exposes only schema inspection.
+See [application migration history](database-access.md#application-migration-history).
+
 SQLAlchemy supplies the synchronous migration connection using Psycopg 3;
 application tools continue to use Psycopg directly.
 
@@ -608,19 +1147,18 @@ against a clean database upgraded to the current revision. A separate empty
 database can validate the snapshot. The normal setup applies migrations
 before running seed inserts; it does not apply both schema creation paths.
 
-Establish an explicit production maintenance entry point that invokes Alembic
-through uv with the production configuration and migration paths. The current
-`pnpm db:migrate` must not be used to stamp or migrate production. Maintenance
-remains uncached and independent of `dev`, `build`, and application startup. Load
-migration-authorized credentials separately from the read-only application
-credentials. Run one migrator at a time for each target database, and verify
-the application role's grants after changes to permitted objects.
+The explicit migration command remains uncached and separate from `dev`,
+`build`, and application startup. It loads maintenance credentials separately
+from the restricted reader, serializes upgrades, and reapplies the reader's
+permitted table grants. Root setup and readiness checks verify effective roles.
 
 Retain applied revisions unchanged. Resolve competing revision heads before
 delivery. Test an upgrade with existing rows as well as creation on an empty
 database, and ensure a repeat upgrade at the current revision makes no changes.
-Compare the consolidated schema snapshot with the migration result using
-normalized schema objects rather than raw dump text alone.
+The independent schema check regenerates normalized SQL with a pinned client;
+restore checks also verify the resulting schema is usable. The
+[export contract](database-access.md#schema-export) owns
+atomic replacement, committed-upgrade failure reporting, and export-only retries.
 
 Inspect existing database state before applying the initial revision. If data
 already exists, establish a separately validated baseline; version stamping
@@ -631,20 +1169,20 @@ deleted data.
 
 ## Validation, delivery, and recovery
 
-The full application must establish the outcomes below. The fixture covers a
-subset, as described in [scope and current behavior](#scope-and-current-behavior).
+The expanded application must establish the outcomes below. Current behavior
+covers the subset described in [scope and current behavior](#scope-and-current-behavior).
 Publishing this document does not establish additional passed checks.
 
 | Requirement | Verification |
 | --- | --- |
 | Grounded supported answers | Compare search, comparison, aggregation, and multi-tool answers against known SQL results; verify missing-data and unsupported-scope explanations. |
 | Explicit chat contract | Exercise valid input, malformed JSON/history, size bounds, typed success/errors, and separation of concurrent conversations. |
-| Accurate OpenAPI documentation | Inspect the generated chat operation and model references; verify request bounds, success schema, and every documented error status, including custom 422. Check `/docs`, `/redoc`, and `/openapi.json` alongside built frontend serving. |
+| Accurate OpenAPI documentation | Inspect the generated chat operation and model references; verify request bounds, success schema, and every documented error status, including custom 422. Verify development documentation works and `/docs`, `/redoc`, `/docs/oauth2-redirect`, and `/openapi.json` return 404 in production. |
 | Safe database execution | Allow required joins/CTEs/aggregations; reject writes, modifying CTEs, multi-statements, unsafe functions, and unapproved relations. Verify denials using the restricted role directly. |
 | Bounded failure behavior | Simulate provider/database failures, statement timeouts, excessive tool calls, overload, and oversized results; verify cleanup, safe messages, and truncation. |
 | Usable chat | Check pending/duplicate-send prevention, manual retry, reset/history, keyboard composition, focus, small screens, and unsafe Markdown. |
 | Reproducible delivery | Fresh-checkout installs with both lockfiles, app checks, development proxy, clean process shutdown, and built assets served through FastAPI. |
-| Container delivery | Build from a clean context, run through Compose, verify `/`, assets, OpenAPI routes, and chat behavior, then replace the app container and confirm database data remains. Check shutdown, runtime configuration, and exclusion of secrets/datasets from the image. |
+| Container delivery | Build from a clean context, run through Compose, verify `/`, assets, documentation endpoint exclusion, and chat behavior, then replace the app container and confirm database data remains. Check shutdown, runtime configuration, and exclusion of secrets/datasets from the image. |
 | Reproducible schema upgrades | Apply migrations on an empty test database and upgrade a previous revision with representative rows; verify preserved data, repeat-run behavior, one revision head, effective role grants, and snapshot equivalence. |
 | Correct task caching | Change web source/configuration and build-time values to verify invalidation; confirm Python and live integration tasks execute rather than replay cached success. |
 
@@ -685,16 +1223,21 @@ approval is inferred here.
 
 ## Remaining production work
 
-- Final schema and adopted analytical definitions determine concrete filter
-  fields, allowed relations/functions, and the capability descriptions.
-- Under #42, select the PostgreSQL parser, specify the complete JSON tool
-  schemas, and verify that validation covers the permitted SQL subset.
-- Under #43, implement and test the effective role grants and application
-  credential setup before allowing model-generated queries.
-- The fixture pins dependencies and configures an initial model and deadlines.
+- Implement the selected Pydantic tool contracts and search behavior against the
+  current schema. Generate the JSON Schemas from code, fix the bounded-input
+  details listed in [tool rollout](#tool-acceptance-and-rollout), and retain the
+  adopted analytical meanings and capability limitations.
+- Under #42 and ADR 013, verify and pin pglast, implement the complete allowlist
+  inventory, and test the permitted SQL subset, serialization, and execution
+  bounds before registering analytical SQL.
+- Under #43, extend and test the existing reader provisioning and checks for
+  effective privileges and trusted object resolution before enabling generated
+  queries. Reuse separate application credentials rather than treating the
+  narrower schema-reader checks as sufficient.
+- The app pins dependencies and configures an initial model and deadlines.
   Reassess them for production questions, tool counts, and provider constraints;
   extend timeout/cancellation checks to the production tools before changing
-  the proposed bounds.
+  the selected expanded tool bounds.
 
 Streaming, persistent history, multiple independently released services, or
 public hosting would justify revisiting this design. Until those needs arise,

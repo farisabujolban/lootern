@@ -1,10 +1,23 @@
-# Frontend checks and advisory React review
+# Frontend checks, browser verification, and performance audits
 
 The frontend analysis tools extend the repository workflow under
 [ADR 007](../decisions/007-use-react-typescript-vite.md) and
 [ADR 008](../decisions/008-use-pnpm-uv-turborepo.md). Knip runs in the local
 pre-push suite. React Doctor is an explicit advisory scan. The root README owns
 [hook setup and local-versus-CI coverage](../../README.md#git-hooks-and-commit-messages).
+
+[ADR 012](../decisions/012-browser-accessibility-testing.md) adds Playwright and
+axe as the browser/accessibility strategy. The
+[browser verification](#browser-accessibility-and-performance-verification)
+below also specifies Lighthouse performance audits. The local commands and
+pre-push integration are implemented. The root README owns installation,
+provisioning, command usage, report retention, and contributor responsibilities.
+
+Use [component-test scope](#behavior-test-scope-and-dependencies) for component
+tests, [browser setup](#built-application-and-test-isolation) for the built-page
+test boundary, [accessibility checks](#browser-scenarios-and-accessibility-rules)
+for required scenarios, and [performance measurements](#lighthouse-performance-measurements)
+for Lighthouse conditions and limits.
 
 ## Reproduce the checks
 
@@ -23,7 +36,7 @@ pnpm react-doctor --json --json-out /tmp/lootern-react-doctor.json
 
 Knip and React Doctor are exact development dependencies with committed lockfile entries:
 Knip 6.41.0 at the root and React Doctor 0.9.18 in `apps/web`. The root Node
-minimum is 22.13.0 to cover React Doctor's requirement; the verified version
+minimum is 22.19.0 to cover Lighthouse 13's requirement; the verified version
 remains 22.22.0. Neither command uses an unpinned download. The container's
 final runtime remains Python plus built frontend assets.
 
@@ -73,12 +86,283 @@ checks; they do not establish that customized components are accessible.
 `pnpm --filter @lootern/web test` uses Vitest 5.0.5, jsdom 29.0.0, and React
 Testing Library with user-event. It covers empty/blank input rejection, pending
 controls, duplicate sends, successful answers, typed errors and manual retry,
-malformed JSON/responses, and network errors. Every request has empty history;
-answers render as literal text, including Markdown and HTML-like strings.
+malformed JSON/responses, and network errors. Empty/blank cases explicitly clear
+the initial question before supplying their test value. Every request has empty
+history; answers render as literal text, including Markdown and HTML-like strings.
 The test configuration reuses Vite plugins and aliases. Vitest 5 supports the
 pinned Vite 8 and Node 22.22.0. jsdom 29 supports that Node version; jsdom 30.1.3
 requires a newer Node release. Dependencies are pinned in the web manifest and
 pnpm lockfile. Tests and setup files receive the existing type-aware lint checks.
+
+## Browser, accessibility, and performance verification
+
+This section records the accepted contract for the implemented local checks.
+The original documentation baseline is preserved here for comparison.
+At [main revision 9288045](https://github.com/farisabujolban/lootern/tree/92880456c86deecc1629a4ce27119036e2c543f6),
+the [web manifest](../../apps/web/package.json) contains Vitest but no Playwright
+or axe integration. The [push runner](../../scripts/check_push.sh) builds the
+application and checks its image over HTTP. The
+[CI workflow](../../.github/workflows/python-quality.yaml) runs Python checks
+and backend unit tests, without Node or browser checks. That documentation
+baseline included no Lighthouse measurements or numeric performance budget. Current commands collect reports without numeric budgets.
+
+Browser verification catches interaction and rendered-accessibility regressions;
+Lighthouse collects frontend performance measurements. The existing component,
+backend, database, and image tests remain active.
+All new checks run locally in pre-push to preserve GitHub Actions allowance.
+This implementation adds no GitHub Actions job or workflow for these tools.
+This increment does not implement future history, reset, Markdown rendering,
+Enter-to-send behavior, live-provider benchmarks, load testing, or a browser
+support policy. The [chat design](chat-application.md#react-and-shadcnui-interface)
+distinguishes today's UI from those planned capabilities.
+
+| Check | Responsibility | Evidence it cannot supply |
+| --- | --- | --- |
+| Vitest and React Testing Library | Focused component behavior and response handling in jsdom | Actual browser rendering or rendered contrast |
+| Playwright Test in local pre-push | Built-page interactions, focus, keyboard operation, and browser-to-API flow | Live provider, database, or agent-tool correctness with a substitute service |
+| `@axe-core/playwright` | Automated rules against each selected rendered state | Complete accessibility or screen-reader usability |
+| Lighthouse through a local CLI | Repeatable lab performance reports during pre-push for the built initial page | Chat-answer latency, concurrent capacity, or real-user Core Web Vitals |
+
+### Built application and test isolation
+
+Use the built Vite assets served by FastAPI, rather than Vite's development
+server, for the repeatable browser and performance commands. This exercises
+the delivery boundary in [ADR 010](../decisions/010-containerize-built-application.md).
+Retain the separate production-image checks; a local test server does not
+prove container packaging or production startup configuration.
+
+Add a test-only Python application factory under `tests/` that reuses
+[`create_app`](../../apps/api/app/main.py) with `require_web_assets=True`, the
+fresh build directory, explicit admission settings, and an injected synthetic
+answer service. Injection prevents lifespan from loading provider/database
+settings, but it does not by itself prevent every configuration read. Today,
+importing `app.main` also constructs its module-level application, whose
+[`AdmissionSettings`](../../apps/api/app/admission.py) reads the root `.env`.
+Move the reusable factory into a module without application construction at
+import time, while retaining `app.main:app` and its existing production settings
+behavior. The test factory imports that reusable module and constructs admission
+settings with dotenv disabled and explicit values in a sanitized environment.
+The test-only `BrowserAdmissionSettings` subclass sets `env_file=None`, the
+class-level equivalent of `_env_file=None`, because Pydantic's generated typed
+constructor omits the runtime-only `_env_file` keyword.
+Verify that importing and starting the fixture reads no developer configuration.
+Do not introduce a production environment switch or public endpoint for selecting
+fake answers. Test helpers remain outside the production image.
+
+A runner builds the web app, starts this server on loopback, waits for
+`/health` to return ready, then starts the browser checks. It fails promptly
+on missing assets, startup failure, readiness timeout, or port collision; it
+must not attach to an unrelated server. Every exit path, including interruption,
+terminates only the runner's child processes and preserves diagnostics.
+Use explicit finite startup and test timeouts in the checked-in configuration.
+
+For a successful scenario, Playwright opens `/` and waits for the labeled question
+field to contain the initial question. Test both submitting that question unchanged
+and replacing its value with a synthetic question before submitting. Replace the
+whole value with `fill()` rather than appending to the initial text. The request
+reaches the normal FastAPI chat route, which calls the injected service and returns
+the existing typed envelope. The test
+waits for the answer and limitation note before asserting behavior and scanning
+the page. Pending fixtures hold a response until the test observes the disabled
+controls; error fixtures raise the existing application error type. Fixture
+controls belong only to the test process. Prefer explicit readiness signals
+over arbitrary sleeps.
+
+Each test gets a fresh browser context and deterministic synthetic content.
+Reset service and admission state between scenarios so shared rate budgets
+cannot cause unrelated failures. Start with one worker and Chromium, at a
+desktop viewport and a narrow viewport. Emulation does not establish physical
+mobile-device coverage. Record exact viewport values in configuration; add
+Firefox/WebKit when a compatibility requirement justifies their cost.
+
+Use the real local API for the main success/error flow. Browser interception
+may cover malformed responses and network failures that the normal service
+does not generate. Name those cases as browser-client tests, and fail unexpected
+external requests. Neither type may contact an AI provider or PostgreSQL, load
+developer `.env` settings, or reset a database.
+
+### Browser scenarios and accessibility rules
+
+Use role and accessible-name locators. Preserve native textarea newline behavior;
+do not make this increment silently implement the future Enter-to-send contract.
+Keep explicit keyboard/focus assertions alongside axe, because scanning alone
+does not prove usable interaction.
+
+[App.tsx](../../apps/web/src/App.tsx) initializes `message` through `useState`
+to `What tables and columns are available?`. This is the textarea's controlled
+value, not a placeholder. On a fresh page, assert that value, the enabled
+`Ask Lootern` button, and the absence of an automatic chat request. The
+[form](../../apps/web/src/components/chat/question-form.tsx) disables submission
+when the value is blank or a request is pending.
+
+Empty and whitespace-only scenarios must therefore establish their own state.
+Clear the labeled textbox for the empty case; replace its value with spaces for
+the whitespace-only case. Assert each resulting value, the disabled send button,
+and no chat request. Restore valid text and verify that the button becomes enabled
+again. A fresh browser context isolates tests, but does not make the initialized
+textbox empty. Do not change or mock the React initializer to prepare these cases.
+
+| Scenario | Required browser evidence | Axe scan state |
+| --- | --- | --- |
+| Initial page | Textbox contains the default question, send is enabled, scope explanation is visible, and no chat request occurs automatically | Initial page with the default question |
+| Default and replacement question | Submit the default unchanged in one case; replace the whole value in another. Each sends exactly the expected question once, without appending to the default. | Resulting answer page |
+| Empty and whitespace-only question | Explicitly clear or replace the initial value; verify the resulting value, disabled send, and no chat request. Valid replacement text re-enables send. | Each explicitly prepared blank-input state |
+| Pending request | Question/send controls disabled, progress visible, and no duplicate request | Pending page while the fixture holds the response |
+| Successful answer | Literal answer and limitation note visible; controls enabled again | Answer page, including a long-answer fixture |
+| Failed request and resubmission | Alert visible, question retained, and resubmission works without a separate retry control | Error page and recovered answer |
+| Keyboard and narrow layout | Tab order permits submission, textarea accepts newlines, focus remains usable after completion, and content fits the narrow viewport | Corresponding rendered states at the narrow viewport |
+
+Run the pinned axe version's default enabled rules on the whole application
+page in each specified state, after waiting for that state. This includes
+applicable contrast checks. Assert no reported violations; retain `incomplete`
+results for manual review. The implementation must document any scan scope or
+rule change. Do not silently discard minor findings or broadly exclude the
+chat container. Fix initial findings before enabling the blocking check; any
+necessary exception must name its rule, affected target/state, reason, and
+linked follow-up, and keep unrelated checks active.
+
+[Playwright's accessibility guidance](https://playwright.dev/docs/accessibility-testing)
+explains state-specific scans and their limits. Passing default rules is not
+a claim of WCAG conformance. Supplement automation with manual keyboard and
+screen-reader checks for labels, announcements, focus recovery, and long-answer
+scrolling. Record the browser, assistive technology, tested states, and remaining
+gaps in implementation PR evidence rather than claiming those checks occurred.
+
+### Lighthouse performance measurements
+
+Run Lighthouse locally as part of `pnpm verify:push` to preserve the project's
+GitHub Actions allowance on its free plan. Lighthouse adds no pull-request job,
+manual-dispatch workflow, or hosted report upload. The existing CI workflow is
+not the performance runner.
+
+Use a pinned `@lhci/cli` development dependency for repeatable Lighthouse
+collection and local reports. Although the package is named Lighthouse CI,
+its CLI runs on the contributor's machine without GitHub Actions or a hosted
+Lighthouse server. It adds repeated collection and a route to later budget
+assertions beyond a one-off DevTools run. DevTools audits remain useful
+for investigation. Detailed browser traces are better for explaining a specific
+slow interaction, but require a separate interpretation workflow rather than
+the selected repeatable page-audit reports. Reassess measurement tools if remote
+locations or externally hosted delivery become requirements.
+
+Audit `/` in its normal initial state with the prefilled question, without
+clearing the field or submitting, using the same built FastAPI test server with
+synthetic services. Select only the performance category for this command;
+axe remains responsible for automated accessibility checks. A normal navigation
+audit measures initial-page behavior, not time to an agent answer. If answer
+latency becomes a requirement, measure submission-to-result separately and
+distinguish synthetic-service timing from live-provider timing.
+
+Configure separate mobile and desktop profiles, each with three fresh-profile
+runs. Use fixed Lighthouse/Chrome versions, viewport, CPU/network settings,
+locale, and cold-cache behavior. Keep the same runner class for comparisons,
+run audits sequentially, and avoid competing builds or test workloads. Record
+the commit, build, versions, profile settings, and individual reports, with the
+median for each metric. Keep baselines specific to the contributor's machine
+and profile; do not treat measurements from different hardware as equivalent
+or combine mobile and desktop results into one baseline.
+
+Retain the performance score and raw measurements, including First Contentful
+Paint, Largest Contentful Paint, Total Blocking Time, and Cumulative Layout
+Shift. These are lab observations; they do not establish real-user Interaction
+to Next Paint or field Core Web Vitals. Lighthouse's
+[variability guidance](https://github.com/GoogleChrome/lighthouse/blob/main/docs/variability.md)
+supports repeated collection. Its [CLI configuration](https://github.com/GoogleChrome/lighthouse-ci/blob/main/docs/configuration.md)
+defines collection, reports, and assertions.
+
+Initially report performance without a numeric pass/fail budget. Collection
+errors, a missing report, or an unreachable page must fail the command and
+stop the local pre-push suite. Numeric scores initially remain advisory.
+Choose metric/resource budgets only after comparable baseline runs establish
+normal variation and teammates agree on a target. Summarize baseline evidence
+and rationale in the PR for that configuration change and retain full reports
+locally. No score threshold or measured performance improvement is implied here.
+
+### Tool ownership, execution, and diagnostic output
+
+Add exact development versions of `@playwright/test` and `@axe-core/playwright`
+to the web workspace, and `@lhci/cli` to the root tooling workspace, with pnpm's
+lockfile. Verify compatibility with the repository's Node version and supported
+macOS, Linux, and WSL 2 environments before selecting versions. Install the
+browser matching Playwright's version and provision a compatible Chrome for
+Lighthouse explicitly. Do not assume a Playwright browser executable works
+unchanged with Lighthouse. Keep browser binaries outside the application image.
+
+Put Playwright configuration in `apps/web/playwright.config.ts` and browser
+specifications in `apps/web/tests/browser/` using `.spec.ts` names. Keep Vitest's
+`.test.ts`/`.test.tsx` discovery separate. Include new test/configuration files
+in TypeScript, ESLint, Prettier, and Knip checks, including reachable helpers.
+Root orchestration owns the Python test server and Lighthouse configuration.
+Keep every browser/server/audit task uncached and sequence its fresh build
+explicitly; a task-cache hit must not replace a browser run.
+
+The following root commands implement these interfaces:
+
+| Root task | Completion and failure behavior |
+| --- | --- |
+| `test:browser` | Local standalone entry point for the same Playwright/axe checks used by pre-push. Builds and owns the test server and exits nonzero for any scenario or scan failure. |
+| `test:performance` | Local standalone entry point for the same Lighthouse collection used by pre-push. Builds and owns the test server, collects both profiles, and fails on collection/setup errors; scores initially remain advisory. |
+
+Write Playwright reports/traces to `apps/web/playwright-report/` and
+`apps/web/test-results/`, and Lighthouse reports to `artifacts/lighthouse/`.
+Ignore those generated directories in Git and exclude them from the Docker
+context. Keep axe JSON as test attachments and capture Playwright traces and
+screenshots on failure. Use synthetic prompts and responses because traces
+can include DOM and network content. Keep all reports locally, with commit and
+machine/profile metadata for comparison. No runner uploads reports to GitHub
+Actions artifacts, a Lighthouse server, or public storage. Keep diagnostic
+artifact handling separate from test exit status.
+
+### Validation, delivery, and maintenance
+
+Implement the fixtures and command interfaces first, then add the browser/axe
+scenarios and performance collection. Update the root README with installation,
+browser provisioning, commands, reports, and the actual local-versus-CI coverage
+only after verifying them. The implementation adds local hooks and tools,
+while preserving the existing CI job and branch-protection boundary.
+
+Run browser/axe checks and Lighthouse collection
+in local `pnpm verify:push`, after the fresh web build and before production-image
+checks. Build once in that suite, then invoke the underlying browser and
+performance runners sequentially against those assets. Standalone commands
+still build their own assets. Keep collection uncached and stop the push on
+setup, browser/axe, or Lighthouse collection failures. Later performance budgets
+belong in this same local workflow after baseline stability is established.
+
+The new checks use local compute and add time to each push rather than consume
+GitHub Actions allowance. The synthetic server needs no Docker, provider
+credentials, or database; the existing full push suite still requires Docker
+for its other checks. Keep the existing Python CI workflow unchanged, with no
+new browser, axe, or Lighthouse job, dispatch trigger, or artifact upload.
+Local hooks can be bypassed and do not run for GitHub edits or bot pushes;
+contributors must check out those branches and run the local suite before
+merging, following the root README. Passing local checks does not establish
+remote merge enforcement, which remains under
+[#44](https://github.com/farisabujolban/lootern/issues/44).
+
+| Requirement | Acceptance evidence for the implementation |
+| --- | --- |
+| Reproducible and isolated execution | Locked fresh-checkout setup, browser provisioning, ready built server, and successful scenarios with provider/database access unavailable. |
+| Useful interaction and accessibility failures | Temporarily break a send interaction and introduce a known detectable accessibility violation in disposable fixtures; require nonzero results naming each fault, then remove the fixtures. |
+| Reliable lifecycle | Missing build, occupied port, server failure, and interrupted run produce clear failures and leave no owned server running. |
+| Local performance enforcement and reporting | Pre-push invokes both Lighthouse profiles and produces three reports per profile with recorded settings. Missing Chrome/server/report fails the push; numeric scores do not block the initial baseline. No Lighthouse GitHub Actions job or upload is added. |
+| Existing checks remain effective | Component/API tests, source checks, Knip, and the applicable existing verification suite still pass; the factory refactor preserves production startup and admission behavior, and browser specs are discovered only by Playwright. |
+| Local browser enforcement and safe artifacts | Pre-push runs Playwright/axe and fails on a broken scenario or accessibility violation. Reports contain synthetic content, remain local and untracked, survive failures, and do not enter production images. No new GitHub Actions workflow or upload is added. |
+
+Keep Playwright retries disabled initially so failures stay visible; diagnose
+flaky readiness, state, or timing rather than masking it with automatic retries.
+When changing tool/browser versions, rerun scenarios and collect a new comparable
+performance baseline. Contributors changing UI states maintain the corresponding
+fixtures and scans; the implementation PR must identify who maintains the local
+runners and who performs the manual accessibility checks.
+
+Rollback removes the new runner integration and development dependencies without
+changing application data or serving behavior. Keep the previous tests active
+and report the lost browser/performance coverage. The root README records exact
+tool/browser versions, viewports, timeouts, report retention, and contributor responsibilities. Numeric budgets remain deferred
+until comparable baseline evidence and an agreed target exist. Manual
+screen-reader verification remains required for UI changes; automated results
+do not imply that it has occurred.
 
 ## Knip scope and reviewed findings
 
@@ -102,10 +386,12 @@ The initial scan against `main` at `ea033eb` found:
 | Exported `ScrollBar` | Keep the internal component used by ScrollArea and remove its unused export. |
 
 No dependencies or component files needed removal in that cleanup. Current
-binary exceptions are `uv` in the root and API workspaces and `prettier` at
-the root. uv is installed outside pnpm and owns Python dependencies; its
-callers remain checked by the Python checks. The root generator invokes the
-web-owned Prettier binary from `apps/web/`. Knip excludes generated declarations
+binary exceptions are `uv` in the root and API workspaces. uv is installed
+outside pnpm and owns Python dependencies; its callers remain checked by the
+Python checks. Root tooling owns pinned ESLint and Prettier dependencies for
+Lighthouse scripts/configuration, checked by `pnpm browser:check` as part of
+`pnpm check`. The API generator still invokes web-owned Prettier from `apps/web/`. Knip
+excludes generated declarations
 in `src/generated/` and includes `tests/**/*.typecheck.ts` as compile-only
 entries. The [type-generation design](chat-application.md#generated-frontend-types-and-validation)
 defines their drift and type checks. There are no ignored JavaScript
@@ -140,7 +426,7 @@ exit 1 when explicitly run with `--blocking warning`; the fixture was removed.
 React Doctor checks several areas already covered by the enforced Hooks and
 JSX accessibility rules. The initial scan found no additional state, effect,
 or accessibility problems and no false positives to retain. Its Fast Refresh
-finding was useful, but one small proof of concept does not establish rule
+finding was useful, but one small application does not establish rule
 accuracy across future chat, history, and rendering behavior. Keep it outside
 the hook and CI for now. Review future findings with behavior tests and browser
 evidence before choosing any blocking rules.

@@ -44,6 +44,9 @@ def main() -> None:
         require_result(run_tool("deptry", ".", "--no-ansi"), 0)
         require_result(run_tool("ruff", "check", str(fixture)), 0)
 
+        fixture.write_text('import os\n\nvalue = os.path.join("data", "probe.csv")\n')
+        require_result(run_tool("ruff", "check", str(fixture)), 1, ("PTH118",))
+
         fixture.write_text(
             "from app.contracts import ChatRequest\n"
             "request = ChatRequest(message=123)\n"
@@ -90,7 +93,8 @@ def main() -> None:
         if not {"N802", "C901", "S101", "S307"} <= codes:
             raise RuntimeError(f"Missing Ruff diagnostics: {codes}")
     print(
-        "Python checks rejected type, dependency, naming, complexity, security, and unused-code violations."
+        "Python checks rejected type, dependency, naming, complexity, security, "
+        "pathlib, and unused-code violations."
     )
 
 

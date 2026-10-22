@@ -8,23 +8,17 @@ of completed behavior.
 
 ## Current implementation and boundaries
 
-The integration proof of concept connects React, FastAPI, a LangChain AI agent,
-Psycopg, and an isolated PostgreSQL fixture with one synthetic Game row. It
-supports schema inspection, empty conversation history, and plain-text answers.
-The built React page and API run in one application image beside the fixture
-database. Fixture migrations and seed loading remain explicit maintenance actions.
+React, FastAPI, a LangChain AI agent, and Psycopg connect to the normal PostgreSQL
+database. The app supports schema inspection, empty history, and plain-text
+answers. Root Alembic configuration implements the
+[agreed ER diagram](../diagrams/README.md#full-proposed-diagram). Setup and migration commands are explicit and load no sample games.
 
-The [chat design](chat-application.md) distinguishes implemented API types,
-request admission, settings, and delivery from proposed search, analytical SQL,
-conversation history, and Markdown answers. The
-[integration design](database-access.md) defines the fixture boundary; its
-[README](../../experiments/integration-poc/README.md) owns setup commands.
-
-The sole game catalog is March 2025 cleaned CSV version 2 under
-[ADR 002](../decisions/002-catalog-source.md). No March loader or complete
-production schema is implemented. Root [schema](../../sql/schema.sql),
-[seed](../../sql/seed.sql), and [query](../../sql/queries.sql) files remain
-placeholders. Source measurements do not establish loaded database contents.
+The [chat design](chat-application.md) covers the API, admission, settings, and
+planned search/analytics. The [database design](database-access.md) owns schema,
+upgrade, and permission boundaries; root [setup](../../README.md#application-setup)
+owns commands. March 2025 cleaned CSV version 2 is the sole catalog under
+[ADR 002](../decisions/002-catalog-source.md).
+Migrations create the schema; generated schema SQL is available. Seed SQL and demonstration queries remain placeholders. Migrated tables do not establish loaded catalog data.
 DLC relationships and analytics are deferred under
 [ADR 003](../decisions/003-defer-dlc.md). Preserve the original proposal and ER
 source as historical records.
@@ -33,13 +27,13 @@ source as historical records.
 
 | Document | What it owns |
 | --- | --- |
-| [Chat application](chat-application.md) | Request flow, API/UI behavior, tools, execution limits, settings, generated types, and delivery. |
-| [Integration and database access](database-access.md) | Synthetic fixture, restricted access, migration rehearsal, and verification boundaries. |
+| [Chat application](chat-application.md) | Request flow, API/UI behavior, tools, execution limits, settings, generated types, delivery, optional local Semgrep analysis, and optional local ZAP baseline scanning. |
+| [Integration and database access](database-access.md) | Application schema, restricted access, migration history, and test boundaries. |
 | [Catalog import](catalog-import.md) | March field mappings, loader failures, joins, and first-import validation. |
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |
 | [Price/review comparison](price-review-comparison.md) | Initial snapshot comparison and limits of historical claims. |
 | [DLC scope](dlc-scope.md) | Deferred capabilities, model changes, and implementation boundaries. |
-| [Frontend analysis](frontend-analysis.md) | Type/lint checks, test dependencies, Knip scope, reviewed exceptions, and advisory React Doctor use. |
+| [Frontend verification](frontend-analysis.md) | Current type/lint/component checks, Knip and advisory React Doctor; local Playwright/axe coverage and Lighthouse performance measurement. |
 | [Coverage and unused Python](coverage-and-unused-python.md) | Coverage reports, Vulture exceptions, and historical generator assessment. |
 
 [Catalog validation](../catalog-validation/README.md) owns measured source
@@ -61,6 +55,23 @@ setup and check commands.
 | [008](../decisions/008-use-pnpm-uv-turborepo.md) | Use pnpm, uv, and Turborepo in one repository. |
 | [009](../decisions/009-use-alembic-sql-migrations.md) | Use Alembic with handwritten SQL revisions. |
 | [010](../decisions/010-containerize-built-application.md) | Deliver one built FastAPI/React image beside PostgreSQL. |
+| [011](../decisions/011-unmatched-player-appids.md) | Exclude unmatched monthly observations from PostgreSQL and preserve the original CSV. |
+| [012](../decisions/012-browser-accessibility-testing.md) | Use Playwright and axe for maintained browser and accessibility verification. |
+| [013](../decisions/013-validate-analytical-sql-with-pglast.md) | Validate analytical SQL with pglast and an application allowlist before restricted execution. |
+
+ADR 012 records the selected strategy. Its
+[implementation design](frontend-analysis.md#browser-accessibility-and-performance-verification)
+also specifies local pre-push Lighthouse performance audits. Browser/axe checks
+and Lighthouse collection run in local pre-push, after the fresh build and
+before image checks. The root README owns provisioning and report commands.
+No browser/performance GitHub Actions workflow or upload is added.
+
+ADR 013 records the analytical SQL policy for #42. The existing
+[tool design](chat-application.md#tool-contracts-and-database-boundary) specifies
+Pydantic contracts, parameterized search, configurable hard limits, errors, tests,
+and rollout. Search and analytical SQL remain unimplemented; generated SQL stays
+disabled until validation and effective-permission checks pass. The driver,
+framework, and maintenance choices in earlier ADRs are unchanged.
 
 ## Decision tracking
 
@@ -70,13 +81,13 @@ GitHub. A recorded choice does not establish implementation.
 | Decision | Issue |
 | --- | --- |
 | March 2025 catalog — [ADR 002](../decisions/002-catalog-source.md), [import design](catalog-import.md) | [#35](https://github.com/farisabujolban/lootern/issues/35) |
-| Unmatched player-data AppIDs | [#36](https://github.com/farisabujolban/lootern/issues/36) |
+| Accepted unmatched player-data exclusion, [ADR 011](../decisions/011-unmatched-player-appids.md) | [#36](https://github.com/farisabujolban/lootern/issues/36) |
 | Snapshot metrics and monthly player statistics, [design](metrics.md) and [ADR 001](../decisions/001-metrics-model.md) | [#37](https://github.com/farisabujolban/lootern/issues/37) |
 | Accepted DLC deferral, [ADR 003](../decisions/003-defer-dlc.md) and [design](dlc-scope.md) | [#38](https://github.com/farisabujolban/lootern/issues/38) |
 | Initial price/review snapshot comparison, [design](price-review-comparison.md) | [#39](https://github.com/farisabujolban/lootern/issues/39) |
 | Ranking, similarity, and free-to-play definitions | [#40](https://github.com/farisabujolban/lootern/issues/40) |
 | Python framework and agent orchestration | [#41](https://github.com/farisabujolban/lootern/issues/41) |
-| Agent tool contracts and execution limits | [#42](https://github.com/farisabujolban/lootern/issues/42) |
+| Tool contracts and limits, [design](chat-application.md#tool-contracts-and-database-boundary) and [ADR 013](../decisions/013-validate-analytical-sql-with-pglast.md) | [#42](https://github.com/farisabujolban/lootern/issues/42) |
 | Restricted application database role | [#43](https://github.com/farisabujolban/lootern/issues/43) |
 | Review enforcement and branch protection | [#44](https://github.com/farisabujolban/lootern/issues/44) |
 

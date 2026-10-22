@@ -20,11 +20,11 @@ At the inspected `main` revision, [schema.sql](https://github.com/farisabujolban
 
 Merged PR #47 records the accepted metrics model in [ADR 001](../decisions/001-metrics-model.md).
 The [current combined diagram](../diagrams/README.md#full-proposed-diagram)
-applies that model and removes `HasDLC` under ADR 003. Production DDL remains
-unimplemented; accepting the model does not create those tables.
+applies that model and removes `HasDLC` under ADR 003. The application migration
+implements this agreed model.
 
-The current `main` branch also contains the separate synthetic integration proof
-of concept from PR #51. Its [second fixture migration](../../experiments/integration-poc/migrations/versions/0002_defer_dlc.py)
+Earlier integration work in PR #51 used a separate synthetic schema. Its
+[second migration](https://github.com/farisabujolban/lootern/blob/b5b7bedf0c6d9f270ff2a6f75b624ba2664917ac/experiments/integration-poc/migrations/versions/0002_defer_dlc.py)
 removes the fixture's DLC relationship. This does not implement the production
 game schema, March catalog import, or DLC request handling. The pinned revision
 above and the evidence appendix remain historical observations.

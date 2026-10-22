@@ -1,0 +1,20 @@
+{
+  "python_eval.py": [
+    "rules.python.lang.security.audit.eval-detected"
+  ],
+  "python_shell.py": [
+    "rules.python.lang.security.audit.subprocess-shell-true"
+  ],
+  "typescript_eval.ts": [
+    "rules.javascript.browser.security.eval-detected"
+  ],
+  "innerhtml.ts": [
+    "rules.javascript.browser.security.insecure-innerhtml"
+  ],
+  "react.tsx": [
+    "rules.typescript.react.security.audit.react-dangerouslysetinnerhtml"
+  ],
+  "clean.py": [],
+  "clean.ts": [],
+  "clean.tsx": []
+}
