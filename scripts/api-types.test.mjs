@@ -126,6 +126,8 @@ test('generation is deterministic, checks never write, and contract changes fail
                 'tsconfig.app.json',
                 '--incremental',
                 'false',
+                '--pretty',
+                'false',
             ])
             assert.equal(result.status, expected, result.output)
             assert.ok(result.output.includes(diagnostic), result.output)
@@ -174,6 +176,8 @@ test('generation is deterministic, checks never write, and contract changes fail
             'tsconfig.app.json',
             '--incremental',
             'false',
+            '--pretty',
+            'false',
         ])
         assert.match(outgoingFailure.output, /locale.*missing|missing.*locale/)
         await writeFile(
@@ -201,6 +205,8 @@ test('generation is deterministic, checks never write, and contract changes fail
             '--project',
             'tsconfig.app.json',
             '--incremental',
+            'false',
+            '--pretty',
             'false',
         ])
         assert.equal(responseFailure.status, 1, responseFailure.output)
