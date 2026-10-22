@@ -600,8 +600,12 @@ customization. System catalogs are excluded from the unrelated-grant inventory
 but never permitted by the SQL AST. Trusted maintenance must not replace catalog
 implementations or change object resolution concurrently with analytical calls.
 
-Transactions use `pg_catalog, public`, standard-conforming strings, UTC, and ISO
-dates. Builtin resolution and the supported expression vocabulary prevent calls
+Reader transactions use only `pg_catalog` in `search_path`, including during
+metadata inspection and access checks. An exact public operator or function
+overload must not execute while planning the gate that rejects public objects.
+Application tables remain explicitly `public` qualified. Transactions use
+standard-conforming strings, UTC, and ISO dates.
+Builtin resolution and the supported expression vocabulary prevent calls
 to user code, while read-only transactions and PostgreSQL timeouts remain
 independent controls. Unsupported/ambiguous builtin argument types return a safe
 query failure rather than a permissive retry. SQL columns use PostgreSQL builtin

@@ -21,7 +21,9 @@ async def read_session(
         ) as connection:
             async with connection.transaction():
                 await connection.execute("SET TRANSACTION READ ONLY")
-                await connection.execute("SET LOCAL search_path = pg_catalog, public")
+                # Exact public overloads can beat builtin resolution during planning,
+                # including in metadata SQL and the access gate itself.
+                await connection.execute("SET LOCAL search_path = pg_catalog")
                 await connection.execute("SET LOCAL standard_conforming_strings = on")
                 await connection.execute("SET LOCAL timezone = 'UTC'")
                 await connection.execute("SET LOCAL datestyle = 'ISO, YMD'")
