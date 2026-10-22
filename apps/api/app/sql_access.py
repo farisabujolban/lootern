@@ -16,6 +16,7 @@ TYPE_OIDS = (16, 20, 21, 23, 25, 1043, 1082, 1114, 1184, 1700)
 # Index/statistics expressions, predicates and CHECK constraints can execute custom code
 # during SELECT planning. Inspect catalog dependencies without planning expressions.
 # Partition children can fold expressions stored on an inaccessible parent too.
+# Check partition membership separately from whether a table has children.
 # CHECK dependencies may reference their own table/columns and builtin objects
 # below OID 16384. Reject all other dependencies, including private functions,
 # operators, types and collations, regardless of the constraint's name.
