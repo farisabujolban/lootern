@@ -21,7 +21,7 @@ for Lighthouse conditions and limits.
 
 ## Reproduce the checks
 
-Use Node 22.22.0 and pnpm 10.29.2. Install with
+Use Node 22.22.0 and pnpm 11.28.7. Install with
 `pnpm install --frozen-lockfile`, then run from the repository root:
 
 ```sh

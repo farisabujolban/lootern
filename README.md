@@ -331,7 +331,7 @@ queries remain unimplemented; current application setup follows below.
 
 ## Application setup
 
-Use Node 22.22.0, pnpm 10.29.2, uv, and running Docker. From the repository root:
+Use Node 22.22.0, pnpm 11.28.7, uv, and running Docker. From the repository root:
 
 ```sh
 uv sync --locked
@@ -625,7 +625,7 @@ changes; use `uv sync` when intentionally updating dependency metadata.
 
 ## Git hooks and commit messages
 
-Python developer tools use uv. Frontend tools use Node 22.22.0 and pnpm 10.29.2.
+Python developer tools use uv. Frontend tools use Node 22.22.0 and pnpm 11.28.7.
 After cloning or pulling dependency changes, run from the repository root:
 
 ```sh
@@ -834,7 +834,7 @@ automatic fixes. The pre-push audit requires network access. A service outage
 or collection failure blocks the push rather than counting as a clean result.
 Advisory results are never Turborepo task outputs or cached proof of a clean audit.
 
-The root `audit:javascript` wrapper runs [pnpm's built-in audit](https://pnpm.io/10.x/cli/audit)
+The root `audit:javascript` wrapper runs [pnpm's built-in audit](https://pnpm.io/cli/audit)
 `pnpm audit --json --audit-level=low --optional --ignore-registry-errors=false`
 against the shared `pnpm-lock.yaml` from the repository root. It covers every
 workspace package and the root, including production, development, and optional
@@ -844,6 +844,9 @@ findings do. Missing tools, invalid or incomplete reports, and audit service or
 network errors fail the check. It installs no scanner, changes no dependencies or
 lockfiles, and adds no ignored findings or automatic fixes. Each invocation queries
 the configured registry afresh; no saved report or task cache can satisfy it.
+pnpm 11 uses npm's supported bulk advisory endpoint instead of the legacy audit
+endpoint used by pnpm 10. The wrapper limits each audit process to 90 seconds;
+expiration fails the check and never counts as a clean audit.
 
 The pins in `package.json` and overrides in `pnpm-workspace.yaml` remediate the
 old Lighthouse CI dependency graph without ignoring advisories. Lighthouse 13.5.0

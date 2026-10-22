@@ -46,6 +46,7 @@ def test_complete_report_and_threshold(monkeypatch, capsys, severity, expected):
         "capture_output": True,
         "text": True,
         "check": False,
+        "timeout": 90,
     }
 
 
@@ -85,6 +86,16 @@ def test_missing_pnpm_fails_closed(monkeypatch, capsys):
     )
     assert audit_javascript.main() == 1
     assert "Not a clean result" in capsys.readouterr().err
+
+
+def test_registry_deadline_fails_closed_without_traceback(monkeypatch, capsys):
+    monkeypatch.setattr(
+        audit_javascript.subprocess,
+        "run",
+        Mock(side_effect=subprocess.TimeoutExpired(["pnpm", "audit"], 90)),
+    )
+    assert audit_javascript.main() == 1
+    assert "timed out after 90 seconds. Not a clean result" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("counts", [{}, {"high": -1}, {"high": True}, {"high": "0"}])
