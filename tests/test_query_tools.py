@@ -247,6 +247,61 @@ async def test_effective_access_gate_rejects_untrusted_database_state(
 
 
 @pytest.mark.parametrize("tool_name", ["execute_sql", "search_games"])
+async def test_access_gate_rejects_operator_overload_before_callback(
+    database: Settings, tool_name: str
+) -> None:
+    arguments = (
+        {"query": "SELECT count(*) FROM public.game WHERE appid = 100"}
+        if tool_name == "execute_sql"
+        else {"filters": {"appids": [100]}}
+    )
+    assert (await dispatch(tool_name, arguments, ToolBudget(database)))["ok"]
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("CREATE SCHEMA private")
+        owner.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA private TO {}").format(
+                sql.Identifier(database.reader_user)
+            )
+        )
+        owner.execute("""
+            CREATE FUNCTION private.probe() RETURNS boolean
+            LANGUAGE plpgsql IMMUTABLE AS $$
+            BEGIN
+                RAISE EXCEPTION 'unsafe_operator_callback_executed';
+            END
+            $$
+        """)
+        owner.execute("""
+            CREATE FUNCTION public.compare(oid, integer) RETURNS boolean
+            LANGUAGE SQL IMMUTABLE AS 'SELECT private.probe()';
+            CREATE OPERATOR public.>= (
+                LEFTARG = oid, RIGHTARG = integer, FUNCTION = public.compare
+            )
+        """)
+
+    # An exact public signature beats builtin resolution even with pg_catalog first.
+    # EXPLAIN without ANALYZE proves the callback runs while planning catalog SQL.
+    with (
+        psycopg.connect(**database.connection_options()) as reader,
+        pytest.raises(
+            psycopg.errors.RaiseException, match="unsafe_operator_callback_executed"
+        ),
+    ):
+        reader.execute("SET TRANSACTION READ ONLY")
+        reader.execute("SET LOCAL search_path = pg_catalog, public")
+        reader.execute("EXPLAIN SELECT 1 FROM pg_catalog.pg_cast WHERE oid >= 16384")
+
+    result = await dispatch(tool_name, arguments, ToolBudget(database))
+    # query_error would mean the callback ran before the public-object rejection.
+    assert result["error"]["code"] == "sql_rejected", result
+
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("DROP OPERATOR public.>= (oid, integer)")
+        owner.execute("DROP FUNCTION public.compare(oid, integer)")
+    assert (await dispatch(tool_name, arguments, ToolBudget(database)))["ok"]
+
+
+@pytest.mark.parametrize("tool_name", ["execute_sql", "search_games"])
 async def test_access_gate_rejects_unnest_overload_before_callback(
     database: Settings, tool_name: str
 ) -> None:
