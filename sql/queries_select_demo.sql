@@ -78,3 +78,21 @@ ORDER BY r.positive_review_count::numeric / NULLIF(r.total_review_count, 0) DESC
          r.total_review_count DESC,
          g.appid ASC
 LIMIT 10;
+
+-- SELECT 4: compare Hades and Hollow Knight (proposal example 5).
+-- Snapshot comparison: price is in catalog units (currency unverified), and review
+-- figures are the March 2025 counts. No price or review history is implied.
+SELECT g.appid,
+       g.title,
+       g.release_date,
+       g.price,
+       r.positive_review_count,
+       r.negative_review_count,
+       r.total_review_count,
+       ROUND(100.0 * r.positive_review_count / NULLIF(r.total_review_count, 0), 1) AS positive_pct,
+       r.num_reviews_total,
+       r.pct_pos_total
+FROM game g
+JOIN review r ON r.appid = g.appid
+WHERE g.appid IN (1145360, 367520)
+ORDER BY g.title;
