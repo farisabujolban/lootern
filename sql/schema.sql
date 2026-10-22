@@ -274,6 +274,14 @@ CREATE TABLE public.source_snapshot (
 -- Name: source_snapshot_source_snapshot_id_seq; Type: SEQUENCE; Schema: public; Owner: -
 --
 
+CREATE TABLE review (
+    appid INTEGER PRIMARY KEY REFERENCES game(appid) ON DELETE RESTRICT,
+    positive BIGINT CHECK (positive >= 0),
+    negative BIGINT CHECK (negative >= 0),
+    num_reviews_total BIGINT CHECK (num_reviews_total >= 0),
+    pct_pos_total NUMERIC CHECK (
+        pct_pos_total BETWEEN 0 AND 100
+        )
 ALTER TABLE public.source_snapshot ALTER COLUMN source_snapshot_id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.source_snapshot_source_snapshot_id_seq
     START WITH 1
@@ -284,6 +292,11 @@ ALTER TABLE public.source_snapshot ALTER COLUMN source_snapshot_id ADD GENERATED
 );
 
 
+CREATE TABLE player_stats (
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
+    month_year DATE NOT NULL,
+    avg_players NUMERIC CHECK (avg_players >= 0),
+    peak_players INTEGER CHECK (peak_players >= 0),
 --
 -- Name: tag; Type: TABLE; Schema: public; Owner: -
 --
@@ -294,6 +307,36 @@ CREATE TABLE public.tag (
     CONSTRAINT tag_name_check CHECK (((name = TRIM(BOTH FROM name)) AND (length(name) > 0)))
 );
 
+-- ============================================================
+-- Issue #27: Many-to-many relationship tables
+-- Both foreign keys together identify one association.
+-- Parents are created above, before these dependent tables.
+-- RESTRICT prevents deleting referenced records accidentally.
+-- ============================================================
+
+CREATE TABLE game_developer (
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
+    developer_id INTEGER NOT NULL REFERENCES developer(developer_id) ON DELETE RESTRICT,
+    PRIMARY KEY (appid, developer_id)
+);
+
+CREATE TABLE game_publisher (
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
+    publisher_id INTEGER NOT NULL REFERENCES publisher(publisher_id) ON DELETE RESTRICT,
+    PRIMARY KEY (appid, publisher_id)
+);
+
+CREATE TABLE game_genre (
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
+    genre_id INTEGER NOT NULL REFERENCES genre(genre_id) ON DELETE RESTRICT,
+    PRIMARY KEY (appid, genre_id)
+);
+
+CREATE TABLE game_tag (
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
+    tag_id INTEGER NOT NULL REFERENCES tag(tag_id) ON DELETE RESTRICT,
+    PRIMARY KEY (appid, tag_id)
+);
 
 --
 -- Name: tag_tag_id_seq; Type: SEQUENCE; Schema: public; Owner: -
