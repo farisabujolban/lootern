@@ -66,7 +66,7 @@ CREATE TABLE tag (
 -- The appid foreign key will be added in Issue #27.
 
 CREATE TABLE review (
-    appid INTEGER PRIMARY KEY,
+    appid INTEGER PRIMARY KEY REFERENCES game(appid) ON DELETE RESTRICT,
     positive BIGINT CHECK (positive >= 0),
     negative BIGINT CHECK (negative >= 0),
     num_reviews_total BIGINT CHECK (num_reviews_total >= 0),
@@ -80,7 +80,7 @@ CREATE TABLE review (
 -- month_year represents the first day of each month.
 
 CREATE TABLE player_stats (
-    appid INTEGER NOT NULL,
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
     month_year DATE NOT NULL,
     avg_players NUMERIC CHECK (avg_players >= 0),
     peak_players INTEGER CHECK (peak_players >= 0),
@@ -88,4 +88,35 @@ CREATE TABLE player_stats (
     PRIMARY KEY (appid, month_year),
     CONSTRAINT player_stats_month_check
         CHECK (EXTRACT(DAY FROM month_year) = 1)
+);
+
+-- ============================================================
+-- Issue #27: Many-to-many relationship tables
+-- Both foreign keys together identify one association.
+-- Parents are created above, before these dependent tables.
+-- RESTRICT prevents deleting referenced records accidentally.
+-- ============================================================
+
+CREATE TABLE game_developer (
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
+    developer_id INTEGER NOT NULL REFERENCES developer(developer_id) ON DELETE RESTRICT,
+    PRIMARY KEY (appid, developer_id)
+);
+
+CREATE TABLE game_publisher (
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
+    publisher_id INTEGER NOT NULL REFERENCES publisher(publisher_id) ON DELETE RESTRICT,
+    PRIMARY KEY (appid, publisher_id)
+);
+
+CREATE TABLE game_genre (
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
+    genre_id INTEGER NOT NULL REFERENCES genre(genre_id) ON DELETE RESTRICT,
+    PRIMARY KEY (appid, genre_id)
+);
+
+CREATE TABLE game_tag (
+    appid INTEGER NOT NULL REFERENCES game(appid) ON DELETE RESTRICT,
+    tag_id INTEGER NOT NULL REFERENCES tag(tag_id) ON DELETE RESTRICT,
+    PRIMARY KEY (appid, tag_id)
 );
