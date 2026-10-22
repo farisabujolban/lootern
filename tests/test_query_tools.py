@@ -414,6 +414,91 @@ async def test_sql_rejects_indexes_that_execute_custom_code(
     ] == 100
 
 
+@pytest.mark.parametrize("tool_name", ["search_games", "execute_sql"])
+async def test_access_gate_rejects_partition_before_planning_callback(
+    database: Settings, tool_name: str
+) -> None:
+    query = "SELECT count(*) FROM public.game WHERE appid = 100"
+    calls = {
+        "search_games": {"filters": {"appids": [100]}},
+        "execute_sql": {"query": query},
+    }
+    for name, arguments in calls.items():
+        assert (await dispatch(name, arguments, ToolBudget(database)))["ok"]
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("CREATE SCHEMA private")
+        owner.execute(
+            sql.SQL("GRANT USAGE ON SCHEMA private TO {}").format(
+                sql.Identifier(database.reader_user)
+            )
+        )
+        owner.execute(
+            sql.SQL("""
+                CREATE FUNCTION private.probe() RETURNS bigint
+                LANGUAGE plpgsql IMMUTABLE AS $$
+                BEGIN
+                    IF current_user = {reader} THEN
+                        RAISE EXCEPTION 'unsafe_partition_callback_executed';
+                    END IF;
+                    RETURN 0;
+                END
+                $$
+            """).format(reader=sql.Literal(database.reader_user))
+        )
+        owner.execute("""
+            CREATE TABLE private.parent (LIKE public.game)
+            PARTITION BY RANGE ((appid + private.probe()))
+        """)
+        owner.execute("""
+            ALTER TABLE private.parent ATTACH PARTITION public.game
+            FOR VALUES FROM (MINVALUE) TO (MAXVALUE)
+        """)
+        owner.execute(
+            sql.SQL("REVOKE ALL ON private.parent FROM PUBLIC, {}").format(
+                sql.Identifier(database.reader_user)
+            )
+        )
+        owner.execute(
+            sql.SQL("ALTER DATABASE {} SET constraint_exclusion = on").format(
+                sql.Identifier(database.database)
+            )
+        )
+
+    # No elevated reader privileges or parent SELECT grant are needed. Planning
+    # the approved child alone folds the parent's stored partition expression.
+    with psycopg.connect(**database.connection_options()) as reader:
+        reader.execute("SET TRANSACTION READ ONLY")
+        assert reader.execute("SHOW constraint_exclusion").fetchone() == ("on",)
+        assert reader.execute(
+            "SELECT has_table_privilege('private.parent', 'SELECT')"
+        ).fetchone() == (False,)
+    search_query, values = search_statement(
+        SearchInput.model_validate(calls["search_games"])
+    )
+    statement, parameters = (
+        (query, None) if tool_name == "execute_sql" else (search_query, values)
+    )
+    with (
+        psycopg.connect(**database.connection_options()) as reader,
+        pytest.raises(
+            psycopg.errors.RaiseException, match="unsafe_partition_callback_executed"
+        ),
+    ):
+        reader.execute("SET TRANSACTION READ ONLY")
+        reader.execute("SET LOCAL search_path = pg_catalog")
+        reader.execute("EXPLAIN " + statement, parameters)
+
+    try:
+        result = await dispatch(tool_name, calls[tool_name], ToolBudget(database))
+        # query_error means the callback ran before rejection.
+        assert result["error"]["code"] == "sql_rejected", result
+    finally:
+        with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+            owner.execute("ALTER TABLE private.parent DETACH PARTITION public.game")
+        for name, arguments in calls.items():
+            assert (await dispatch(name, arguments, ToolBudget(database)))["ok"]
+
+
 async def test_sql_rejects_check_callback_before_planning(database: Settings) -> None:
     query = "SELECT count(*) FROM public.game WHERE appid = 100"
     assert (await execute(database, query))["data"]["rows"] == [[1]]
@@ -617,7 +702,7 @@ async def test_reader_direct_permissions_and_timeouts_cleanup(
     assert caught.value.code == "database_timeout"
     budget = ToolBudget(database)
     budget.deadline = asyncio.get_running_loop().time() + 0.05
-    with pytest.raises(TimeoutError):
+    with pytest.raises(asyncio.TimeoutError):
         await asyncio.wait_for(
             retrieve(
                 database,

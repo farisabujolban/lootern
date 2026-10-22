@@ -8,7 +8,11 @@ import pytest
 from app.agent import ChatService
 from app.analytical_agent import analytical_answer
 from app.contracts import AppError
+from app.factory import create_app
+from app.query_tools import dispatch
 from app.settings import Settings
+from app.tool_limits import ToolBudget
+from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field, SecretStr
@@ -98,6 +102,78 @@ async def test_model_cap_and_ungrounded_answer() -> None:
             "Guess",
         )
     assert caught.value.code == "invalid_agent_result"
+
+
+@pytest.mark.parametrize(
+    "settings,count,expected_calls,expected_dispatches,message",
+    [
+        (config(agent_tool_calls=2), 1, 3, 3, "The tool call limit was reached."),
+        (config(agent_tool_calls=2), 3, 1, 3, "The tool call limit was reached."),
+        (config(agent_model_calls=2), 1, 2, 2, "The model call limit was reached."),
+    ],
+    ids=["repeated-tool-calls", "batched-tool-calls", "model-calls"],
+)
+def test_api_call_budget_exhaustion_is_non_retryable_502(
+    settings: Settings,
+    count: int,
+    expected_calls: int,
+    expected_dispatches: int,
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    budgets: list[ToolBudget] = []
+
+    async def tracked_dispatch(
+        name: str, arguments: dict[str, Any], budget: ToolBudget
+    ) -> dict[str, Any]:
+        budgets.append(budget)
+        return await dispatch(name, arguments, budget)
+
+    monkeypatch.setattr("app.analytical_agent.dispatch", tracked_dispatch)
+    model = ScriptedModel(
+        script=[tool_call("search_games", {"filters": {"bad": 1}}, count)]
+    )
+    with TestClient(create_app(service=ChatService(settings, model=model))) as client:
+        response = client.post("/api/chat", json={"message": "Keep calling"})
+    assert response.json()["error"] == {
+        "code": "execution_limit",
+        "message": message,
+        "retryable": False,
+    }
+    assert "answer" not in response.json()
+    assert response.headers["x-request-id"] == response.json()["request_id"]
+    assert model.calls == expected_calls
+    assert len(budgets) == expected_dispatches
+    assert budgets[-1].calls == 2
+    assert response.status_code == 502
+
+
+def test_api_deadline_exhaustion_remains_non_retryable_504(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cancelled = []
+
+    async def slow(*_args, **_kwargs):
+        try:
+            await asyncio.sleep(10)
+        finally:
+            cancelled.append(True)
+
+    monkeypatch.setattr("app.analytical_agent.dispatch", slow)
+    settings = config(agent_timeout_seconds=0.05)
+    model = ScriptedModel(script=[tool_call("get_database_schema", {})])
+    with TestClient(create_app(service=ChatService(settings, model=model))) as client:
+        response = client.post("/api/chat", json={"message": "Schema"})
+    assert response.status_code == 504
+    assert response.json()["error"] == {
+        "code": "execution_limit",
+        "message": "The execution deadline was reached.",
+        "retryable": False,
+    }
+    assert "answer" not in response.json()
+    assert response.headers["x-request-id"] == response.json()["request_id"]
+    assert cancelled == [True]
+    assert model.calls == 1
 
 
 async def test_provider_deadline_and_safe_provider_error(
