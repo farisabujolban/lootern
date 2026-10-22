@@ -1,0 +1,131 @@
+"""Bounded LangChain tool loop for the opt-in analytical capability."""
+
+import asyncio
+from typing import Any
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
+
+from .contracts import AppError
+from .query_tools import DATA_LIMITATIONS, dispatch, tool_message_content
+from .settings import Settings
+from .tool_contracts import TOOL_INPUTS
+from .tool_limits import ToolBudget
+
+DESCRIPTIONS = {
+    "get_database_schema": "Inspect complete approved tables, keys and analytical meanings. No arguments.",
+    "search_games": "Search loaded games by literal title substring and structured filters. Keywords and category names have at most 200 characters; each list has at most 100 values. Lists OR within each family; families AND together.",
+    "execute_sql": "Execute one read-only analytical SELECT within SQL policy v1, at most 16384 UTF-8 bytes. Use explicitly public-qualified physical tables. Supports joins, nonrecursive CTEs, aggregates, simple arithmetic and comparisons. No writes, recursive CTEs, windows, custom functions or system catalogs. Decimal cells are exact strings; dates are ISO strings.",
+}
+SYSTEM_PROMPT = (
+    "You are Lootern's database assistant. Use only tool evidence for game facts. "
+    "Call a tool before answering, including when explaining unsupported questions. "
+    "Inspect the schema before writing analytical SQL. Use search_games for title searches. "
+    "Answer in concise plain text. Explain tool failures and limitations honestly. "
+    "Do not infer a global total from truncated rows; aggregate in SQL instead. "
+    "Keep duplicate labels aligned with ordered cells. Respect explicit SQL LIMIT as a subset. "
+    "Missing values stay unknown; never replace them with zero. Use count-pair review "
+    "percentages only with a nonzero denominator and report the counts. Monthly trends "
+    "require adjacent calendar months and known values; zero baselines have no percent change. "
+    "Snapshot prices/reviews cannot establish historical trends. Do not infer currency, "
+    "free-to-play status, DLC relationships, similarity or rankings. "
+    + " ".join(DATA_LIMITATIONS)
+)
+
+
+def retain_limitations(result: dict[str, Any], limitations: list[str]) -> None:
+    current = (
+        result["metadata"]["limitations"]
+        if result["ok"]
+        else [result["error"]["message"]]
+    )
+    for limitation in current:
+        if limitation not in limitations:
+            limitations.append(limitation)
+
+
+async def analytical_answer(
+    settings: Settings,
+    model: BaseChatModel,
+    message: str,
+    *,
+    limitations: list[str] | None = None,
+) -> str:
+    budget = ToolBudget(settings)
+    observed_limitations = limitations if limitations is not None else []
+    schemas = [
+        {
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": DESCRIPTIONS[name],
+                "parameters": contract.model_json_schema(),
+            },
+        }
+        for name, contract in TOOL_INPUTS.items()
+    ]
+    bound = model.bind_tools(schemas)
+    grounding = model.bind_tools(schemas, tool_choice="required")
+    messages: list[BaseMessage] = [SystemMessage(SYSTEM_PROMPT), HumanMessage(message)]
+
+    async def run() -> str:
+        completed = 0
+        for _ in range(settings.agent_model_calls):
+            budget.remaining()
+            response = await (bound if completed else grounding).ainvoke(messages)
+            if not isinstance(response, AIMessage):
+                raise AppError(
+                    "invalid_agent_result",
+                    "The model returned no usable answer.",
+                    502,
+                    False,
+                )
+            messages.append(response)
+            if response.invalid_tool_calls:
+                for _call in response.invalid_tool_calls:
+                    budget.reserve()
+                raise AppError(
+                    "invalid_agent_result",
+                    "The model returned an invalid tool call.",
+                    502,
+                    False,
+                )
+            if not response.tool_calls:
+                if (
+                    not completed
+                    or not response.text.strip()
+                    or len(response.text) > 12000
+                ):
+                    raise AppError(
+                        "invalid_agent_result",
+                        "The model returned no grounded answer.",
+                        502,
+                        False,
+                    )
+                return response.text
+            for call in response.tool_calls:
+                result = await dispatch(call["name"], call["args"], budget)
+                completed += 1
+                retain_limitations(result, observed_limitations)
+                messages.append(
+                    ToolMessage(
+                        content=tool_message_content(result),
+                        tool_call_id=call["id"],
+                    )
+                )
+        raise AppError(
+            "execution_limit", "The model call limit was reached.", 502, False
+        )
+
+    try:
+        return await asyncio.wait_for(run(), budget.remaining())
+    except asyncio.TimeoutError as exc:
+        raise AppError(
+            "execution_limit", "The execution deadline was reached.", 504, False
+        ) from exc

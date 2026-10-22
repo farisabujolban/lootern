@@ -45,16 +45,17 @@ test('prevents duplicate sends while pending and renders a plain-text answer', a
     await user.type(input, '  Show schema  ')
     await user.dblClick(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(input).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Working…' })).toBeDisabled()
     expect(
-        screen.getByRole('button', { name: 'Reading schema…' }),
-    ).toBeDisabled()
-    expect(
-        screen.getByText('The agent is checking the database structure.'),
+        screen.getByText('The agent is checking your question.'),
     ).toBeVisible()
     fireEvent.submit(input.closest('form')!)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal
+    expect(signal).toBeInstanceOf(AbortSignal)
     expect(fetchMock).toHaveBeenCalledWith('/api/chat', {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: 'Show schema', history: [] }),
     })
@@ -68,7 +69,7 @@ test('prevents duplicate sends while pending and renders a plain-text answer', a
     expect(screen.getByRole('note')).toHaveTextContent('Synthetic schema only.')
     expect(input).toBeEnabled()
     expect(
-        screen.queryByText('The agent is checking the database structure.'),
+        screen.queryByText('The agent is checking your question.'),
     ).toBeNull()
     // A subsequent turn still sends no conversation history.
     fetchMock.mockResolvedValueOnce(

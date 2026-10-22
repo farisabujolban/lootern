@@ -74,6 +74,28 @@ class Settings(BaseSettings):
     )
     model: str = Field(default=DEFAULT_MODEL, validation_alias="GEMINI_MODEL")
 
+    analytical_tools: bool = Field(
+        default=False, validation_alias="LOOTERN_ANALYTICAL_TOOLS"
+    )
+    agent_tool_calls: int = Field(
+        default=8, ge=1, le=8, validation_alias="AGENT_TOOL_CALLS"
+    )
+    agent_model_calls: int = Field(
+        default=10, ge=1, le=10, validation_alias="AGENT_MODEL_CALLS"
+    )
+    agent_timeout_seconds: float = Field(
+        default=60, gt=0, le=60, validation_alias="AGENT_TIMEOUT_SECONDS"
+    )
+    statement_timeout_seconds: float = Field(
+        default=5, gt=0, le=5, validation_alias="TOOL_STATEMENT_TIMEOUT_SECONDS"
+    )
+    tool_max_rows: int = Field(
+        default=50, ge=1, le=50, validation_alias="TOOL_MAX_ROWS"
+    )
+    tool_max_bytes: int = Field(
+        default=65536, ge=1024, le=65536, validation_alias="TOOL_MAX_BYTES"
+    )
+
     @classmethod
     def settings_customise_sources(
         cls,

@@ -5,14 +5,16 @@
 Lootern is a planned AI-powered Steam game explorer for discovering hidden gems,
 comparing games, and exploring player statistics through natural-language queries.
 Its React interface connects to a Python AI agent and PostgreSQL. Schema
-inspection and catalog migrations are implemented; game search and analysis remain future work.
+inspection and catalog migrations are implemented. An opt-in agent adds parameterized
+game search and validated read-only SQL. Catalog loading remains separate work.
 
 **Contributors:** Arsene Babin, Diego Gayosso Hernandez, Faris Abujolban, Caden Foley.
 
 ## Application
 
 The React/FastAPI/LangChain application inspects the catalog schema in the
-normal PostgreSQL database. Follow [application setup](#application-setup).
+normal PostgreSQL database. Optional search and analytical SQL use the same reader.
+Follow [application setup](#application-setup).
 Alembic implements the [agreed ER diagram](docs/diagrams/README.md#full-proposed-diagram).
 Setup creates an empty schema.
 
@@ -329,7 +331,7 @@ queries remain unimplemented; current application setup follows below.
 
 ## Application setup
 
-Use Node 22.22.0, pnpm 10.29.2, uv, and running Docker. From the repository root:
+Use Node 22.22.0, pnpm 11.28.7, uv, and running Docker. From the repository root:
 
 ```sh
 uv sync --locked
@@ -422,6 +424,48 @@ valid configuration and keeps API docs available while reporting unavailable
 chat/health. Required built startup rejects missing credentials, invalid settings,
 and missing assets. Settings hide credentials and validation input values.
 Run `uv run --locked pytest tests/test_settings.py` for configuration checks.
+
+## Analytical tools
+
+The default schema-only agent remains available. To enable the three-tool agent,
+first run explicit reader maintenance against the intended database:
+
+```sh
+pnpm db:roles
+pnpm db:check
+```
+
+Reader maintenance now revokes database TEMP privileges from PUBLIC so the
+application reader cannot create temporary relations. This database-wide change
+also affects other roles relying on that PUBLIC grant. Grant TEMP explicitly to
+other trusted roles if they need it. Maintenance never resets passwords or data.
+It requires owner credentials; startup makes no permission changes.
+
+Set `LOOTERN_ANALYTICAL_TOOLS=true` in the existing root `.env` or process
+environment, then restart the app. Compose passes the option and limits below.
+The agent can inspect schema, search titles/filters, and execute supported
+analytical SELECTs. Every SQL call checks the deployed database's effective
+privileges and trusted object resolution before execution. A failed check returns
+a safe failure and never switches to unrestricted execution. Set the option to
+false and restart to restore the default agent without changing database data.
+
+| Setting | Default and hard maximum |
+| --- | --- |
+| `AGENT_TOOL_CALLS` | 8, including invalid and rejected calls |
+| `AGENT_MODEL_CALLS` | 10, with provider retries disabled |
+| `AGENT_TIMEOUT_SECONDS` | 60 seconds for the whole request |
+| `TOOL_STATEMENT_TIMEOUT_SECONDS` | 5 seconds, capped by the remaining deadline |
+| `TOOL_MAX_ROWS` | 50 complete data rows |
+| `TOOL_MAX_BYTES` | 65536 UTF-8 bytes for a complete tool envelope, minimum 1024 |
+
+Limits must be positive and cannot exceed these ceilings. The browser stops
+waiting after 70 seconds. The [tool design](docs/design/chat-application.md#implemented-sql-policy-v1)
+owns the supported SQL subset, bounded inputs, failures, license notices, and
+rollout requirements. Both search and analytical SQL require PostgreSQL 17.
+Analytical SQL requires explicitly qualified public application tables.
+Unsupported syntax fails closed. An empty migrated database
+remains empty; these tools do not import the catalog or certify data coverage.
+History and Markdown responses remain future work.
 
 ## Chat admission and deployment
 
@@ -581,7 +625,7 @@ changes; use `uv sync` when intentionally updating dependency metadata.
 
 ## Git hooks and commit messages
 
-Python developer tools use uv. Frontend tools use Node 22.22.0 and pnpm 10.29.2.
+Python developer tools use uv. Frontend tools use Node 22.22.0 and pnpm 11.28.7.
 After cloning or pulling dependency changes, run from the repository root:
 
 ```sh
@@ -790,7 +834,7 @@ automatic fixes. The pre-push audit requires network access. A service outage
 or collection failure blocks the push rather than counting as a clean result.
 Advisory results are never Turborepo task outputs or cached proof of a clean audit.
 
-The root `audit:javascript` wrapper runs [pnpm's built-in audit](https://pnpm.io/10.x/cli/audit)
+The root `audit:javascript` wrapper runs [pnpm's built-in audit](https://pnpm.io/cli/audit)
 `pnpm audit --json --audit-level=low --optional --ignore-registry-errors=false`
 against the shared `pnpm-lock.yaml` from the repository root. It covers every
 workspace package and the root, including production, development, and optional
@@ -800,6 +844,9 @@ findings do. Missing tools, invalid or incomplete reports, and audit service or
 network errors fail the check. It installs no scanner, changes no dependencies or
 lockfiles, and adds no ignored findings or automatic fixes. Each invocation queries
 the configured registry afresh; no saved report or task cache can satisfy it.
+pnpm 11 uses npm's supported bulk advisory endpoint instead of the legacy audit
+endpoint used by pnpm 10. The wrapper limits each audit process to 90 seconds;
+expiration fails the check and never counts as a clean audit.
 
 The pins in `package.json` and overrides in `pnpm-workspace.yaml` remediate the
 old Lighthouse CI dependency graph without ignoring advisories. Lighthouse 13.5.0

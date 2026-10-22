@@ -60,10 +60,16 @@ test('generation is deterministic, checks never write, and contract changes fail
                 ].includes(path.basename(file)),
         })
         await symlink(path.join(root, '.venv'), path.join(fixture, '.venv'))
-        await symlink(
-            path.join(root, 'node_modules'),
-            path.join(fixture, 'node_modules'),
-        )
+        // pnpm writes task state here and requires a real container directory.
+        const rootModules = path.join(fixture, 'node_modules')
+        await mkdir(rootModules)
+        for (const item of await readdir(path.join(root, 'node_modules'))) {
+            if (!item.startsWith('.') || ['.bin', '.pnpm'].includes(item))
+                await symlink(
+                    path.join(root, 'node_modules', item),
+                    path.join(rootModules, item),
+                )
+        }
         const webModules = path.join(fixture, 'apps/web/node_modules')
         await mkdir(webModules)
         for (const item of await readdir(

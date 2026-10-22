@@ -1,6 +1,11 @@
 from .contracts import AppError, Column, Constraint, ConstraintKind, SchemaResult, Table
 from .database import read_session
-from .schema import APPLICATION_TABLES
+from .schema import (
+    APPLICATION_TABLES,
+    EXPECTED_COLUMNS,
+    EXPECTED_CONSTRAINTS,
+    TABLE_MEANINGS,
+)
 from .settings import Settings
 
 COLUMNS_SQL = """
@@ -39,7 +44,10 @@ async def get_database_schema(settings: Settings) -> SchemaResult:
     tables: dict[str, Table] = {}
     for row in columns:
         name = row["table_name"]
-        table = tables.setdefault(name, Table(name=name, columns=[], constraints=[]))
+        table = tables.setdefault(
+            name,
+            Table(name=name, columns=[], constraints=[], meaning=TABLE_MEANINGS[name]),
+        )
         table.columns.append(
             Column(
                 name=row["column_name"],
@@ -63,4 +71,19 @@ async def get_database_schema(settings: Settings) -> SchemaResult:
                 definition=row["definition"],
             )
         )
+    for table in tables.values():
+        actual_columns = {
+            column.name: (column.data_type, column.nullable) for column in table.columns
+        }
+        actual_keys = {key.name: key.kind for key in table.constraints}
+        if (
+            actual_columns != EXPECTED_COLUMNS[table.name]
+            or actual_keys != EXPECTED_CONSTRAINTS[table.name]
+        ):
+            raise AppError(
+                "schema_unavailable",
+                "Schema metadata is inconsistent. Run pnpm db:migrate and review schema changes.",
+                503,
+                False,
+            )
     return SchemaResult(tables=list(tables.values()))

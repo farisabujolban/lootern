@@ -10,7 +10,8 @@ of completed behavior.
 
 React, FastAPI, a LangChain AI agent, and Psycopg connect to the normal PostgreSQL
 database. The app supports schema inspection, empty history, and plain-text
-answers. Root Alembic configuration implements the
+answers. An opt-in mode adds typed game search, validated analytical SQL,
+and bounded multi-tool orchestration. Root Alembic configuration implements the
 [agreed ER diagram](../diagrams/README.md#full-proposed-diagram). Setup and migration commands are explicit and load no sample games.
 
 The [chat design](chat-application.md) covers the API, admission, settings, and
@@ -69,8 +70,9 @@ No browser/performance GitHub Actions workflow or upload is added.
 ADR 013 records the analytical SQL policy for #42. The existing
 [tool design](chat-application.md#tool-contracts-and-database-boundary) specifies
 Pydantic contracts, parameterized search, configurable hard limits, errors, tests,
-and rollout. Search and analytical SQL remain unimplemented; generated SQL stays
-disabled until validation and effective-permission checks pass. The driver,
+and rollout. Search and analytical SQL are implemented in an opt-in mode; every analytical
+SQL call requires validation and effective-permission checks. The schema-only
+agent remains the default. The driver,
 framework, and maintenance choices in earlier ADRs are unchanged.
 
 ## Decision tracking

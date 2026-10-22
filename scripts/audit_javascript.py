@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SEVERITIES = ("info", "low", "moderate", "high", "critical")
+AUDIT_TIMEOUT_SECONDS = 90
 
 
 def report_status(output: str, returncode: int = 0) -> int:
@@ -56,6 +57,7 @@ def main() -> int:
             capture_output=True,
             text=True,
             check=False,
+            timeout=AUDIT_TIMEOUT_SECONDS,
         )
         # Keep the complete report, including low/moderate findings and all paths.
         print(result.stdout, end="", flush=True)
@@ -63,6 +65,13 @@ def main() -> int:
         if result.returncode not in (0, 1):
             raise ValueError(f"pnpm audit exited with status {result.returncode}")
         status = report_status(result.stdout, result.returncode)
+    except subprocess.TimeoutExpired:
+        print(
+            f"JavaScript audit timed out after {AUDIT_TIMEOUT_SECONDS} seconds. "
+            "Not a clean result.",
+            file=sys.stderr,
+        )
+        return 1
     except (OSError, ValueError, AttributeError, TypeError) as error:
         print(f"JavaScript audit failed: {error}. Not a clean result.", file=sys.stderr)
         return 1

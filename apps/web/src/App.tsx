@@ -45,8 +45,7 @@ export default function App() {
             </header>
             <section className="mt-18.5 mb-8.25 max-[500px]:mt-12.5">
                 <p className="my-[1em] text-xs leading-[1.6] text-footer">
-                    Inspect the database structure. Game search and analysis are
-                    not available yet.
+                    Explore the data available to Lootern.
                 </p>
                 <h1 className="my-4.75 text-[clamp(35px,6vw,57px)] leading-[1.1] font-semibold tracking-[-2px]">
                     A first look inside
@@ -54,9 +53,9 @@ export default function App() {
                     your database.
                 </h1>
                 <p className="my-[1em] max-w-133.75 text-base leading-[1.65] font-normal text-description">
-                    Ask about the available tables and columns. One agent, one
-                    schema tool, and a PostgreSQL connection. Answers describe
-                    the schema without reading game records.
+                    Ask about the available tables, games, and measurements.
+                    Lootern explains the data and capabilities available in this
+                    session.
                 </p>
             </section>
             <QuestionForm
@@ -68,12 +67,14 @@ export default function App() {
             <section className="my-6.75" aria-live="polite" aria-busy={pending}>
                 {pending && (
                     <p className="my-[1em] text-[13px] leading-[1.6] text-muted-foreground">
-                        The agent is checking the database structure.
+                        The agent is checking your question.
                     </p>
                 )}
                 {error && (
                     <Alert variant="destructive">
-                        <AlertTitle>Could not read the schema</AlertTitle>
+                        <AlertTitle>
+                            Could not complete your question
+                        </AlertTitle>
                         <AlertDescription className="block wrap-anywhere">
                             {error} You can send your question again.
                         </AlertDescription>

@@ -32,11 +32,13 @@ Textarea, ScrollArea, and Alert components with charcoal panels and gold
 accents. Its checks validate utility classes
 and formatting, including class lists in `cn()` and `cva()`.
 
-This document describes the expanded application. Search, analytical SQL,
-conversation history, and Markdown answers remain implementation work.
+The schema-only agent remains the default. `LOOTERN_ANALYTICAL_TOOLS=true`
+selects implemented typed schema/search/SQL tools and the bounded LangChain loop.
+Analytical SQL additionally checks effective access on every new connection.
+Conversation history, Markdown answers, and the March loader remain future work.
 The app runs in one FastAPI/React image under ADR 010. Root Alembic revisions
-create the catalog schema; no March loader, game search, or analytical query
-tool is implemented. The selected tool contracts below describe future behavior.
+create the catalog schema. Follow the root [tool setup](../../README.md#analytical-tools)
+for explicit permission maintenance and enablement.
 
 The initial design covers one chat page, read-only database analysis,
 browser-memory conversation history, and local startup. Separate game pages,
@@ -366,9 +368,10 @@ This section records the selected approach for
 [#42](https://github.com/farisabujolban/lootern/issues/42) for teammates implementing
 and reviewing the tools. Use Pydantic contracts, direct parameterized search,
 pglast SQL validation, configurable hard execution limits, and automated contract
-and PostgreSQL tests. The specification remains broader than the implementation.
-Current schema lookup returns `SchemaResult`; it does not yet use the common
-envelope below. Search, analytical SQL, and pglast remain unimplemented.
+and PostgreSQL tests. The opt-in agent implements these contracts through
+`tool_contracts.py`, `query_tools.py`, and `analytical_agent.py`. The compatibility
+agent retains `SchemaResult` and its one-schema-call flow. These are internal
+contracts; no public database-tool endpoint is added.
 
 [ADR 013](../decisions/013-validate-analytical-sql-with-pglast.md) owns the SQL
 policy's lasting rationale and rejected alternatives. [ADR 004](../decisions/004-use-psycopg3.md)
@@ -514,6 +517,8 @@ then slicing them. Return at most 50 complete data rows. A bounded extra-row
 probe can distinguish exactly 50 rows from more than 50. Enforce the 64 KiB cap
 on the complete UTF-8 serialized tool envelope, including metadata. If either
 bound omits rows, set `truncated: true` and explain which bound stopped retrieval.
+Byte measurement and model-message delivery use the same JSON serializer,
+including floating-point exponent formatting.
 Stop fetching and release resources once truncation is known. Never split a row,
 cell, or JSON document to fit. If the first row cannot fit, return
 `result_too_large`. Schema lookup requires complete metadata as specified above.
@@ -529,6 +534,109 @@ Apply the adopted metrics, similarity, ranking, price/review, and DLC rules
 linked from the design index. Missing historical observations yield limitations
 rather than invented trends or false zeros. The model may explain unsupported
 questions; it must not invent data or use unregistered tools to bypass policy.
+The first model turn requires a tool call so these explanations can follow a
+grounding lookup. Later turns may answer without another tool call; responses
+that bypass the initial requirement still fail validation.
+
+### Implemented SQL policy v1
+
+The code inventory is [sql_policy.py](../../apps/api/app/sql_policy.py), with
+[effective-access checks](../../apps/api/app/sql_access.py). pglast **7.21** pins
+PostgreSQL parser **17.7**. The runtime accepts PostgreSQL server major 17 only;
+tests use the repository's pinned PostgreSQL 17.11 image. Python 3.12 runs on
+macOS ARM64 and the built Linux image; supported-platform claims beyond obtained
+verification remain release work.
+
+Inputs are limited to 200 keyword characters, 100 values per list, 200 characters
+per category name, and 16384 UTF-8 bytes per SQL query. IDs must fit positive
+signed BIGINT values. A parser subprocess has a one-second deadline and receives
+no database/provider credentials. Cancellation kills and reaps it. After parsing,
+an iterative walk rejects more than 2048 tree values or nesting deeper than 40.
+These counts include structural containers and primitive fields. The validator
+then inspects every allowed node and field; unlisted syntax fails closed.
+
+Policy v1 permits SELECT, ordinary inner/outer joins, subqueries, nonrecursive
+CTEs, grouping, DISTINCT, HAVING, sorting, LIMIT/OFFSET, CASE, COALESCE, NULL/boolean
+tests, literal IN lists, and the operations below. Physical relations must use
+`public.<approved_table>`; CTE names resolve by lexical scope. Aliases and quoted
+identifiers follow PostgreSQL case rules. Recursive/modifying CTEs, SELECT INTO,
+locks, set operations, windows, table functions, custom collations, parameter
+references, and unlisted nodes are rejected. The validated SQL text reaches
+Psycopg unchanged.
+
+| Operation | Reviewed builtin signatures/families |
+| --- | --- |
+| `count` | zero-argument `count(*)`, or `count(any)`; DISTINCT/FILTER may apply |
+| `sum`, `avg` | PostgreSQL numeric and interval aggregates with one argument; ordinary table inputs are smallint/integer/bigint/numeric |
+| `min`, `max` | One builtin scalar argument from the permitted table/cast types |
+| `lower`, `upper`, `length` | Text to text, text to text, text to integer |
+| `abs` | One smallint/integer/bigint/numeric/floating argument, returning its type |
+| `round` | numeric to numeric; numeric/integer precision to numeric; double precision to double precision through builtin resolution |
+| Operators | `= <> < <= > >= + - * / %`, LIKE/ILIKE and their negations, over trusted builtin operands; no caller-qualified operators |
+| Explicit casts | smallint/integer/bigint/numeric/text/date/timestamp/timestamptz/boolean without type modifiers or array bounds |
+
+Function names are unqualified or `pg_catalog` qualified. PostgreSQL still resolves
+builtin overloads and implicit casts. Search and analytical SQL both run the
+access gate on each reader session before planning their data queries. Parameter
+binding does not prevent stored database expressions from invoking custom code.
+The access gate excludes public functions
+and operators, user-defined casts anywhere in the database, nonbuiltin table
+types/collations and index operator classes, inheritance, partition children,
+views, and row security. Approved relations with children remain unsupported.
+Partition children fail the gate before data-query planning because PostgreSQL
+can fold a private parent's partition expression even when the reader cannot
+select from that parent.
+Partial and expression indexes on approved tables also fail the gate because
+their stored expressions can invoke custom code during planning, even when the
+submitted SELECT names only approved tables and builtins. Ordinary column indexes
+with builtin operator classes remain supported.
+Expression statistics on approved tables also fail the gate, even before
+ANALYZE collects statistics, because planning folds their stored expressions.
+Extended statistics over columns remain supported.
+Approved tables must use PostgreSQL 17's builtin heap access method, identified
+by its catalog OID. Other table access methods fail the gate because opening or
+scanning the table invokes their handlers and callbacks.
+The exact migrated column/type/nullability inventory must match. All object
+creation privileges, TEMP, memberships/elevated roles, MAINTAIN, writes including
+column grants, and readable unrelated user relations fail the gate, including inherited
+PUBLIC grants. These checks intentionally reject some otherwise harmless database
+customization. System catalogs are excluded from the unrelated-grant inventory
+but never permitted by the SQL AST. Trusted maintenance must not replace catalog
+implementations or change object resolution concurrently with analytical calls.
+
+Reader transactions use only `pg_catalog` in `search_path`, including during
+metadata inspection and access checks. An exact public operator or function
+overload must not execute while planning the gate that rejects public objects.
+Application tables remain explicitly `public` qualified. Transactions use
+standard-conforming strings, UTC, and ISO dates.
+Builtin resolution and the supported expression vocabulary prevent calls
+to user code, while read-only transactions and PostgreSQL timeouts remain
+independent controls. Unsupported/ambiguous builtin argument types return a safe
+query failure rather than a permissive retry. SQL columns use PostgreSQL builtin
+type names. Unsupported cells fail serialization. Metadata reserves space for a
+truncation explanation before accepting rows; a bound can therefore omit a row
+that would fit only without that explanation.
+
+Each expanded request has at most eight tool calls and ten model calls. The
+request owns a monotonic deadline, and dispatch reserves a slot before validation.
+Batched calls run sequentially; concurrent dispatch on one event loop cannot
+reserve more than eight slots. A rejected call still counts. Exhaustion raises
+non-retryable `execution_limit`, with HTTP 502 for tool/model call exhaustion and
+HTTP 504 for deadline exhaustion. A deterministic LangChain model substitute tests
+multi-tool answers; optional live requests remain separate evidence. Tool errors
+may be explained without fabricated success data. API limitations include observed truncation/failure messages independently of
+the model's final wording. Each request owns its own limitation list. The UI
+uses neutral pending/error wording for both modes.
+
+The dependency declares GPL-3.0-or-later in its installed metadata. The pinned
+[source archive](https://files.pythonhosted.org/packages/5c/81/e98770d1505aeaba2f054d2a60fba27c184815a63c2869ef469aaba74db9/pglast-7.21.tar.gz)
+has SHA-256 `3354b2071095aac08ec96d63d168b53a16281c873064ab49ab55eed0d8bfd3b6`.
+libpg_query carries a BSD notice. [Dependency notices](../notices/README.md)
+preserve those terms and source references in the local image. This work verifies
+local development and image execution, not authorization to redistribute a
+combined product under an unspecified application license. Before externally
+distributing an image, resolve compatible application licensing and provide
+corresponding source and notices required by the pinned dependency's terms.
 
 ### Local alternatives and documentation ownership
 
@@ -555,10 +663,9 @@ not establish that the planned tools are implemented or enabled.
 
 For the expanded three-tool agent, select configurable hard limits with initial
 defaults of 8 tool calls, 5 seconds per statement, 50 data rows/64 KiB per tool
-result, and a 60-second request deadline. These are implementation targets rather
-than measured service targets. Current schema-only behavior still has one tool
-call, two model calls, and a 30-second deadline. This document does not change
-those running defaults. Other expanded chat bounds below remain proposals.
+result, and a 60-second request deadline. These limits run in the opt-in agent, rather than being measured service targets.
+The default schema-only agent retains one tool call, two model calls, and a
+30-second deadline. Other expanded chat bounds below remain proposals.
 
 Validate settings at startup and enforce them in the backend; frontend bounds
 provide feedback. Verify representative questions before enabling the expanded
@@ -617,10 +724,9 @@ after deterministic orchestration, bounded-failure, and built-application checks
 pass together. Review interface/error changes through the existing generated API
 type workflow when the HTTP boundary changes.
 
-Before SQL enablement, fix and test the remaining bounded-input and policy details:
-keyword/list/query sizes, syntax-tree depth/node limits, exact built-in signatures,
-and the expanded model-call cap. These are explicit implementation gates, not
-permission to accept unspecified syntax. Record obtained results in the relevant
+The implemented policy above fixes keyword/list/query sizes, tree bounds,
+builtin operation families, and the expanded model-call cap. Acceptance tests
+exercise these bounds and the effective-reader gate before opt-in enablement. Record obtained results in the relevant
 PR with its tested commit and limitations. This document specifies tests and
 does not report them as passed.
 
@@ -1223,21 +1329,15 @@ approval is inferred here.
 
 ## Remaining production work
 
-- Implement the selected Pydantic tool contracts and search behavior against the
-  current schema. Generate the JSON Schemas from code, fix the bounded-input
-  details listed in [tool rollout](#tool-acceptance-and-rollout), and retain the
-  adopted analytical meanings and capability limitations.
-- Under #42 and ADR 013, verify and pin pglast, implement the complete allowlist
-  inventory, and test the permitted SQL subset, serialization, and execution
-  bounds before registering analytical SQL.
-- Under #43, extend and test the existing reader provisioning and checks for
-  effective privileges and trusted object resolution before enabling generated
-  queries. Reuse separate application credentials rather than treating the
-  narrower schema-reader checks as sufficient.
-- The app pins dependencies and configures an initial model and deadlines.
-  Reassess them for production questions, tool counts, and provider constraints;
-  extend timeout/cancellation checks to the production tools before changing
-  the selected expanded tool bounds.
+- Load and reconcile the adopted catalog through an explicit maintenance task.
+  Test representative real-data questions before claiming production coverage.
+- Review deployment readiness under #43. The implemented SQL gate deliberately
+  rejects broader effective access and untrusted resolution; setup never weakens
+  these checks automatically.
+- Reassess supported SQL operations and execution limits using measured requests.
+  Preserve fail-closed behavior when extending the policy inventory.
+- Resolve image redistribution licensing/source obligations before external release.
+  Live-provider checks remain opt-in and cannot replace deterministic acceptance.
 
 Streaming, persistent history, multiple independently released services, or
 public hosting would justify revisiting this design. Until those needs arise,

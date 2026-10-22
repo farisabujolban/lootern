@@ -81,6 +81,11 @@ def provision_reader(settings: Settings) -> None:
                 )
             )
         validate_reader(connection, settings)
+        connection.execute(
+            sql.SQL("REVOKE TEMP ON DATABASE {} FROM PUBLIC").format(
+                sql.Identifier(settings.database)
+            )
+        )
         connection.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
         connection.execute(
             sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
@@ -108,6 +113,11 @@ def setup() -> None:
 def grant_reader(settings: Settings) -> None:
     with psycopg.connect(**settings.connection_options(maintenance=True)) as connection:
         validate_reader(connection, settings)
+        connection.execute(
+            sql.SQL("REVOKE TEMP ON DATABASE {} FROM PUBLIC").format(
+                sql.Identifier(settings.database)
+            )
+        )
         connection.execute(
             sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(
                 sql.Identifier(settings.reader_user)
@@ -179,7 +189,7 @@ async def check(settings: Settings) -> None:
         for table in APPLICATION_TABLES:
             writable = connection.execute(
                 "SELECT has_table_privilege(%s, %s, "
-                "'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') "
+                "'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN') "
                 "OR has_any_column_privilege(%s, %s, 'INSERT,UPDATE,REFERENCES')",
                 (
                     settings.reader_user,

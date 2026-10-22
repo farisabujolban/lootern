@@ -36,3 +36,8 @@ apps/web/tests/
 apps/web/playwright.config.ts
 apps/web/playwright-report/
 apps/web/test-results/
+
+# Preserve parser dependency notices in the runtime image.
+!docs/
+!docs/notices/
+!docs/notices/**
