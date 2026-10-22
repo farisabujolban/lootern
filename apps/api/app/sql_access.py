@@ -15,6 +15,7 @@ TYPE_OIDS = (16, 20, 21, 23, 25, 1043, 1082, 1114, 1184, 1700)
 # are excluded from the relation grant check, but the AST never permits reading them.
 # Index/statistics expressions, predicates and CHECK constraints can execute custom code
 # during SELECT planning. Inspect catalog dependencies without planning expressions.
+# Partition children can fold expressions stored on an inaccessible parent too.
 # CHECK dependencies may reference their own table/columns and builtin objects
 # below OID 16384. Reject all other dependencies, including private functions,
 # operators, types and collations, regardless of the constraint's name.
@@ -42,7 +43,8 @@ SELECT
            AND (pg_catalog.has_table_privilege(c.oid, 'SELECT')
                 OR pg_catalog.has_any_column_privilege(c.oid, 'SELECT')))
        OR (n.nspname = 'public' AND c.relname = ANY(%s)
-           AND (c.relkind <> 'r' OR c.relam <> 2 OR c.relrowsecurity OR c.relhassubclass
+           AND (c.relkind <> 'r' OR c.relam <> 2 OR c.relrowsecurity
+                OR c.relhassubclass OR c.relispartition
                 OR NOT pg_catalog.has_table_privilege(c.oid, 'SELECT')))
      ))
  OR (SELECT count(*) FROM pg_catalog.pg_class c

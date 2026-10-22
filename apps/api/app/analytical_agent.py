@@ -120,7 +120,7 @@ async def analytical_answer(
                     )
                 )
         raise AppError(
-            "execution_limit", "The model call limit was reached.", 422, False
+            "execution_limit", "The model call limit was reached.", 502, False
         )
 
     try:

@@ -29,6 +29,6 @@ class ToolBudget:
         self.remaining()
         if self.calls >= self.settings.agent_tool_calls:
             raise AppError(
-                "execution_limit", "The tool call limit was reached.", 422, False
+                "execution_limit", "The tool call limit was reached.", 502, False
             )
         self.calls += 1

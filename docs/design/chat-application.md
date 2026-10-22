@@ -581,7 +581,11 @@ access gate on each reader session before planning their data queries. Parameter
 binding does not prevent stored database expressions from invoking custom code.
 The access gate excludes public functions
 and operators, user-defined casts anywhere in the database, nonbuiltin table
-types/collations and index operator classes, inheritance, views, and row security.
+types/collations and index operator classes, inheritance, partition children,
+views, and row security. Approved relations with children remain unsupported.
+Partition children fail the gate before data-query planning because PostgreSQL
+can fold a private parent's partition expression even when the reader cannot
+select from that parent.
 Partial and expression indexes on approved tables also fail the gate because
 their stored expressions can invoke custom code during planning, even when the
 submitted SELECT names only approved tables and builtins. Ordinary column indexes
@@ -617,7 +621,8 @@ Each expanded request has at most eight tool calls and ten model calls. The
 request owns a monotonic deadline, and dispatch reserves a slot before validation.
 Batched calls run sequentially; concurrent dispatch on one event loop cannot
 reserve more than eight slots. A rejected call still counts. Exhaustion raises
-non-retryable `execution_limit`. A deterministic LangChain model substitute tests
+non-retryable `execution_limit`, with HTTP 502 for tool/model call exhaustion and
+HTTP 504 for deadline exhaustion. A deterministic LangChain model substitute tests
 multi-tool answers; optional live requests remain separate evidence. Tool errors
 may be explained without fabricated success data. API limitations include observed truncation/failure messages independently of
 the model's final wording. Each request owns its own limitation list. The UI
