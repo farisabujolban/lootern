@@ -4,6 +4,36 @@
 -- inside one transaction and end in ROLLBACK, so every run starts and ends with
 -- the same data and prints the same output.
 \set ON_ERROR_STOP on
+\pset pager off
+
+\echo
+\echo '=============== TABLES AND COLUMN TYPES ==============='
+\dt
+\d game
+
+\echo
+\echo '--- SELECT * FROM the main tables (first rows) ---'
+\echo '--- game ---'
+SELECT appid, title, release_date, price, required_age FROM game ORDER BY appid LIMIT 3;
+\echo '--- review ---'
+SELECT * FROM review ORDER BY appid LIMIT 3;
+\echo '--- genre ---'
+SELECT * FROM genre ORDER BY genre_id LIMIT 3;
+\echo '--- publisher ---'
+SELECT * FROM publisher ORDER BY publisher_id LIMIT 3;
+\echo '--- monthly_player_stats ---'
+SELECT * FROM monthly_player_stats ORDER BY appid, month LIMIT 3;
+
+\echo '--- row counts ---'
+SELECT 'game' AS table_name, count(*) FROM game
+UNION ALL SELECT 'review', count(*) FROM review
+UNION ALL SELECT 'developer', count(*) FROM developer
+UNION ALL SELECT 'publisher', count(*) FROM publisher
+UNION ALL SELECT 'genre', count(*) FROM genre
+UNION ALL SELECT 'tag', count(*) FROM tag
+UNION ALL SELECT 'category', count(*) FROM category
+UNION ALL SELECT 'game_tag', count(*) FROM game_tag
+UNION ALL SELECT 'monthly_player_stats', count(*) FROM monthly_player_stats;
 
 \echo
 \echo '=============== SELECT ==============='
