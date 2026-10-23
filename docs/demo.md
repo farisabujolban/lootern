@@ -86,6 +86,114 @@ diff /tmp/run1.txt /tmp/run2.txt && echo IDENTICAL
 ## Expected output of `sql/queries.sql`
 
 ```text
+Pager usage is off.
+
+=============== TABLES AND COLUMN TYPES ===============
+                 List of relations
+ Schema |         Name          | Type  |  Owner
+--------+-----------------------+-------+----------
+ public | category              | table | steamdev
+ public | developer             | table | steamdev
+ public | game                  | table | steamdev
+ public | game_category         | table | steamdev
+ public | game_developer        | table | steamdev
+ public | game_genre            | table | steamdev
+ public | game_publisher        | table | steamdev
+ public | game_snapshot_metrics | table | steamdev
+ public | game_tag              | table | steamdev
+ public | genre                 | table | steamdev
+ public | monthly_player_stats  | table | steamdev
+ public | publisher             | table | steamdev
+ public | review                | table | steamdev
+ public | source_snapshot       | table | steamdev
+ public | tag                   | table | steamdev
+(15 rows)
+
+                        Table "public.game"
+      Column       |     Type      | Collation | Nullable | Default
+-------------------+---------------+-----------+----------+---------
+ appid             | bigint        |           | not null |
+ title             | text          |           | not null |
+ release_date      | date          |           |          |
+ windows           | boolean       |           |          |
+ mac               | boolean       |           |          |
+ linux             | boolean       |           |          |
+ price             | numeric(12,2) |           |          |
+ required_age      | smallint      |           |          |
+ short_description | text          |           |          |
+Indexes:
+    "game_pkey" PRIMARY KEY, btree (appid)
+Check constraints:
+    "game_appid_check" CHECK (appid > 0)
+    "game_price_check" CHECK (price >= 0::numeric)
+    "game_required_age_check" CHECK (required_age >= 0)
+    "game_title_check" CHECK (length(TRIM(BOTH FROM title)) > 0)
+Referenced by:
+    TABLE "game_category" CONSTRAINT "game_category_appid_fkey" FOREIGN KEY (appid) REFERENCES game(appid)
+    TABLE "game_developer" CONSTRAINT "game_developer_appid_fkey" FOREIGN KEY (appid) REFERENCES game(appid)
+    TABLE "game_genre" CONSTRAINT "game_genre_appid_fkey" FOREIGN KEY (appid) REFERENCES game(appid)
+    TABLE "game_publisher" CONSTRAINT "game_publisher_appid_fkey" FOREIGN KEY (appid) REFERENCES game(appid)
+    TABLE "game_snapshot_metrics" CONSTRAINT "game_snapshot_metrics_appid_fkey" FOREIGN KEY (appid) REFERENCES game(appid)
+    TABLE "game_tag" CONSTRAINT "game_tag_appid_fkey" FOREIGN KEY (appid) REFERENCES game(appid)
+    TABLE "monthly_player_stats" CONSTRAINT "monthly_player_stats_appid_fkey" FOREIGN KEY (appid) REFERENCES game(appid)
+    TABLE "review" CONSTRAINT "review_appid_fkey" FOREIGN KEY (appid) REFERENCES game(appid)
+
+
+--- SELECT * FROM the main tables (first rows) ---
+--- game ---
+ appid |         title          | release_date | price | required_age
+-------+------------------------+--------------+-------+--------------
+    20 | Team Fortress Classic  | 1999-04-01   |  4.99 |            0
+   240 | Counter-Strike: Source | 2004-11-01   |  9.99 |            0
+   300 | Day of Defeat: Source  | 2010-07-12   |  9.99 |            0
+(3 rows)
+
+--- review ---
+ appid | positive_review_count | negative_review_count | total_review_count | num_reviews_total | pct_pos_total
+-------+-----------------------+-----------------------+--------------------+-------------------+---------------
+    20 |                  7500 |                  1121 |               8621 |              6482 |            86
+   240 |                172801 |                  6697 |             179498 |            124438 |            96
+   300 |                 20604 |                  1878 |              22482 |             15155 |            90
+(3 rows)
+
+--- genre ---
+     name     | genre_id
+--------------+----------
+ Action       |        1
+ Free To Play |        2
+ Adventure    |        3
+(3 rows)
+
+--- publisher ---
+      name      | publisher_id
+----------------+--------------
+ Valve          |            1
+ KRAFTON, Inc.  |            2
+ Rockstar Games |            3
+(3 rows)
+
+--- monthly_player_stats ---
+ appid |   month    | avg_concurrent_players | peak_concurrent_players | source_snapshot_id
+-------+------------+------------------------+-------------------------+--------------------
+   440 | 2012-07-01 |               45566.90 |                   62321 |                  2
+   440 | 2012-08-01 |               61561.37 |                  117917 |                  2
+   440 | 2012-09-01 |               50699.07 |                   90232 |                  2
+(3 rows)
+
+--- row counts ---
+      table_name      |  count
+----------------------+---------
+ game                 |   89618
+ review               |   89618
+ developer            |   60096
+ publisher            |   49839
+ genre                |      33
+ tag                  |     452
+ category             |      40
+ game_tag             | 1008987
+ monthly_player_stats |    4738
+(9 rows)
+
 
 =============== SELECT ===============
 
