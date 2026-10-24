@@ -26,7 +26,7 @@ uv run --no-sync python scripts/clean_data.py
 cp data/cleaned/seed.sql sql/seed.sql
 ```
 
-The script prints its counts and compares them with the documented baseline. Every check should read `OK`: 89,618 games, 5,271 player rows read, 4,738 loaded, 533 excluded, and the 11 unmatched AppIDs from ADR 011. The seed is about 50 MB.
+The script prints its counts and compares them with the documented baseline. The script ends with `All checks passed` (and exits non-zero if any check fails): 89,618 games, 5,271 player rows read, 4,738 loaded, 533 excluded, and the 11 unmatched AppIDs from ADR 011. The seed is about 50 MB.
 
 ## 3. Load a fresh database
 
@@ -79,7 +79,7 @@ diff /tmp/run1.txt /tmp/run2.txt && echo IDENTICAL
 
 ## Notes on the results
 
-- The Strategy query returns games tagged Strategy, and this catalog's tag includes some puzzle and casual titles.
+- The Strategy query returns games in the Strategy genre; the Strategy genre in this catalog includes some puzzle and casual titles.
 - The player data ends in September 2021, so the publisher ranking covers 2020-10 to 2021-09.
 - Prices are catalog values whose currency has not been verified.
 
@@ -197,7 +197,7 @@ Referenced by:
 
 =============== SELECT ===============
 
---- SELECT 1: well-reviewed games tagged Strategy, released after 2020 ---
+--- SELECT 1: well-reviewed games in the Strategy genre, released after 2020 ---
   appid  |          title          | release_date | total_review_count | positive_pct
 ---------+-------------------------+--------------+--------------------+--------------
   973250 | Altered                 | 2021-03-12   |                118 |        100.0

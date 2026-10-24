@@ -24,7 +24,7 @@ CATALOG = RAW / "games_march2025_cleaned.csv"
 PLAYERS = RAW / "Valve_Player_Data.csv"
 
 URL_APPID = re.compile(r"/app/(\d+)")
-MAX_PRICE = Decimal(10) ** 10
+MAX_PRICE = Decimal("9999999999.99")
 EXPECTED_GAMES = 89_618
 EXPECTED_PLAYER_ROWS = 5_271
 EXPECTED_PLAYER_LOADED = 4_738
@@ -76,6 +76,28 @@ LOOKUP_PARTS = (
 )
 
 
+EXPECTED_CATALOG_SHA = (
+    "04d8df2778aaa8f8b575934b7072d55224d37a2ded23e8261583f0fcf668dfab"
+)
+EXPECTED_PLAYERS_SHA = (
+    "5b2e8381011d002411b361961fd1d43551ed4f0a4fa8fcf16e3f9318ce55c915"
+)
+MAX_PROBLEMS_SHOWN = 20
+
+
+class Report:
+    """Counts and problems found while cleaning. Any problem fails the run."""
+
+    def __init__(self) -> None:
+        self.stats: Counter = Counter()
+        self.problems: list[str] = []
+
+    def problem(self, appid, field_name, value, reason) -> None:
+        self.stats["problems"] += 1
+        if len(self.problems) < MAX_PROBLEMS_SHOWN:
+            self.problems.append(f"appid {appid}: {field_name} = {value!r}: {reason}")
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -97,32 +119,54 @@ def line(*values: object) -> str:
     return "\t".join(esc(value) for value in values) + "\n"
 
 
-def parse_int(text: str | None) -> int | None:
+def parse_int(text: str | None) -> tuple[int | None, bool]:
+    """Return (value, malformed). Blank text is missing: (None, False)."""
     text = (text or "").strip()
     if not text:
-        return None
+        return None, False
     try:
-        return int(text)
+        return int(text), False
     except ValueError:
         pass
     try:
         number = Decimal(text)
     except InvalidOperation:
-        return None
+        return None, True
     if not number.is_finite() or number != number.to_integral_value():
-        return None
-    return int(number)
+        return None, True
+    return int(number), False
 
 
-def parse_decimal(text: str | None) -> Decimal | None:
+def parse_decimal(text: str | None) -> tuple[Decimal | None, bool]:
+    """Return (value, malformed). Blank text is missing: (None, False)."""
     text = (text or "").strip()
     if not text:
-        return None
+        return None, False
     try:
         value = Decimal(text)
     except InvalidOperation:
+        return None, True
+    return (value, False) if value.is_finite() else (None, True)
+
+
+def read_number(row, key, appid, report, parser, low=None, high=None, sentinels=()):
+    """Read one numeric field. Blank and listed sentinels become NULL.
+
+    Any other value that is malformed or outside [low, high] is a problem.
+    """
+    value, malformed = parser(row[key])
+    if malformed:
+        report.problem(appid, key, row[key], "not a valid number")
         return None
-    return value if value.is_finite() else None
+    if value is None:
+        return None
+    if value in sentinels:
+        report.stats[f"{key}_sentinel_to_null"] += 1
+        return None
+    if (low is not None and value < low) or (high is not None and value > high):
+        report.problem(appid, key, row[key], "out of range")
+        return None
+    return value
 
 
 def parse_bool(text: str | None) -> str | None:
@@ -166,92 +210,96 @@ def parse_month(row: dict[str, str]) -> date | None:
         return None
 
 
-def parse_release(text, stats):
+def parse_release(text, appid, report):
     text = (text or "").strip()
     if not text:
         return None
     try:
         return date.fromisoformat(text)
     except ValueError:
-        stats["release_date_set_null"] += 1
+        report.problem(appid, "release_date", text, "not an ISO date")
         return None
 
 
-def parse_price(text, stats):
-    price = parse_decimal(text)
-    if price is not None and not (0 <= price < MAX_PRICE):
-        stats["price_set_null"] += 1
-        return None
-    return price
-
-
-def parse_age(text, stats):
-    age = parse_int(text)
-    if age is None or not (0 <= age <= 32767):
-        stats["age_set_null"] += 1
-        return None
-    return age
-
-
-def game_line(row, appid, title, stats):
-    price = parse_price(row["price"], stats)
+def game_line(row, appid, title, report):
+    price = read_number(
+        row, "price", appid, report, parse_decimal, low=0, high=MAX_PRICE
+    )
+    age = read_number(
+        row,
+        "required_age",
+        appid,
+        report,
+        parse_int,
+        low=0,
+        high=32767,
+        sentinels=(-1,),
+    )
     return line(
         appid,
         title,
-        parse_release(row["release_date"], stats),
+        parse_release(row["release_date"], appid, report),
         parse_bool(row["windows"]),
         parse_bool(row["mac"]),
         parse_bool(row["linux"]),
         None if price is None else f"{price:.2f}",
-        parse_age(row["required_age"], stats),
+        age,
         " ".join((row["short_description"] or "").split()) or None,
     )
 
 
-def review_line(row, appid):
-    positive = parse_int(row["positive"])
-    negative = parse_int(row["negative"])
-    if positive is None or negative is None or positive < 0 or negative < 0:
+def review_line(row, appid, report):
+    positive = read_number(row, "positive", appid, report, parse_int, low=0)
+    negative = read_number(row, "negative", appid, report, parse_int, low=0)
+    if positive is None or negative is None:
         return None
-    total = parse_int(row["num_reviews_total"])
-    if total is not None and total < 0:
-        total = None
-    pct = parse_decimal(row["pct_pos_total"])
-    if pct is not None and not (0 <= pct <= 100):
-        pct = None
+    total = read_number(
+        row, "num_reviews_total", appid, report, parse_int, low=0, sentinels=(-1,)
+    )
+    pct = read_number(
+        row,
+        "pct_pos_total",
+        appid,
+        report,
+        parse_decimal,
+        low=0,
+        high=100,
+        sentinels=(-1,),
+    )
     pct_text = None if pct is None else format(pct, "f")
     return line(appid, positive, negative, total, pct_text)
 
 
-def identify_game(row, loaded, stats):
-    appid = parse_int(row["appid"])
-    if appid is None or appid <= 0:
-        stats["skipped_bad_appid"] += 1
+def identify_game(row, loaded, report):
+    where = f"row {report.stats['catalog_rows']}"
+    appid, malformed = parse_int(row["appid"])
+    if malformed or appid is None or appid <= 0:
+        report.problem(where, "appid", row["appid"], "missing or invalid AppID")
         return None
     if appid in loaded:
-        stats["skipped_duplicate_appid"] += 1
+        report.problem(appid, "appid", row["appid"], "duplicate AppID")
         return None
     title = (row["name"] or "").strip()
     if not title:
-        stats["skipped_blank_title"] += 1
+        report.problem(appid, "name", row["name"], "blank title")
         return None
     return appid, title
 
 
-def write_associations(row, appid, lookups, link_out, stats):
+def write_associations(row, appid, lookups, link_out, report):
     for key, _ in LINKS:
         names, ok = parse_names(row[key])
         if not ok:
-            stats[f"unparsed_{key}"] += 1
+            report.problem(appid, key, row[key][:60], "unparseable collection")
         for name in names:
             ident = lookups[key].setdefault(name, len(lookups[key]) + 1)
             link_out[key].write(line(appid, ident))
 
 
-def write_categories(row, appid, categories, category_out, stats):
+def write_categories(row, appid, categories, category_out, report):
     names, ok = parse_names(row["categories"])
     if not ok:
-        stats["unparsed_categories"] += 1
+        report.problem(appid, "categories", row["categories"][:60], "unparseable")
     for name in names:
         categories.add(name)
         category_out.write(line(appid, name))
@@ -267,7 +315,8 @@ def write_lookups(lookups, categories):
             handle.write(line(name))
 
 
-def clean_catalog(stats: Counter) -> tuple[set[int], dict[str, dict[str, int]]]:
+def clean_catalog(report):
+    stats = report.stats
     lookups: dict[str, dict[str, int]] = {key: {} for key, _ in LINKS}
     categories: set[str] = set()
     loaded: set[int] = set()
@@ -286,15 +335,15 @@ def clean_catalog(stats: Counter) -> tuple[set[int], dict[str, dict[str, int]]]:
         with CATALOG.open(newline="", encoding="utf-8") as source:
             for row in csv.DictReader(source):
                 stats["catalog_rows"] += 1
-                identity = identify_game(row, loaded, stats)
+                identity = identify_game(row, loaded, report)
                 if identity is None:
                     continue
                 appid, title = identity
                 loaded.add(appid)
-                game_out.write(game_line(row, appid, title, stats))
-                write_associations(row, appid, lookups, link_out, stats)
-                write_categories(row, appid, categories, category_out, stats)
-                review = review_line(row, appid)
+                game_out.write(game_line(row, appid, title, report))
+                write_associations(row, appid, lookups, link_out, report)
+                write_categories(row, appid, categories, category_out, report)
+                review = review_line(row, appid, report)
                 if review is None:
                     stats["review_pair_incomplete"] += 1
                     continue
@@ -305,7 +354,31 @@ def clean_catalog(stats: Counter) -> tuple[set[int], dict[str, dict[str, int]]]:
     return loaded, lookups
 
 
-def clean_players(loaded: set[int], stats: Counter) -> set[int]:
+def player_appid(row, report):
+    match = URL_APPID.search(row.get("URL") or "")
+    if match is None:
+        report.problem("?", "URL", row.get("URL"), "no AppID in the URL")
+        return None
+    return int(match.group(1))
+
+
+def read_player_values(row, appid, report):
+    month = parse_month(row)
+    average = read_number(row, "Avg_players", appid, report, parse_decimal, low=0)
+    peak = read_number(row, "Peak_Players", appid, report, parse_int, low=0)
+    if month is None or month.day != 1:
+        report.problem(appid, "Date", row.get("Date"), "not a first-of-month date")
+        return None
+    if average is not None and peak is not None and average > peak:
+        report.problem(
+            appid, "Avg_players", row.get("Avg_players"), "average above peak"
+        )
+        return None
+    return month, average, peak
+
+
+def clean_players(loaded, report):
+    stats = report.stats
     seen: set[tuple[int, date]] = set()
     unmatched: set[int] = set()
     with (
@@ -314,39 +387,23 @@ def clean_players(loaded: set[int], stats: Counter) -> set[int]:
     ):
         for row in csv.DictReader(source):
             stats["player_rows"] += 1
-            match = URL_APPID.search(row.get("URL") or "")
-            if match is None:
-                stats["player_bad_url"] += 1
+            appid = player_appid(row, report)
+            if appid is None:
                 continue
-            appid = int(match.group(1))
             if appid not in loaded:
                 unmatched.add(appid)
                 stats["player_unmatched_rows"] += 1
                 continue
-            month = parse_month(row)
-            average = parse_decimal(row.get("Avg_players"))
-            peak = parse_int(row.get("Peak_Players"))
-            if (
-                month is None
-                or month.day != 1
-                or (average is not None and average < 0)
-                or (peak is not None and peak < 0)
-                or (average is not None and peak is not None and average > peak)
-            ):
-                stats["player_invalid_rows"] += 1
+            values = read_player_values(row, appid, report)
+            if values is None:
                 continue
+            month, average, peak = values
             if (appid, month) in seen:
-                stats["player_duplicate_rows"] += 1
+                report.problem(appid, "Date", str(month), "duplicate month")
                 continue
             seen.add((appid, month))
-            out.write(
-                line(
-                    appid,
-                    month,
-                    None if average is None else format(average, "f"),
-                    peak,
-                )
-            )
+            average_text = None if average is None else format(average, "f")
+            out.write(line(appid, month, average_text, peak))
             stats["player_loaded"] += 1
     return unmatched
 
@@ -429,28 +486,27 @@ def write_seed(catalog_sha: str, players_sha: str) -> None:
         seed.write(COUNT_REPORT)
 
 
-def main() -> int:
-    for path in (CATALOG, PLAYERS):
-        if not path.exists():
-            print(f"Missing input: {path}")
-            return 1
-    OUT.mkdir(parents=True, exist_ok=True)
-    stats: Counter = Counter()
-    print("Hashing inputs...")
-    catalog_sha, players_sha = sha256(CATALOG), sha256(PLAYERS)
-    print(f"  catalog sha256: {catalog_sha}\n  players sha256: {players_sha}")
-    print("Cleaning catalog...")
-    loaded, lookups = clean_catalog(stats)
-    print("Cleaning player data...")
-    unmatched = clean_players(loaded, stats)
-    write_seed(catalog_sha, players_sha)
+def fingerprint_failures(catalog_sha, players_sha):
+    failures = []
+    pinned = (
+        ("catalog", catalog_sha, EXPECTED_CATALOG_SHA),
+        ("player data", players_sha, EXPECTED_PLAYERS_SHA),
+    )
+    for name, actual, expected in pinned:
+        if actual != expected:
+            failures.append(
+                f"{name} fingerprint {actual} differs from pinned {expected}"
+            )
+    return failures
 
-    print("\nCounts:")
-    for key in sorted(stats):
-        print(f"  {key}: {stats[key]:,}")
-    for key, table in lookups.items():
-        print(f"  distinct {key}: {len(table):,}")
-    print("\nChecks against the documented baseline:")
+
+def result_failures(report, unmatched):
+    stats = report.stats
+    failures = []
+    if stats["problems"]:
+        failures.append(
+            f"{stats['problems']} invalid value(s) found (see PROBLEM lines)"
+        )
     checks = (
         ("games loaded", stats["games"], EXPECTED_GAMES),
         ("player rows read", stats["player_rows"], EXPECTED_PLAYER_ROWS),
@@ -462,11 +518,57 @@ def main() -> int:
         ),
     )
     for label, actual, expected in checks:
-        flag = "OK" if actual == expected else "DIFFERS"
-        print(f"  {label}: {actual:,} (expected {expected:,}) {flag}")
-    flag = "OK" if unmatched == EXPECTED_UNMATCHED else "DIFFERS"
-    print(f"  unmatched AppIDs: {sorted(unmatched)} {flag}")
-    print(f"\nWrote {OUT / 'seed.sql'}")
+        if actual != expected:
+            failures.append(f"{label}: {actual:,} (expected {expected:,})")
+    if unmatched != EXPECTED_UNMATCHED:
+        failures.append(
+            f"unmatched AppIDs differ: {sorted(unmatched ^ EXPECTED_UNMATCHED)}"
+        )
+    return failures
+
+
+def print_summary(report, lookups, unmatched):
+    print("\nCounts:")
+    for key in sorted(report.stats):
+        print(f"  {key}: {report.stats[key]:,}")
+    for key, table in lookups.items():
+        print(f"  distinct {key}: {len(table):,}")
+    print(f"  unmatched AppIDs: {sorted(unmatched)}")
+    for item in report.problems:
+        print(f"  PROBLEM {item}")
+
+
+def fail(failures):
+    print("\nFAILED: the seed was not written.")
+    for failure in failures:
+        print(f"  - {failure}")
+    return 1
+
+
+def main() -> int:
+    for path in (CATALOG, PLAYERS):
+        if not path.exists():
+            print(f"Missing input: {path}")
+            return 1
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "seed.sql").unlink(missing_ok=True)
+    print("Hashing inputs...")
+    catalog_sha, players_sha = sha256(CATALOG), sha256(PLAYERS)
+    print(f"  catalog sha256: {catalog_sha}\n  players sha256: {players_sha}")
+    failures = fingerprint_failures(catalog_sha, players_sha)
+    if failures:
+        return fail(failures)
+    report = Report()
+    print("Cleaning catalog...")
+    loaded, lookups = clean_catalog(report)
+    print("Cleaning player data...")
+    unmatched = clean_players(loaded, report)
+    print_summary(report, lookups, unmatched)
+    failures = result_failures(report, unmatched)
+    if failures:
+        return fail(failures)
+    write_seed(catalog_sha, players_sha)
+    print(f"\nAll checks passed. Wrote {OUT / 'seed.sql'}")
     return 0
 
 
