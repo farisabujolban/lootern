@@ -39,7 +39,7 @@ UNION ALL SELECT 'monthly_player_stats', count(*) FROM monthly_player_stats;
 \echo '=============== SELECT ==============='
 
 \echo
-\echo '--- SELECT 1: well-reviewed games tagged Strategy, released after 2020 ---'
+\echo '--- SELECT 1: well-reviewed games in the Strategy genre, released after 2020 ---'
 -- At least 100 reviews and over 90% positive. Positive share =
 -- positive_review_count / total_review_count (generated column).
 -- Ties: more reviews first, then lower AppID.
