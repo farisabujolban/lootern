@@ -157,7 +157,7 @@ The demonstration is one script, `sql/queries.sql` (PR #98), run in the PostgreS
 
 Ranking, tie-breaking, and eligibility follow the rules agreed on issue #40.
 
-**SELECT 1: well-reviewed games tagged Strategy, released after 2020** (at least 100 reviews, over 90% positive). The catalog's Strategy tag includes some puzzle and casual titles, so this lists games tagged Strategy.
+**SELECT 1: well-reviewed games in the Strategy genre, released after 2020** (at least 100 reviews, over 90% positive). The Strategy genre in this catalog includes some puzzle and casual titles.
 
 | Title | Reviews | Positive |
 | --- | ---: | ---: |
@@ -211,11 +211,11 @@ The INSERT adds a demo game (AppID 99999999) with a Strategy genre link and a re
 - `game_snapshot_metrics` (playtime and owner estimates) is not loaded.
 - Monthly player data ends in September 2021 and covers 87 matched games.
 - Prices are catalog values with unverified currency, and a single snapshot provides no history.
-- The Strategy tag in this catalog includes some non-strategy titles.
+- The Strategy genre in this catalog includes some non-strategy titles.
 
 ## Contributions
 
 - **Arsene Babin:** data cleaning and loading (`scripts/clean_data.py`, PR #99), the demonstration script `sql/queries.sql` (PR #98), `docs/demo.md`, the query definitions on issue #40, the API-type test fix (PR #97), and this results section of the report.
-- **Diego Gayosso Hernandez:** (add)
-- **Faris Abujolban:** (add)
-- **Caden Foley:** (add)
+- **Diego Gayosso Hernandez:** 
+- **Faris Abujolban:** 
+- **Caden Foley:** 
