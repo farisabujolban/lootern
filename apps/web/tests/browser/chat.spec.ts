@@ -23,7 +23,10 @@ test('initial page has a prefilled question and makes no chat request', async ({
         page.getByText('Explore the data available to Lootern.', {
             exact: false,
         }),
-    ).toBeVisible()
+    ).toHaveCount(0)
+    await expect(
+        page.getByText('A first look inside', { exact: false }),
+    ).toHaveCount(0)
     await scan(page, info, 'initial')
     expect(await calls(request)).toEqual([])
 })
@@ -47,6 +50,11 @@ for (const question of [
         await expect(page.getByRole('note')).toContainText(
             'Schema inspection only',
         )
+        const responseBox = await page.getByRole('note').boundingBox()
+        const inputBox = await field.boundingBox()
+        expect(responseBox).not.toBeNull()
+        expect(inputBox).not.toBeNull()
+        expect(responseBox!.y + responseBox!.height).toBeLessThan(inputBox!.y)
         await expect(field).toBeEnabled()
         await expect(
             page.getByRole('button', { name: 'Ask Lootern' }),
@@ -178,17 +186,17 @@ test('long literal answers fit the viewport and allow keyboard scrolling', async
     await expect(region).toContainText('Synthetic table 79:')
     await expect(page.getByRole('note')).toBeVisible()
     const viewport = region.locator('[data-slot="scroll-area-viewport"]')
-    await page.getByRole('textbox', { name: 'Your question' }).focus()
-    await page.keyboard.press('Tab')
-    await expect(
-        page.getByRole('button', { name: 'Ask Lootern' }),
-    ).toBeFocused()
+    await page.getByRole('link', { name: 'lootern.' }).focus()
     await page.keyboard.press('Tab')
     await expect(viewport).toBeFocused()
     await page.keyboard.press('PageDown')
     await expect
         .poll(() => viewport.evaluate((node) => node.scrollTop))
         .toBeGreaterThan(0)
+    await page.keyboard.press('Tab')
+    await expect(
+        page.getByRole('textbox', { name: 'Your question' }),
+    ).toBeFocused()
     expect(
         await page.evaluate(
             () => document.documentElement.scrollWidth <= window.innerWidth,

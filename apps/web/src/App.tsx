@@ -34,7 +34,7 @@ export default function App() {
     }
 
     return (
-        <main className="mx-auto max-w-212.5 px-7 pt-9.5 pb-7.5 max-[500px]:px-5 max-[500px]:py-6.25">
+        <main className="mx-auto flex min-h-dvh max-w-212.5 flex-col px-7 pt-9.5 pb-7.5 max-[500px]:px-5 max-[500px]:py-6.25">
             <header className="flex items-center justify-between">
                 <a
                     className="text-[29px] font-[750] tracking-[-1.3px] text-brand no-underline"
@@ -43,28 +43,12 @@ export default function App() {
                     lootern<span className="text-brand-accent">.</span>
                 </a>
             </header>
-            <section className="mt-18.5 mb-8.25 max-[500px]:mt-12.5">
-                <p className="my-[1em] text-xs leading-[1.6] text-footer">
-                    Explore the data available to Lootern.
-                </p>
-                <h1 className="my-4.75 text-[clamp(35px,6vw,57px)] leading-[1.1] font-semibold tracking-[-2px]">
-                    A first look inside
-                    <br />
-                    your database.
-                </h1>
-                <p className="my-[1em] max-w-133.75 text-base leading-[1.65] font-normal text-description">
-                    Ask about the available tables, games, and measurements.
-                    Lootern explains the data and capabilities available in this
-                    session.
-                </p>
-            </section>
-            <QuestionForm
-                message={message}
-                pending={pending}
-                onMessageChange={setMessage}
-                onSubmit={(event) => void submit(event)}
-            />
-            <section className="my-6.75" aria-live="polite" aria-busy={pending}>
+            <h1 className="sr-only">Lootern chat</h1>
+            <section
+                className="my-6.75 flex-1"
+                aria-live="polite"
+                aria-busy={pending}
+            >
                 {pending && (
                     <p className="my-[1em] text-[13px] leading-[1.6] text-muted-foreground">
                         The agent is checking your question.
@@ -82,6 +66,12 @@ export default function App() {
                 )}
                 {result && <SchemaAnswer result={result} />}
             </section>
+            <QuestionForm
+                message={message}
+                pending={pending}
+                onMessageChange={setMessage}
+                onSubmit={(event) => void submit(event)}
+            />
         </main>
     )
 }
