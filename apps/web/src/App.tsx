@@ -1,6 +1,12 @@
-import { useState } from 'react'
-import { sendMessage } from './api'
-import type { ChatResponse } from './api'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import {
+    sendMessage,
+    createConversation,
+    getConversation,
+    deleteConversation,
+    RequestError,
+} from './api'
+import type { ChatResponse, Handle, Snapshot, PendingSubmission } from './api'
 import { QuestionForm } from '@/components/chat/question-form'
 import { Answer } from '@/components/chat/answer'
 import { CopyMessage } from '@/components/chat/copy-message'
@@ -46,11 +52,174 @@ export default function App() {
     const [activeQuestion, setActiveQuestion] = useState<Question | null>(null)
     const [error, setError] = useState('')
     const [pending, setPending] = useState(false)
+    const [mode, setMode] = useState<
+        'loading' | 'memory' | 'independent' | 'unavailable'
+    >('loading')
+    const [handle, setHandle] = useState<Handle | undefined>()
+    const [revision, setRevision] = useState(0)
+    const [truncated, setTruncated] = useState(false)
+    const submission = useRef<PendingSubmission | undefined>(undefined)
+    const sending = useRef(false)
+    const resetting = useRef(false)
+    const initializing = useRef(false)
+    const focusOnReady = useRef(false)
+
+    function restore(snapshot: Snapshot) {
+        setRevision(snapshot.revision)
+        setTruncated(snapshot.context_truncated)
+        setTurns(
+            snapshot.turns.map((turn) => ({
+                id: turn.submission_id,
+                text: turn.message,
+                sentAt: turn.question_at,
+                answeredAt: turn.answer_at,
+                result: turn,
+            })),
+        )
+        if (
+            snapshot.turns.some(
+                (turn) =>
+                    turn.submission_id === submission.current?.submission_id,
+            )
+        ) {
+            submission.current = undefined
+            setActiveQuestion(null)
+            setMessage('')
+        }
+    }
+
+    function loaded(value: { handle: Handle; snapshot: Snapshot }) {
+        setHandle(value.handle)
+        restore(value.snapshot)
+        setMode('memory')
+        setError('')
+    }
+
+    function initializationFailed(failure: unknown) {
+        if (
+            failure instanceof RequestError &&
+            failure.code === 'conversation_memory_disabled'
+        ) {
+            sessionStorage.removeItem('lootern-conversation')
+            setHandle(undefined)
+            setMode('independent')
+            setError('')
+        } else {
+            setMode('unavailable')
+            setError(
+                failure instanceof Error
+                    ? failure.message
+                    : 'Conversation unavailable.',
+            )
+        }
+    }
+
+    async function initialize() {
+        if (initializing.current) return
+        initializing.current = true
+        try {
+            loaded(await loadConversation())
+        } catch (failure) {
+            initializationFailed(failure)
+        } finally {
+            initializing.current = false
+        }
+    }
+
+    const initialLoad = useRef<ReturnType<typeof loadConversation> | undefined>(
+        undefined,
+    )
+    const onLoaded = useEffectEvent(loaded)
+    const onInitializationFailed = useEffectEvent(initializationFailed)
+    useEffect(() => {
+        let active = true
+        initialLoad.current ??= loadConversation()
+        void initialLoad.current.then(
+            (value) => {
+                if (active) onLoaded(value)
+            },
+            (failure) => {
+                if (active) onInitializationFailed(failure)
+            },
+        )
+        return () => {
+            active = false
+        }
+    }, [])
+
+    useEffect(() => {
+        if (
+            !pending &&
+            (mode === 'memory' || mode === 'independent') &&
+            focusOnReady.current
+        ) {
+            focusOnReady.current = false
+            document.getElementById('message')?.focus()
+        }
+    }, [pending, mode])
+
+    async function reset() {
+        if (sending.current || resetting.current) return
+        resetting.current = true
+        setPending(true)
+        try {
+            const previousHandle = handle ?? readSavedHandle()
+            if (previousHandle) {
+                try {
+                    await deleteConversation(previousHandle)
+                } catch (failure) {
+                    if (
+                        !(failure instanceof RequestError) ||
+                        failure.code !== 'conversation_unavailable'
+                    )
+                        throw failure
+                }
+            }
+            sessionStorage.removeItem('lootern-conversation')
+            focusOnReady.current = true
+            setHandle(undefined)
+            setTurns([])
+            setActiveQuestion(null)
+            submission.current = undefined
+            setMessage('')
+            await initialize()
+        } catch (failure) {
+            setError(
+                failure instanceof Error ? failure.message : 'Reset failed.',
+            )
+        } finally {
+            resetting.current = false
+            setPending(false)
+        }
+    }
 
     async function submit(text: string) {
-        if (pending || !text.trim() || text.length > 4000) return
+        if (
+            sending.current ||
+            resetting.current ||
+            pending ||
+            (mode !== 'memory' && mode !== 'independent') ||
+            !text.trim() ||
+            text.length > 4000
+        )
+            return
+        sending.current = true
+        const unresolved = submission.current
+        if (unresolved && unresolved.message !== text.trim()) {
+            setError(
+                'Retry the unresolved question or reset the chat before sending a different question.',
+            )
+            sending.current = false
+            return
+        }
+        const identity = unresolved ?? {
+            submission_id: crypto.randomUUID(),
+            expected_revision: revision,
+            message: text.trim(),
+        }
+        if (mode === 'memory') submission.current = identity
         const question = {
-            id: crypto.randomUUID(),
+            id: identity.submission_id,
             text: text.trim(),
             sentAt: new Date().toISOString(),
         }
@@ -59,16 +228,55 @@ export default function App() {
         setPending(true)
         setError('')
         try {
-            const result = await sendMessage(question.text)
-            // Displayed turns are local UI state; the API still receives empty history.
-            const answeredAt = new Date().toISOString()
-            setTurns((previous) => [
-                ...previous,
-                { ...question, result, answeredAt },
-            ])
+            const result = await sendMessage(
+                question.text,
+                handle,
+                submission.current,
+            )
+            if (handle) {
+                const snapshot = await getConversation(handle)
+                restore(snapshot)
+            } else {
+                setTurns((previous) =>
+                    [
+                        ...previous,
+                        {
+                            ...question,
+                            result,
+                            answeredAt: new Date().toISOString(),
+                        },
+                    ].slice(-10),
+                )
+            }
+            submission.current = undefined
             setActiveQuestion(null)
             setMessage('')
         } catch (failure) {
+            if (failure instanceof RequestError) {
+                if (
+                    failure.code === 'conversation_unavailable' ||
+                    failure.code === 'conversation_memory_disabled'
+                ) {
+                    sessionStorage.removeItem('lootern-conversation')
+                    setHandle(undefined)
+                    setMode('unavailable')
+                } else if (
+                    !['conversation_busy', 'revision_conflict'].includes(
+                        failure.code,
+                    )
+                ) {
+                    submission.current = undefined
+                }
+                if (failure.code === 'revision_conflict' && handle) {
+                    try {
+                        restore(await getConversation(handle))
+                        submission.current = undefined
+                        setActiveQuestion(null)
+                    } catch {
+                        /* Preserve the unresolved state. */
+                    }
+                }
+            }
             setError(
                 failure instanceof Error
                     ? failure.message
@@ -76,6 +284,7 @@ export default function App() {
             )
         } finally {
             setPending(false)
+            sending.current = false
         }
     }
 
@@ -90,6 +299,35 @@ export default function App() {
                 </a>
             </header>
             <h1 className="sr-only">Lootern chat</h1>
+            {mode === 'memory' && (
+                <Button
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => void reset()}
+                >
+                    Reset chat
+                </Button>
+            )}
+            {mode === 'unavailable' && (
+                <>
+                    <p>
+                        This chat may have expired or been lost when the server
+                        restarted.
+                    </p>
+                    <Button onClick={() => void reset()}>
+                        Start a new chat
+                    </Button>
+                    <Button variant="outline" onClick={() => void initialize()}>
+                        Retry connection
+                    </Button>
+                </>
+            )}
+            {truncated && (
+                <p>
+                    Older turns were removed. Lootern remembers only the
+                    displayed conversation.
+                </p>
+            )}
             <MessageScrollerProvider autoScroll>
                 <MessageScroller className="my-6 flex-1">
                     <MessageScrollerViewport
@@ -180,6 +418,11 @@ export default function App() {
                         variant="outline"
                         size="sm"
                         className="shrink-0 cursor-pointer"
+                        disabled={
+                            pending ||
+                            mode === 'loading' ||
+                            mode === 'unavailable'
+                        }
                         onClick={() =>
                             void submit(
                                 'What tables and columns are available?',
@@ -193,6 +436,12 @@ export default function App() {
             <QuestionForm
                 message={message}
                 pending={pending}
+                disabled={mode === 'loading' || mode === 'unavailable'}
+                context={
+                    mode === 'memory'
+                        ? 'Follow-up questions use the displayed conversation. Chats expire and disappear on server restart.'
+                        : 'Each question is independent.'
+                }
                 onMessageChange={setMessage}
                 onSubmit={(event) => {
                     event.preventDefault()
@@ -201,4 +450,43 @@ export default function App() {
             />
         </main>
     )
+}
+
+async function loadConversation(): Promise<{
+    handle: Handle
+    snapshot: Snapshot
+}> {
+    const handle = readSavedHandle()
+    if (handle) return { handle, snapshot: await getConversation(handle) }
+    if (sessionStorage.getItem('lootern-conversation'))
+        throw new Error('Invalid saved conversation.')
+    const created = await createConversation()
+    sessionStorage.setItem(
+        'lootern-conversation',
+        JSON.stringify(created.handle),
+    )
+    return created
+}
+
+function readSavedHandle(): Handle | undefined {
+    try {
+        const saved = sessionStorage.getItem('lootern-conversation')
+        if (!saved) return undefined
+        const value: unknown = JSON.parse(saved)
+        if (
+            typeof value === 'object' &&
+            value !== null &&
+            'conversation_id' in value &&
+            'capability' in value &&
+            typeof value.conversation_id === 'string' &&
+            typeof value.capability === 'string'
+        )
+            return {
+                conversation_id: value.conversation_id,
+                capability: value.capability,
+            }
+    } catch {
+        return undefined
+    }
+    return undefined
 }

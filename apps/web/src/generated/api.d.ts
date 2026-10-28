@@ -21,40 +21,158 @@ export interface paths {
         patch?: never
         trace?: never
     }
+    '/api/conversations': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        get?: never
+        put?: never
+        /** Create Conversation */
+        post: operations['createConversation']
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/api/conversations/{identifier}': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        /** Get Conversation */
+        get: operations['getConversation']
+        put?: never
+        post?: never
+        /** Delete Conversation */
+        delete: operations['deleteConversation']
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
 }
 export type webhooks = Record<string, never>
 export interface components {
     schemas: {
         /** ApiError */
         ApiError: {
+            /** Current Revision */
+            current_revision?: number | null
             error: components['schemas']['ErrorDetail']
             /** Request Id */
             request_id: string
-        }
-        /**
-         * ChatRequest
-         * @example {
-         *       "history": [],
-         *       "message": "What tables and columns are available?"
-         *     }
-         */
-        ChatRequest: {
-            /** History */
-            history?: []
-            /** Message */
-            message: string
         }
         /** ChatResponse */
         ChatResponse: {
             /** Answer */
             answer: string
+            /** Answer At */
+            answer_at?: string | null
+            /** Context Truncated */
+            context_truncated?: boolean | null
+            /** Conversation Id */
+            conversation_id?: string | null
             /** Limitations */
             limitations: string[]
+            /** Question At */
+            question_at?: string | null
             /** Request Id */
             request_id: string
+            /** Retained From Revision */
+            retained_from_revision?: number | null
+            /** Revision */
+            revision?: number | null
+            /** Submission Id */
+            submission_id?: string | null
             /** Tool Calls */
             tool_calls?: components['schemas']['ToolActivity'][]
         }
+        /**
+         * ConversationChatRequest
+         * @example {
+         *       "history": [],
+         *       "message": "What tables and columns are available?"
+         *     }
+         */
+        ConversationChatRequest: {
+            /** Conversation Id */
+            conversation_id: string
+            /** Expected Revision */
+            expected_revision: number
+            /** History */
+            history?: []
+            /** Message */
+            message: string
+            /** Submission Id */
+            submission_id: string
+        }
+        /** ConversationCreated */
+        ConversationCreated: {
+            /** Capability */
+            capability: string
+            /** Context Truncated */
+            context_truncated: boolean
+            /** Conversation Id */
+            conversation_id: string
+            /** Expires At */
+            expires_at: string
+            /** Retained From Revision */
+            retained_from_revision: number
+            /** Revision */
+            revision: number
+            /** Turns */
+            turns: components['schemas']['ConversationTurn'][]
+        }
+        /** ConversationSnapshot */
+        ConversationSnapshot: {
+            /** Context Truncated */
+            context_truncated: boolean
+            /** Conversation Id */
+            conversation_id: string
+            /** Expires At */
+            expires_at: string
+            /** Retained From Revision */
+            retained_from_revision: number
+            /** Revision */
+            revision: number
+            /** Turns */
+            turns: components['schemas']['ConversationTurn'][]
+        }
+        /** ConversationTurn */
+        ConversationTurn: {
+            /** Answer */
+            answer: string
+            /** Answer At */
+            answer_at: string
+            /** Context Truncated */
+            context_truncated?: boolean | null
+            /** Conversation Id */
+            conversation_id: string
+            /** Limitations */
+            limitations: string[]
+            /** Message */
+            message: string
+            /** Question At */
+            question_at: string
+            /** Request Id */
+            request_id: string
+            /** Retained From Revision */
+            retained_from_revision?: number | null
+            /** Revision */
+            revision: number
+            /** Submission Id */
+            submission_id: string
+            /** Tool Calls */
+            tool_calls?: components['schemas']['ToolActivity'][]
+        }
+        /** CreateConversation */
+        CreateConversation: Record<string, never>
         /** ErrorDetail */
         ErrorDetail: {
             /** Code */
@@ -63,6 +181,16 @@ export interface components {
             message: string
             /** Retryable */
             retryable: boolean
+        }
+        /** StatelessChatRequest */
+        StatelessChatRequest: {
+            conversation_id?: never
+            expected_revision?: never
+            /** History */
+            history?: []
+            /** Message */
+            message: string
+            submission_id?: never
         }
         /** ToolActivity */
         ToolActivity: {
@@ -100,13 +228,18 @@ export interface operations {
     chat: {
         parameters: {
             query?: never
-            header?: never
+            header?: {
+                /** @description Bearer capability returned only when creating this conversation. */
+                Authorization?: string | null
+            }
             path?: never
             cookie?: never
         }
         requestBody: {
             content: {
-                'application/json': components['schemas']['ChatRequest']
+                'application/json':
+                    | components['schemas']['StatelessChatRequest']
+                    | components['schemas']['ConversationChatRequest']
             }
         }
         responses: {
@@ -117,6 +250,24 @@ export interface operations {
                 }
                 content: {
                     'application/json': components['schemas']['ChatResponse']
+                }
+            }
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
                 }
             }
             /** @description Unprocessable Entity */
@@ -168,6 +319,240 @@ export interface operations {
             }
             /** @description Gateway Timeout */
             504: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+        }
+    }
+    createConversation: {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        requestBody: {
+            content: {
+                'application/json': components['schemas']['CreateConversation']
+            }
+        }
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ConversationCreated']
+                }
+            }
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+        }
+    }
+    getConversation: {
+        parameters: {
+            query?: never
+            header?: {
+                /** @description Bearer capability returned only when creating this conversation. */
+                Authorization?: string | null
+            }
+            path: {
+                identifier: string
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ConversationSnapshot']
+                }
+            }
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+        }
+    }
+    deleteConversation: {
+        parameters: {
+            query?: never
+            header?: {
+                /** @description Bearer capability returned only when creating this conversation. */
+                Authorization?: string | null
+            }
+            path: {
+                identifier: string
+            }
+            cookie?: never
+        }
+        requestBody?: never
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content?: never
+            }
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Service Unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown
                 }

@@ -171,10 +171,15 @@ test('generation is deterministic, checks never write, and contract changes fail
         // Keep the empty-history assertions valid while isolating outgoing construction.
         await writeFile(
             typecheck,
-            (await readFile(typecheck, 'utf8')).replaceAll(
-                "message: 'Hello'",
-                "message: 'Hello', locale: 'en'",
-            ),
+            (await readFile(typecheck, 'utf8'))
+                .replaceAll(
+                    "message: 'Hello'",
+                    "message: 'Hello', locale: 'en'",
+                )
+                .replaceAll(
+                    "message: 'Follow up'",
+                    "message: 'Follow up', locale: 'en'",
+                ),
         )
         compile(1, 'src/api.ts')
         const outgoingFailure = run('pnpm', [
@@ -192,10 +197,15 @@ test('generation is deterministic, checks never write, and contract changes fail
         assert.match(outgoingFailure.output, /locale.*missing|missing.*locale/)
         await writeFile(
             api,
-            (await readFile(api, 'utf8')).replace(
-                '{ message, history: [] }',
-                "{ message, history: [], locale: 'en' }",
-            ),
+            (await readFile(api, 'utf8'))
+                .replace(
+                    '{ message, history: [] }',
+                    "{ message, history: [], locale: 'en' }",
+                )
+                .replace(
+                    'conversation_id: handle.conversation_id,',
+                    "locale: 'en', conversation_id: handle.conversation_id,",
+                ),
         )
         compile(0)
         await writeFile(

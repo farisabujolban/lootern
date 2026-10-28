@@ -29,18 +29,40 @@ const answer = {
 
 beforeEach(() => {
     fetchMock.mockReset()
-    vi.stubGlobal('fetch', fetchMock)
+    sessionStorage.clear()
+    vi.stubGlobal('fetch', (path: string, options?: RequestInit) =>
+        path === '/api/conversations'
+            ? Promise.resolve(
+                  Response.json(
+                      {
+                          request_id: 'disabled',
+                          error: {
+                              code: 'conversation_memory_disabled',
+                              message: 'Disabled',
+                              retryable: false,
+                          },
+                      },
+                      { status: 503 },
+                  ),
+              )
+            : fetchMock(path, options),
+    )
 })
 
-test.each(['', '   '])('rejects an empty or blank question: %j', (message) => {
-    render(<App />)
-    const input = screen.getByRole('textbox', { name: 'Your question' })
-    edit(input, message)
-    expect(screen.getByRole('button', { name: 'Ask Lootern' })).toBeDisabled()
-    // Also exercise the submit guard when submission bypasses the button.
-    fireEvent.submit(input.closest('form')!)
-    expect(fetchMock).not.toHaveBeenCalled()
-})
+test.each(['', '   '])(
+    'rejects an empty or blank question: %j',
+    async (message) => {
+        await renderApp()
+        const input = screen.getByRole('textbox', { name: 'Your question' })
+        edit(input, message)
+        expect(
+            screen.getByRole('button', { name: 'Ask Lootern' }),
+        ).toBeDisabled()
+        // Also exercise the submit guard when submission bypasses the button.
+        fireEvent.submit(input.closest('form')!)
+        expect(fetchMock).not.toHaveBeenCalled()
+    },
+)
 
 test('prevents duplicate sends while pending and renders an answer', async () => {
     let resolve!: (response: Response) => void
@@ -49,7 +71,7 @@ test('prevents duplicate sends while pending and renders an answer', async () =>
     })
     fetchMock.mockReturnValueOnce(response)
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
     const input = screen.getByRole('textbox', { name: 'Your question' })
     edit(input, '  Show schema  ')
     await user.dblClick(screen.getByRole('button', { name: 'Ask Lootern' }))
@@ -125,7 +147,7 @@ test.each([
             ),
         )
         const user = userEvent.setup()
-        render(<App />)
+        await renderApp()
         edit(
             screen.getByRole('textbox'),
             'What tables and columns are available?',
@@ -156,7 +178,7 @@ test.each([
 ])('rejects a malformed successful response: %j', async (body) => {
     fetchMock.mockResolvedValueOnce(Response.json(body))
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
     edit(screen.getByRole('textbox'), 'What tables and columns are available?')
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -175,7 +197,7 @@ test.each(['network', 'invalid JSON', 'untyped error'])(
             fetchMock.mockResolvedValueOnce(new Response('not JSON'))
         else fetchMock.mockResolvedValueOnce(Response.json({}, { status: 502 }))
         const user = userEvent.setup()
-        render(<App />)
+        await renderApp()
         edit(
             screen.getByRole('textbox'),
             'What tables and columns are available?',
@@ -194,7 +216,7 @@ test.each(['network', 'invalid JSON', 'untyped error'])(
 test('a failed later question preserves completed turns and the draft for retry', async () => {
     fetchMock.mockResolvedValueOnce(Response.json(answer))
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
     edit(screen.getByRole('textbox'), 'What tables and columns are available?')
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(await screen.findByText(answer.answer)).toBeVisible()
@@ -234,7 +256,7 @@ test('deduplicates general data caveats and keeps response warnings on the answe
         ),
     )
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
     edit(screen.getByRole('textbox'), 'What tables and columns are available?')
     expect(screen.queryByText('About this data')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
@@ -264,7 +286,7 @@ test('starts empty and sends the suggestion once without restoring it after fail
     })
     fetchMock.mockReturnValueOnce(response)
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
     const input = screen.getByRole('textbox', { name: 'Your question' })
     const suggestion = screen.getByRole('button', {
         name: 'What tables and columns are available?',
@@ -324,7 +346,7 @@ test('shows completed and failed tool calls with collapsible plain-text details'
         }),
     )
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
     await user.click(
         screen.getByRole('button', {
             name: 'What tables and columns are available?',
@@ -357,7 +379,7 @@ test('rejects malformed tool activity instead of showing invented execution stat
         }),
     )
     const user = userEvent.setup()
-    render(<App />)
+    await renderApp()
     await user.click(
         screen.getByRole('button', {
             name: 'What tables and columns are available?',
@@ -368,3 +390,11 @@ test('rejects malformed tool activity instead of showing invented execution stat
     )
     expect(screen.queryByRole('group', { name: 'Tools used' })).toBeNull()
 })
+
+async function renderApp() {
+    render(<App />)
+    await screen.findByText('Each question is independent.')
+    await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Working…' })).toBeNull(),
+    )
+}
