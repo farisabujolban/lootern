@@ -18,7 +18,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from .analytical_agent import analytical_answer
-from .contracts import LIMITATION, AppError, SchemaResult
+from .contracts import LIMITATION, AppError, SchemaResult, ToolActivity
 from .query_tools import DATA_LIMITATIONS
 from .settings import Settings
 from .tools import get_database_schema
@@ -66,13 +66,24 @@ class ChatService:
         return answer
 
     async def answer_with_limitations(self, message: str) -> tuple[str, list[str]]:
+        answer, limitations, _activity = await self.answer_with_activity(message)
+        return answer, limitations
+
+    async def answer_with_activity(
+        self, message: str
+    ) -> tuple[str, list[str], list[ToolActivity]]:
+        activity: list[ToolActivity] = []
         if self.settings.analytical_tools:
             try:
                 limitations = list(DATA_LIMITATIONS)
                 answer = await analytical_answer(
-                    self.settings, self.model, message, limitations=limitations
+                    self.settings,
+                    self.model,
+                    message,
+                    limitations=limitations,
+                    activity=activity,
                 )
-                return answer, limitations
+                return answer, limitations, activity
             except AppError:
                 raise
             except Exception as exc:
@@ -81,9 +92,15 @@ class ChatService:
                     "The model could not complete the request.",
                     502,
                 ) from exc
-        return await self.schema_answer(message), [LIMITATION]
+        return (
+            await self.schema_answer(message, activity=activity),
+            [LIMITATION],
+            activity,
+        )
 
-    async def schema_answer(self, message: str) -> str:
+    async def schema_answer(
+        self, message: str, *, activity: list[ToolActivity] | None = None
+    ) -> str:
         calls: list[SchemaResult] = []
 
         @tool
@@ -91,6 +108,17 @@ class ChatService:
             """Read the available application table columns and keys from PostgreSQL."""
             result = await get_database_schema(self.settings)
             calls.append(result)
+            if activity is not None:
+                activity.append(
+                    ToolActivity(
+                        name="get_database_schema",
+                        status="success",
+                        summary=f"Inspected {len(result.tables)} tables",
+                        details="\n".join(table.name for table in result.tables)[
+                            :20000
+                        ],
+                    )
+                )
             return result.model_dump()
 
         get_database_schema_tool.name = "get_database_schema"

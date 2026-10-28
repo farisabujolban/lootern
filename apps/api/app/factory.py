@@ -23,6 +23,7 @@ from .contracts import (
     ChatRequest,
     ChatResponse,
     ErrorDetail,
+    ToolActivity,
 )
 from .security import SECURITY_HEADERS, application_page, register_documentation
 from .settings import ROOT, Settings
@@ -193,9 +194,10 @@ def create_app(
                 503,
                 False,
             )
+        activity: list[ToolActivity] = []
         with admission.run_slot():
             if isinstance(service, ChatService):
-                answer, limitations = await service.answer_with_limitations(
+                answer, limitations, activity = await service.answer_with_activity(
                     body.message
                 )
             else:
@@ -204,6 +206,7 @@ def create_app(
             request_id=request.state.request_id,
             answer=answer,
             limitations=limitations,
+            tool_calls=activity,
         )
 
     @app.get("/health", include_in_schema=False)

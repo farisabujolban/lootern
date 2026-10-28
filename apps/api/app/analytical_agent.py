@@ -12,9 +12,10 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
-from .contracts import AppError
+from .contracts import AppError, ToolActivity
 from .query_tools import DATA_LIMITATIONS, dispatch, tool_message_content
 from .settings import Settings
+from .tool_activity import describe_tool_activity
 from .tool_contracts import TOOL_INPUTS
 from .tool_limits import ToolBudget
 
@@ -56,7 +57,9 @@ async def analytical_answer(
     message: str,
     *,
     limitations: list[str] | None = None,
+    activity: list[ToolActivity] | None = None,
 ) -> str:
+    tool_activity = activity if activity is not None else []
     budget = ToolBudget(settings)
     observed_limitations = limitations if limitations is not None else []
     schemas = [
@@ -111,6 +114,9 @@ async def analytical_answer(
                 return response.text
             for call in response.tool_calls:
                 result = await dispatch(call["name"], call["args"], budget)
+                tool_activity.append(
+                    describe_tool_activity(call["name"], call["args"], result)
+                )
                 completed += 1
                 retain_limitations(result, observed_limitations)
                 messages.append(

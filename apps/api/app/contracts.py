@@ -29,10 +29,20 @@ class ChatRequest(BaseModel):
         return value.strip()
 
 
+class ToolActivity(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: Literal["get_database_schema", "search_games", "execute_sql", "unknown_tool"]
+    status: Literal["success", "error"]
+    summary: str = Field(min_length=1, max_length=300)
+    details: str = Field(default="", max_length=20000)
+
+
 class ChatResponse(BaseModel):
     request_id: str
     answer: str = Field(min_length=1, max_length=12000)
     limitations: list[str]
+    tool_calls: list[ToolActivity] = Field(default_factory=list, max_length=8)
 
 
 class ErrorDetail(BaseModel):
