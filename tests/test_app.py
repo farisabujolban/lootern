@@ -197,3 +197,71 @@ def test_health_checks_configuration_and_assets_without_calling_provider(
         assert client.get("/health").json() == {"status": "ready"}
         app.state.service = None
         assert client.get("/health").status_code == 503
+
+
+async def test_schema_followup_has_current_tools_and_no_nested_checkpoints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.contracts import ChatResponse
+    from app.conversations import Conversations
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from langgraph.checkpoint.base import BaseCheckpointSaver
+
+    async def schema(_settings):
+        return SchemaResult(tables=[Table(name="game", columns=[], constraints=[])])
+
+    monkeypatch.setattr("app.agent.get_database_schema", schema)
+    model = SchemaModel()
+    service = ChatService(Settings(reader_password=SecretStr("synthetic")), model=model)
+    store = Conversations()
+    created = await store.create()
+    identifier = created["conversation_id"]
+    entry = await store.authorize(identifier, "Bearer " + created["capability"])
+    observed = []
+    real_create = __import__("app.agent", fromlist=["create_agent"]).create_agent
+
+    def checked_create(**kwargs):
+        assert kwargs["checkpointer"] is False
+        graph = real_create(**kwargs)
+        assert not isinstance(graph.checkpointer, BaseCheckpointSaver)
+        return graph
+
+    monkeypatch.setattr("app.agent.create_agent", checked_create)
+
+    async def run(message, history):
+        observed.append(list(history))
+        answer, limitations, activity = await service.answer_with_activity(
+            message, history
+        )
+        return ChatResponse(
+            request_id="r", answer=answer, limitations=limitations, tool_calls=activity
+        )
+
+    from uuid import uuid4
+
+    for question in ("Describe game", "What about that table?"):
+        submission = str(uuid4())
+        store.reserve(entry, submission, question, entry.revision)
+        await store.execute(
+            identifier, entry, submission, question, entry.revision, "r", run
+        )
+    assert (
+        model.calls == 4 and observed[0] == [] and observed[1][0][0] == "Describe game"
+    )
+    assert [m.text for m in model.input_messages if isinstance(m, HumanMessage)] == [
+        "Describe game",
+        "What about that table?",
+    ]
+    assert any(
+        isinstance(m, AIMessage) and m.text == observed[1][0][1]
+        for m in model.input_messages
+    )
+    assert len([m for m in model.input_messages if isinstance(m, ToolMessage)]) == 1
+    checkpoint = await store.graph.aget_state(
+        {"configurable": {"thread_id": entry.thread}}
+    )
+    assert entry.thread is not None
+    assert len(store.saver.storage[entry.thread]) == 1  # only the outer namespace
+    assert not any(
+        isinstance(value, ToolMessage) for value in checkpoint.values.values()
+    )

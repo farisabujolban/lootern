@@ -25,7 +25,7 @@ DESCRIPTIONS = {
     "execute_sql": "Execute one read-only analytical SELECT within SQL policy v1, at most 16384 UTF-8 bytes. Use explicitly public-qualified physical tables. Supports joins, nonrecursive CTEs, aggregates, simple arithmetic and comparisons. No writes, recursive CTEs, windows, custom functions or system catalogs. Decimal cells are exact strings; dates are ISO strings.",
 }
 SYSTEM_PROMPT = (
-    "You are Lootern's database assistant. Use only tool evidence for game facts. "
+    "You are Lootern's database assistant. Use only successful tools from this submission as evidence for game facts. Prior answers provide references only. "
     "Call a tool before answering, including when explaining unsupported questions. "
     "Inspect the schema before writing analytical SQL. Use search_games for title searches. "
     "Answer in concise plain text. Explain tool failures and limitations honestly. "
@@ -56,6 +56,7 @@ async def analytical_answer(
     model: BaseChatModel,
     message: str,
     *,
+    history: list[tuple[str, str]] | None = None,
     limitations: list[str] | None = None,
     activity: list[ToolActivity] | None = None,
 ) -> str:
@@ -75,7 +76,9 @@ async def analytical_answer(
     ]
     bound = model.bind_tools(schemas)
     grounding = model.bind_tools(schemas, tool_choice="required")
-    messages: list[BaseMessage] = [SystemMessage(SYSTEM_PROMPT), HumanMessage(message)]
+    messages: list[BaseMessage] = [SystemMessage(SYSTEM_PROMPT)]
+    messages.extend(history_messages(history))
+    messages.append(HumanMessage(message))
 
     async def run() -> str:
         completed = 0
@@ -135,3 +138,11 @@ async def analytical_answer(
         raise AppError(
             "execution_limit", "The execution deadline was reached.", 504, False
         ) from exc
+
+
+def history_messages(history: list[tuple[str, str]] | None) -> list[BaseMessage]:
+    return [
+        item
+        for question, answer in history or []
+        for item in (HumanMessage(question), AIMessage(answer))
+    ]

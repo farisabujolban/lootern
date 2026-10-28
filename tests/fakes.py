@@ -9,10 +9,12 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
+from pydantic import Field
 
 
 class SchemaModel(BaseChatModel):
     calls: int = 0
+    input_messages: list[BaseMessage] = Field(default_factory=list)
 
     @property
     def _llm_type(self) -> str:
@@ -35,6 +37,7 @@ class SchemaModel(BaseChatModel):
         **kwargs: Any,
     ) -> ChatResult:
         self.calls += 1
+        self.input_messages = list(messages)
         tool_results = [
             message for message in messages if isinstance(message, ToolMessage)
         ]

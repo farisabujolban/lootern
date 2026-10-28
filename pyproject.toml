@@ -9,6 +9,8 @@ dependencies = [
     "langchain>=1.4.5",
     "langchain-core>=1.6.10",
     "langchain-google-genai>=4.4.2",
+    "langgraph>=1.2.15",
+    "langgraph-checkpoint>=4.3.0",
     "pglast==7.21",
     "psycopg[binary]>=3.3.6",
     "pydantic>=2.14.1",
@@ -73,7 +75,7 @@ output = "coverage/python/coverage.xml"
 python_version = "3.10"
 mypy_path = "$MYPY_CONFIG_FILE_DIR/apps/api"
 explicit_package_bases = true
-files = ["apps/api/app", "scripts/browser_checks.py", "scripts/browser_probe.py", "scripts/export_openapi.py", "scripts/database.py", "scripts/schema_snapshot.py", "scripts/check_image.py", "scripts/scan_image.py", "scripts/scan_zap.py", "scripts/scan_code.py", "scripts/test_database.py", "scripts/verify_python_checks.py", "scripts/check_secrets.py", "scripts/audit_python.py", "scripts/audit_javascript.py", "migrations", "tests"]
+files = ["apps/api/app", "scripts/browser_checks.py", "scripts/browser_probe.py", "scripts/export_openapi.py", "scripts/measure_conversation_memory.py", "scripts/database.py", "scripts/schema_snapshot.py", "scripts/check_image.py", "scripts/scan_image.py", "scripts/scan_zap.py", "scripts/scan_code.py", "scripts/test_database.py", "scripts/verify_python_checks.py", "scripts/check_secrets.py", "scripts/audit_python.py", "scripts/audit_javascript.py", "migrations", "tests"]
 check_untyped_defs = true
 disallow_incomplete_defs = true
 warn_unused_ignores = true

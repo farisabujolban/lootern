@@ -1,13 +1,13 @@
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 LIMITATION = (
     "Schema inspection only; game data and catalog completeness are not checked."
 )
 
 
-class ChatRequest(BaseModel):
+class BaseChatRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         strict=True,
@@ -29,6 +29,42 @@ class ChatRequest(BaseModel):
         return value.strip()
 
 
+CONVERSATION_FIELDS = ("conversation_id", "submission_id", "expected_revision")
+
+
+def stateless_schema(schema: dict[str, Any]) -> None:
+    for name in CONVERSATION_FIELDS:
+        schema["properties"][name] = False
+
+
+class StatelessChatRequest(BaseChatRequest):
+    model_config = ConfigDict(json_schema_extra=stateless_schema)
+
+    @model_validator(mode="before")
+    @classmethod
+    def omitted_conversation_fields(cls, value: Any) -> Any:
+        if isinstance(value, dict) and any(
+            name in value for name in CONVERSATION_FIELDS
+        ):
+            raise ValueError("Conversation fields must be supplied together.")
+        return value
+
+    conversation_id: None = None
+    submission_id: None = None
+    expected_revision: None = None
+
+
+class ConversationChatRequest(BaseChatRequest):
+    conversation_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    submission_id: str = Field(
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    )
+    expected_revision: int = Field(ge=0)
+
+
+ChatRequest = StatelessChatRequest | ConversationChatRequest
+
+
 class ToolActivity(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -40,9 +76,42 @@ class ToolActivity(BaseModel):
 
 class ChatResponse(BaseModel):
     request_id: str
+    conversation_id: str | None = None
+    submission_id: str | None = None
+    revision: int | None = Field(default=None, ge=1)
+    question_at: str | None = None
+    answer_at: str | None = None
+    context_truncated: bool | None = None
+    retained_from_revision: int | None = Field(default=None, ge=1)
     answer: str = Field(min_length=1, max_length=12000)
     limitations: list[str]
     tool_calls: list[ToolActivity] = Field(default_factory=list, max_length=8)
+
+
+class ConversationTurn(ChatResponse):
+    conversation_id: str
+    submission_id: str
+    revision: int = Field(ge=1)
+    question_at: str
+    answer_at: str
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class ConversationSnapshot(BaseModel):
+    conversation_id: str
+    revision: int = Field(ge=0)
+    expires_at: str
+    turns: list[ConversationTurn] = Field(max_length=10)
+    context_truncated: bool
+    retained_from_revision: int = Field(ge=1)
+
+
+class ConversationCreated(ConversationSnapshot):
+    capability: str
+
+
+class CreateConversation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
 
 class ErrorDetail(BaseModel):
@@ -52,6 +121,7 @@ class ErrorDetail(BaseModel):
 
 
 class ApiError(BaseModel):
+    current_revision: int | None = None
     request_id: str
     error: ErrorDetail
 
@@ -92,6 +162,8 @@ class AppError(Exception):
         self, code: str, message: str, status: int = 503, retryable: bool = True
     ) -> None:
         super().__init__(message)
+        self.request_id: str | None = None
+        self.current_revision: int | None = None
         self.code = code
         self.message = message
         self.status = status

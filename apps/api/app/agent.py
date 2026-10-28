@@ -14,7 +14,7 @@ from langchain.agents.middleware import (
 )
 from langchain.tools import tool
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from .analytical_agent import analytical_answer
@@ -32,7 +32,17 @@ async def schema_then_answer(
     handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
 ) -> ModelResponse:
     """Require schema lookup first and disable tool calls for the final answer."""
-    finished = any(isinstance(message, ToolMessage) for message in request.messages)
+    current = max(
+        (
+            index
+            for index, message in enumerate(request.messages)
+            if isinstance(message, HumanMessage)
+        ),
+        default=-1,
+    )
+    finished = any(
+        isinstance(message, ToolMessage) for message in request.messages[current + 1 :]
+    )
     return await handler(
         request.override(tool_choice="none" if finished else "get_database_schema")
     )
@@ -70,7 +80,7 @@ class ChatService:
         return answer, limitations
 
     async def answer_with_activity(
-        self, message: str
+        self, message: str, history: list[tuple[str, str]] | None = None
     ) -> tuple[str, list[str], list[ToolActivity]]:
         activity: list[ToolActivity] = []
         if self.settings.analytical_tools:
@@ -80,6 +90,7 @@ class ChatService:
                     self.settings,
                     self.model,
                     message,
+                    history=history,
                     limitations=limitations,
                     activity=activity,
                 )
@@ -93,13 +104,17 @@ class ChatService:
                     502,
                 ) from exc
         return (
-            await self.schema_answer(message, activity=activity),
+            await self.schema_answer(message, activity=activity, history=history),
             [LIMITATION],
             activity,
         )
 
     async def schema_answer(
-        self, message: str, *, activity: list[ToolActivity] | None = None
+        self,
+        message: str,
+        *,
+        activity: list[ToolActivity] | None = None,
+        history: list[tuple[str, str]] | None = None,
     ) -> str:
         calls: list[SchemaResult] = []
 
@@ -139,11 +154,23 @@ class ChatService:
                 "you can inspect the schema only. " + LIMITATION
             ),
             middleware=middleware,
+            checkpointer=False,
         )
         try:
             result = await asyncio.wait_for(
                 agent.ainvoke(
-                    {"messages": [{"role": "user", "content": message}]},
+                    {
+                        "messages": [
+                            *[
+                                {"role": role, "content": content}
+                                for pair in (history or [])
+                                for role, content in zip(
+                                    ("user", "assistant"), pair, strict=True
+                                )
+                            ],
+                            {"role": "user", "content": message},
+                        ]
+                    },
                     config={"recursion_limit": 24},
                 ),
                 timeout=30,

@@ -334,3 +334,77 @@ async def test_atomic_http_budget_and_rejected_body_not_read() -> None:
             await client.post("/api/chat", content=unread_body()), 429, "rate_limited"
         )
         assert body_reads == []
+
+
+async def test_memory_reservations_survive_cancellation_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from uuid import uuid4
+
+    entered, cleaning, release_cleanup = (
+        asyncio.Event(),
+        asyncio.Event(),
+        asyncio.Event(),
+    )
+
+    class Blocking:
+        async def answer(self, message: str) -> str:
+            entered.set()
+            await asyncio.Event().wait()
+            return "unreachable"
+
+    app = create_app(
+        service=Blocking(),
+        memory_enabled=True,
+        admission_settings=limits(requests=30, max_runs=1),
+    )
+    store = app.state.conversations
+    real_delete = store.saver.adelete_thread
+
+    async def delete(thread):
+        cleaning.set()
+        await release_cleanup.wait()
+        await real_delete(thread)
+
+    monkeypatch.setattr(store.saver, "adelete_thread", delete)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client,
+    ):
+        first = (await client.post("/api/conversations", json={})).json()
+        second = (await client.post("/api/conversations", json={})).json()
+
+        def payload(created):
+            return {
+                "conversation_id": created["conversation_id"],
+                "submission_id": str(uuid4()),
+                "expected_revision": 0,
+                "message": "private",
+            }
+
+        first_headers = {"Authorization": "Bearer " + first["capability"]}
+        task = asyncio.create_task(
+            client.post("/api/chat", json=payload(first), headers=first_headers)
+        )
+        await entered.wait()
+        same = await client.post(
+            "/api/chat", json=payload(first), headers=first_headers
+        )
+        assert_rejection(same, 409, "conversation_busy")
+        other = await client.post(
+            "/api/chat",
+            json=payload(second),
+            headers={"Authorization": "Bearer " + second["capability"]},
+        )
+        assert_rejection(other, 429, "concurrency_limit")
+        task.cancel()
+        await cleaning.wait()
+        assert app.state.admission.active_runs == 1
+        assert store.entries[first["conversation_id"]].busy
+        release_cleanup.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert app.state.admission.active_runs == 0
+        assert not store.entries[first["conversation_id"]].busy

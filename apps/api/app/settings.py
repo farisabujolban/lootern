@@ -11,6 +11,8 @@ from pydantic_settings import (
 )
 from pydantic_settings.sources import EnvSettingsSource
 
+from .conversations import MemoryLimits
+
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
@@ -73,6 +75,50 @@ class Settings(BaseSettings):
         default="lootern_reader", min_length=1, validation_alias="LOOTERN_READER_USER"
     )
     model: str = Field(default=DEFAULT_MODEL, validation_alias="GEMINI_MODEL")
+
+    conversation_memory: bool = Field(
+        default=False, validation_alias="LOOTERN_CONVERSATION_MEMORY"
+    )
+
+    memory_idle_seconds: float = Field(
+        default=1800, gt=0, le=1800, validation_alias="MEMORY_IDLE_SECONDS"
+    )
+    memory_lifetime_seconds: float = Field(
+        default=28800, gt=0, le=28800, validation_alias="MEMORY_LIFETIME_SECONDS"
+    )
+    memory_max_conversations: int = Field(
+        default=64, ge=1, le=64, validation_alias="MEMORY_MAX_CONVERSATIONS"
+    )
+    memory_max_turns: int = Field(
+        default=10, ge=1, le=10, validation_alias="MEMORY_MAX_TURNS"
+    )
+    memory_context_chars: int = Field(
+        default=20000, ge=1, le=20000, validation_alias="MEMORY_CONTEXT_CHARS"
+    )
+    memory_display_bytes: int = Field(
+        default=262144, ge=1024, le=262144, validation_alias="MEMORY_DISPLAY_BYTES"
+    )
+    memory_checkpoint_bytes: int = Field(
+        default=33554432,
+        ge=1024,
+        le=33554432,
+        validation_alias="MEMORY_CHECKPOINT_BYTES",
+    )
+    memory_sweep_seconds: float = Field(
+        default=60, gt=0, le=60, validation_alias="MEMORY_SWEEP_SECONDS"
+    )
+
+    def memory_limits(self) -> MemoryLimits:
+        return MemoryLimits(
+            idle_seconds=self.memory_idle_seconds,
+            lifetime_seconds=self.memory_lifetime_seconds,
+            max_conversations=self.memory_max_conversations,
+            max_turns=self.memory_max_turns,
+            context_chars=self.memory_context_chars,
+            display_bytes=self.memory_display_bytes,
+            checkpoint_bytes=self.memory_checkpoint_bytes,
+            sweep_seconds=self.memory_sweep_seconds,
+        )
 
     analytical_tools: bool = Field(
         default=False, validation_alias="LOOTERN_ANALYTICAL_TOOLS"

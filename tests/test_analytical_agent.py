@@ -260,7 +260,7 @@ def test_api_explains_unsupported_questions_after_required_grounding(
 @pytest.mark.integration
 @pytest.mark.parametrize("offset", [0, -1])
 async def test_float_byte_boundary_matches_delivered_tool_message(
-    database: Settings, offset: int
+    database: Settings, offset: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import psycopg
     from app.query_tools import BYTE_LIMIT, DATA_LIMITATIONS
@@ -288,12 +288,23 @@ async def test_float_byte_boundary_matches_delivered_tool_message(
         "abs('1e-7'), abs('1e-7'), abs('1e-7') FROM public.game"
     )
     model = ScriptedModel(
-        script=[tool_call("execute_sql", {"query": query}), AIMessage(content="Done.")]
+        script=[
+            tool_call("get_database_schema", {}),
+            tool_call("execute_sql", {"query": query}),
+            AIMessage(content="Done."),
+        ]
     )
-    await analytical_answer(
-        database.model_copy(update={"tool_max_bytes": bound}), model, query
-    )
-    content = model.observed[0].text
+
+    async def bounded_dispatch(name, arguments, budget):
+        if name == "execute_sql":
+            budget.settings = budget.settings.model_copy(
+                update={"tool_max_bytes": bound}
+            )
+        return await dispatch(name, arguments, budget)
+
+    monkeypatch.setattr("app.analytical_agent.dispatch", bounded_dispatch)
+    await analytical_answer(database, model, query)
+    content = model.observed[-1].text
     result = json.loads(content)
     assert len(content.encode("utf-8")) <= bound
     if offset == 0:
@@ -359,3 +370,64 @@ def test_real_provider_adapter_retains_generated_nested_filter_schema() -> None:
         "released_from",
         "sort_by",
     } <= set(filters.properties)
+
+
+async def test_sql_requires_successful_schema_in_this_budget(monkeypatch):
+    async def unexpected(*args, **kwargs):
+        raise AssertionError("Ungrounded SQL must not reach validation or PostgreSQL")
+
+    monkeypatch.setattr("app.query_tools.validate_sql", unexpected)
+    first, second = ToolBudget(config()), ToolBudget(config())
+    first.schema_succeeded = True
+    result = await dispatch(
+        "execute_sql", {"query": "SELECT count(*) FROM public.game"}, second
+    )
+    assert not result["ok"] and result["error"]["code"] == "schema_required"
+    assert second.calls == 1
+
+
+@pytest.mark.integration
+async def test_followup_uses_fresh_database_evidence(database: Settings) -> None:
+    import psycopg
+    from langchain_core.messages import HumanMessage
+
+    class FreshModel(SchemaModel):
+        seen: list = Field(default_factory=list)
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            self.calls += 1
+            self.seen = list(messages)
+            tools = [m for m in messages if isinstance(m, ToolMessage)]
+            if not tools:
+                response = tool_call("get_database_schema", {})
+            elif len(tools) == 1:
+                response = tool_call(
+                    "execute_sql",
+                    {"query": "SELECT title FROM public.game WHERE appid = 100"},
+                )
+            else:
+                response = AIMessage(
+                    content=json.loads(tools[-1].text)["data"]["rows"][0][0]
+                )
+            return ChatResult(generations=[ChatGeneration(message=response)])
+
+    model = FreshModel()
+    service = ChatService(
+        database.model_copy(update={"analytical_tools": True}), model=model
+    )
+    first, _, _ = await service.answer_with_activity("Which game is 100?")
+    assert first == "Test Game"
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute(
+            "UPDATE public.game SET title = 'Changed title' WHERE appid = 100"
+        )
+    second, _, activity = await service.answer_with_activity(
+        "What about that one now?", [("Which game is 100?", first)]
+    )
+    assert second == "Changed title" and model.calls == 6
+    assert len([m for m in model.seen if isinstance(m, ToolMessage)]) == 2
+    assert any(
+        isinstance(m, HumanMessage) and m.text == "Which game is 100?"
+        for m in model.seen
+    )
+    assert [item.name for item in activity] == ["get_database_schema", "execute_sql"]

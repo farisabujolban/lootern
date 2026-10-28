@@ -12,6 +12,7 @@ class ToolBudget:
     settings: Settings
     deadline: float = field(init=False)
     calls: int = 0
+    schema_succeeded: bool = False
 
     def __post_init__(self) -> None:
         self.deadline = time.monotonic() + self.settings.agent_timeout_seconds
