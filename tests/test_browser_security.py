@@ -22,6 +22,11 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
     (tmp_path / "index.html").write_text("<html><head></head><body>App</body></html>")
     (tmp_path / "assets").mkdir()
     (tmp_path / "assets" / "app.js").write_text("console.log('app');")
+    grammar = tmp_path / "assets" / "grammar"
+    grammar.mkdir()
+    (grammar / "harper.worker-test123.js").write_text("// worker entry")
+    (grammar / "chunk.js").write_text("// normal chunk")
+    (grammar / "harper_wasm-test.wasm").write_bytes(b"\x00asm")
     app = create_app(service=Service(), web_dist=tmp_path)
     with TestClient(app, raise_server_exceptions=False) as client:
         yield client
@@ -156,3 +161,53 @@ def test_documentation_respects_proxy_root_path_and_omits_google_fonts():
     assert "'/lootern/docs/oauth2-redirect'" in swagger.text
     assert 'spec-url="/lootern/openapi.json"' in redoc.text
     assert "fonts.googleapis.com" not in redoc.text
+
+
+def test_wasm_permission_applies_only_to_successful_build_worker_entry(client):
+    worker = client.get("/assets/grammar/harper.worker-test123.js")
+    assert worker.status_code == 200
+    assert (
+        "script-src 'self' 'wasm-unsafe-eval'"
+        in worker.headers["content-security-policy"]
+    )
+    # Revalidation must preserve the worker policy when Chrome restarts it.
+    for header, value in (
+        ("If-None-Match", worker.headers["etag"]),
+        ("If-Modified-Since", worker.headers["last-modified"]),
+    ):
+        cached = client.get(
+            "/assets/grammar/harper.worker-test123.js", headers={header: value}
+        )
+        assert cached.status_code == 304
+        assert (
+            cached.headers["content-security-policy"]
+            == worker.headers["content-security-policy"]
+        )
+    normal = client.get("/assets/app.js")
+    cached_normal = client.get(
+        "/assets/app.js", headers={"If-None-Match": normal.headers["etag"]}
+    )
+    assert cached_normal.status_code == 304
+    assert "wasm-unsafe-eval" not in cached_normal.headers["content-security-policy"]
+    for path in (
+        "/",
+        "/assets/app.js",
+        "/assets/grammar/chunk.js",
+        "/assets/grammar/harper_wasm-test.wasm",
+        "/assets/grammar/harper.worker-missing.js",
+        "/api/missing",
+    ):
+        response = client.get(path)
+        assert "wasm-unsafe-eval" not in response.headers["content-security-policy"]
+        assert "'unsafe-eval'" not in response.headers["content-security-policy"]
+    assert (
+        client.get("/assets/grammar/harper_wasm-test.wasm").headers["content-type"]
+        == "application/wasm"
+    )
+    page = client.get("/")
+    assert "worker-src 'self'" in page.headers["content-security-policy"]
+    assert "blob:" not in page.headers["content-security-policy"]
+    assert (
+        "worker-src"
+        not in client.get("/api/missing").headers["content-security-policy"]
+    )

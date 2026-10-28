@@ -1,4 +1,4 @@
-# Parser dependency notices
+# Dependency notices
 
 pglast 7.21 declares `GPL-3.0-or-later` in its installed package metadata.
 The [upstream source archive](https://files.pythonhosted.org/packages/5c/81/e98770d1505aeaba2f054d2a60fba27c184815a63c2869ef469aaba74db9/pglast-7.21.tar.gz)
@@ -19,3 +19,26 @@ Local verification does not establish external distribution readiness. This
 notice does not assign a license to Lootern's own source. The
 [tool design](../design/chat-application.md#implemented-sql-policy-v1) owns the
 runtime policy and release boundary.
+
+## Browser editor and grammar engine
+
+[editor-dependencies.txt](editor-dependencies.txt) preserves the installed
+CodeMirror/Lezer, Harper, and supporting dependency license files with exact
+versions. Harper 3.0.0 declares Apache-2.0. Its inspected npm archive contains
+both full/slim WASM files and LICENSE, with no separate NOTICE or dictionary
+license file. The full WASM used here includes Harper's grammar engine and
+curated English dictionary. CodeMirror and its editor dependencies carry MIT
+notices. No community integration code was copied.
+
+The selected Harper archive is
+[harper.js-3.0.0.tgz](https://registry.npmjs.org/harper.js/-/harper.js-3.0.0.tgz),
+SHA-1 `4dadc24344528c38130cbde4cc65ab39f2b9240f`, matching registry metadata.
+The pnpm lockfile records its integrity hash. Archive contents, declarations,
+and local binary behavior were checked rather than assuming development-branch
+APIs. The notice file also includes optional parser dependencies and the
+JavaScript package used by the separate browser fixture.
+
+Vite includes the notices in every browser build at
+`/assets/editor-dependencies.txt`. The existing Docker notice copy includes them
+at `/usr/share/licenses/lootern/editor-dependencies.txt`. Image checks require
+the browser notice, worker entry, and WASM binary as well as the runtime notice.

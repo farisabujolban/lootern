@@ -10,6 +10,9 @@ from fastapi.openapi.docs import (
     get_swagger_ui_oauth2_redirect_html,
 )
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.types import Scope
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -27,10 +30,12 @@ def application_page(path: Path) -> HTMLResponse:
     html = path.read_text(encoding="utf-8").replace(
         "</head>", f'<meta name="csp-nonce" content="{nonce}"></head>'
     )
-    # Radix ScrollArea emits a style element. Authorize it per document, without
-    # allowing arbitrary inline styles or scripts on the application page.
-    policy = CONTENT_SECURITY_POLICY.replace(
-        "style-src 'self'", f"style-src 'self' 'nonce-{nonce}'"
+    # Authorize generated editor styles per document.
+    policy = (
+        CONTENT_SECURITY_POLICY.replace(
+            "style-src 'self'", f"style-src 'self' 'nonce-{nonce}'"
+        )
+        + "; worker-src 'self'"
     )
     return HTMLResponse(
         html,
@@ -91,3 +96,27 @@ def register_documentation(app: FastAPI) -> None:
                 with_google_fonts=False,
             )
         )
+
+
+class GrammarAssets(StaticFiles):
+    """Grant WASM compilation only to this build's dedicated grammar worker entry."""
+
+    def __init__(self, directory: Path):
+        super().__init__(directory=directory)
+        self.worker_entries = {
+            str(path.relative_to(directory))
+            for path in (directory / "grammar").glob("harper.worker-*.js")
+            if path.is_file()
+        }
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if path in self.worker_entries and (
+            200 <= response.status_code < 300 or response.status_code == 304
+        ):
+            response.headers["Content-Security-Policy"] = (
+                CONTENT_SECURITY_POLICY.replace(
+                    "script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'"
+                )
+            )
+        return response

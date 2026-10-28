@@ -10,7 +10,6 @@ from uuid import uuid4
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -25,7 +24,12 @@ from .contracts import (
     ErrorDetail,
     ToolActivity,
 )
-from .security import SECURITY_HEADERS, application_page, register_documentation
+from .security import (
+    SECURITY_HEADERS,
+    GrammarAssets,
+    application_page,
+    register_documentation,
+)
 from .settings import ROOT, Settings
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
@@ -229,5 +233,5 @@ def create_app(
         return application_page(dist / "index.html")
 
     if (dist / "assets").is_dir():
-        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+        app.mount("/assets", GrammarAssets(directory=dist / "assets"), name="assets")
     return app

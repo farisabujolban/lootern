@@ -48,7 +48,7 @@ export default function App() {
     const [pending, setPending] = useState(false)
 
     async function submit(text: string) {
-        if (pending || !text.trim()) return
+        if (pending || !text.trim() || text.length > 4000) return
         const question = {
             id: crypto.randomUUID(),
             text: text.trim(),
