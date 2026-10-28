@@ -27,15 +27,30 @@ LangChain AI agent, Psycopg, and the configured PostgreSQL database. It implemen
 schema inspection, typed requests, catalog migrations, and the pnpm/uv/Turborepo
 workflow. Its [verification boundaries](database-access.md#verification-boundaries-and-historical-evidence)
 link dated checks. The current app accepts empty history and returns plain text.
-The chat page uses Tailwind CSS through Vite and selected shadcn/ui Button,
-Textarea, ScrollArea, and Alert components with charcoal panels and gold
-accents. Its checks validate utility classes
+The chat page uses Tailwind CSS through Vite and the shadcn/ui Chat pattern,
+with Message, Bubble, Message Scroller, and Input Group components in charcoal
+and gold. Completed questions and Markdown answers remain in the visible
+thread until refresh; the composer stays below the scrollable conversation.
+The UI explains that each question is independent. Every request still sends
+empty history, so displayed turns do not provide agent memory. The composer starts empty with a shadcn/ui Suggestion button above it for
+"What tables and columns are available?". Selecting it sends that question
+immediately. Questions and answers each have a Copy action and a local-time timestamp in the
+message footer. Question timestamps record submission; answer timestamps record
+receipt and stay fixed across rerenders. Sender labels are omitted, and question
+bubbles use the same primary yellow and dark text as the send button. Copy writes the plain message text to the clipboard and confirms success
+for two seconds; a clipboard failure offers manual retry. No other message
+actions are included. The composer has a shadcn/ui Model Selector dropdown
+with only Gemini 3.5 Flash-Lite selected, matching the current `GEMINI_MODEL`
+configuration. It adds no model switching or reasoning controls. Suggestions disappear when the first question enters the thread,
+including while pending or after an error. Errors preserve
+the draft for manual retry, and successful sends clear it. Answers and their
+limitations share the conversation scrollbar. Its checks validate utility classes
 and formatting, including class lists in `cn()` and `cva()`.
 
 The schema-only agent remains the default. `LOOTERN_ANALYTICAL_TOOLS=true`
 selects implemented typed schema/search/SQL tools and the bounded LangChain loop.
 Analytical SQL additionally checks effective access on every new connection.
-Conversation history, Markdown answers, and the March loader remain future work.
+Conversation history and the March loader remain future work.
 The app runs in one FastAPI/React image under ADR 010. Root Alembic revisions
 create the catalog schema. Follow the root [tool setup](../../README.md#analytical-tools)
 for explicit permission maintenance and enablement.
@@ -109,7 +124,7 @@ assistant text. Backend-owned instructions and current tool results govern
 the answer. Previous claims must not substitute for database evidence.
 
 For success, return HTTP 200 with `request_id`, `answer`, and
-`limitations: string[]`. The answer is bounded Markdown text. Limitations
+`limitations: string[]`, and a bounded `tool_calls` list. The answer is bounded Markdown text. Limitations
 describe such conditions as truncated results, missing measurements, and
 unsupported analysis; they are not internal stack traces. Validate the final
 agent response against this structure before returning it. Initially return
@@ -193,8 +208,8 @@ destinations to the same origin. Headers also cover static assets, validation,
 admission rejections, missing resources, and unexpected errors.
 
 The built app allows no inline scripts or unrestricted inline styles. Each HTML
-response gets a fresh style nonce exposed through a `csp-nonce` meta element;
-the Radix ScrollArea viewport passes it to its generated style element. HTML
+response gets a fresh style nonce exposed through a `csp-nonce` meta element.
+The chat uses native scrolling and needs no injected style element. HTML
 uses `Cache-Control: no-store` so intermediaries do not reuse a nonce-bearing
 document. Vite serves development HTML separately; these headers apply to
 FastAPI responses and the built application.
@@ -742,20 +757,46 @@ rollback never migrate, reload, or reset catalog data.
 Use selected [shadcn/ui component source](https://ui.shadcn.com/docs) within
 `apps/web/src/components/ui/`, with its
 [Vite and Tailwind integration](https://ui.shadcn.com/docs/installation/vite).
-Build the conversation, message rendering, and request state in
-`src/components/chat/`. Initially use Button for send/reset/retry, Textarea
-for input, ScrollArea for the conversation, and Alert for failures or context
-limitations. A second shared UI package is unnecessary for one frontend.
+The interface follows the official [Chat pattern](https://ui.shadcn.com/docs/ai-elements/radix/chat).
+Message and Bubble render questions and answers. Message Scroller uses
+`@shadcn/react/message-scroller` for a keyboard-focusable conversation viewport,
+question anchors, and a scroll-to-end button. The viewport uses shadcn's
+[scroll-fade utility](https://ui.shadcn.com/docs/utils/scroll-fade), imported through
+`shadcn/tailwind.css`, to fade edges where more conversation content is available.
+Input Group combines the textarea
+and send button. Alert presents failures and limitations. A second shared UI
+package is unnecessary for one frontend.
 
-The application uses these four controls for submission, question
-input, bounded answer scrolling, and failure/limitation messages. Shared source
-is in `components/ui/`; `components/chat/` owns the question form and schema
-answer layout. Short answers take their natural height; long answers scroll
-within half the viewport, capped at 24 rem. Errors preserve the question for
-resubmission. Limitations use a note role; failures retain the alert role.
-The existing native textarea Enter/newline behavior and single-request state
-are preserved. The expanded Enter-to-send, reset, retry, and history behavior
-below remains future work.
+`components/chat/` owns the question form and answer layout. The conversation
+fills the space above the composer and scrolls as one region, including long
+answers and their limitations. Completed turns remain visible until refresh,
+but each API request still sends `history: []`. The form states that questions
+are independent. Success clears the draft; failure preserves it for editing
+and manual retry without discarding completed turns. General catalog caveats
+appear once in a collapsed "About this data" section above the composer, after
+the API returns them. Response-specific and unfamiliar limitations stay beside
+their answer with a note role; failures retain the alert role. The native textarea behavior is preserved:
+Enter inserts a newline, and the send button supports keyboard submission.
+Enter-to-send, reset, and agent memory remain future work.
+
+Completed tool calls appear above each answer using shadcn's Radix Trace
+pattern. Rows start collapsed and show success or failure. Expanding a row
+shows a bounded summary and table names, validated search filters, or successful
+SQL text. The backend records these during execution in a request-local list;
+the model does not generate activity records. Analytical tool failures that the
+agent recovers from appear as failed rows. Requests that fail entirely keep the
+existing error response and do not return a partial trace. Raw rows, provider
+messages, and database diagnostics are excluded. `ToolActivity` is a Pydantic
+contract exported through OpenAPI into frontend types. This is completed
+activity returned with the answer; it adds no streaming or persistent storage.
+
+Answers render with `react-markdown` and `remark-gfm`, including lists, inline
+code, fenced code blocks, and tables. Answer styles keep wide tables and code
+blocks horizontally scrollable. Raw HTML displays as literal text, the renderer
+filters unsafe link schemes, and model-supplied images do not load. Copy retains
+the original Markdown response. Questions and limitations remain plain text.
+
+The following paragraphs describe proposed behavior beyond the current UI.
 
 Use an idle, pending, success, and failure state flow. Keep keyboard focus
 predictable, provide an input label, announce progress and failures, and
@@ -763,10 +804,7 @@ support narrow screens. Preserve Enter/newline behavior explicitly: Enter
 sends, Shift+Enter inserts a newline, and composition input must not trigger
 an accidental send. Reset is disabled while a request is pending.
 
-Render Markdown without raw HTML. Restrict link schemes and do not load
-model-supplied remote images automatically. This prevents generated content
-from introducing script execution or unexpected external requests. Keep
-database and provider diagnostics out of the visible chat.
+Keep database and provider diagnostics out of the visible chat.
 
 ### Component source and maintenance
 

@@ -9,8 +9,8 @@ of completed behavior.
 ## Current implementation and boundaries
 
 React, FastAPI, a LangChain AI agent, and Psycopg connect to the normal PostgreSQL
-database. The app supports schema inspection, empty history, and plain-text
-answers. An opt-in mode adds typed game search, validated analytical SQL,
+database. The app supports schema inspection, empty history, and Markdown
+answer rendering. An opt-in mode adds typed game search, validated analytical SQL,
 and bounded multi-tool orchestration. Root Alembic configuration implements the
 [agreed ER diagram](../diagrams/README.md#full-proposed-diagram). Setup and migration commands are explicit and load no sample games.
 
