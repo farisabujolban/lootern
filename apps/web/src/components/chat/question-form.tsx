@@ -1,10 +1,11 @@
+import { useState } from 'react'
 import type { FormEventHandler } from 'react'
 import { ModelSelector } from '@/components/chat/model-selector'
+import { TextInput } from '@/components/ui/text-input'
 import {
     InputGroup,
     InputGroupAddon,
     InputGroupButton,
-    InputGroupTextarea,
 } from '@/components/ui/input-group'
 
 type QuestionFormProps = {
@@ -20,21 +21,34 @@ export function QuestionForm({
     onMessageChange,
     onSubmit,
 }: QuestionFormProps) {
+    const [grammarControls, setGrammarControls] =
+        useState<HTMLDivElement | null>(null)
     return (
-        <form className="shrink-0" onSubmit={onSubmit}>
-            <label className="sr-only" htmlFor="message">
+        <form
+            className="shrink-0"
+            onSubmit={(event) => {
+                if (pending || !message.trim() || message.length > 4000) {
+                    event.preventDefault()
+                    return
+                }
+                onSubmit(event)
+            }}
+        >
+            <span className="sr-only" id="message-label">
                 Your question
-            </label>
+            </span>
             <InputGroup className="rounded-2xl border-panel-border bg-panel">
-                <InputGroupTextarea
-                    className="max-h-36 min-h-20 px-4 leading-relaxed text-question md:text-base"
+                <TextInput
+                    className="text-base text-question"
                     id="message"
+                    aria-labelledby="message-label"
                     aria-describedby="question-context"
                     value={message}
                     placeholder="Ask about Steam games..."
                     maxLength={4000}
-                    rows={3}
-                    onChange={(event) => onMessageChange(event.target.value)}
+                    onChange={onMessageChange}
+                    grammar={{ enabled: true }}
+                    grammarControlsContainer={grammarControls}
                     disabled={pending}
                     required
                 />
@@ -42,12 +56,17 @@ export function QuestionForm({
                     align="block-end"
                     className="justify-between gap-3"
                 >
-                    <ModelSelector disabled={pending} />
+                    <div className="flex min-w-0 flex-col items-start gap-1">
+                        <div ref={setGrammarControls} />
+                        <ModelSelector disabled={pending} />
+                    </div>
                     <InputGroupButton
                         className="h-9 shrink-0 cursor-pointer rounded-lg px-3"
                         variant="default"
                         size="sm"
-                        disabled={pending || !message.trim()}
+                        disabled={
+                            pending || !message.trim() || message.length > 4000
+                        }
                         type="submit"
                     >
                         {pending ? 'Working…' : 'Ask Lootern'}

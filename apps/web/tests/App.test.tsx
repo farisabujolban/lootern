@@ -1,3 +1,4 @@
+import { EditorView } from '@codemirror/view'
 import {
     act,
     fireEvent,
@@ -9,6 +10,15 @@ import {
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import App from '../src/App'
+
+function edit(input: HTMLElement, text: string) {
+    const view = EditorView.findFromDOM(input)!
+    act(() =>
+        view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: text },
+        }),
+    )
+}
 
 const fetchMock = vi.fn<typeof fetch>()
 const answer = {
@@ -22,22 +32,15 @@ beforeEach(() => {
     vi.stubGlobal('fetch', fetchMock)
 })
 
-test.each(['', '   '])(
-    'rejects an empty or blank question: %j',
-    async (message) => {
-        const user = userEvent.setup()
-        render(<App />)
-        const input = screen.getByRole('textbox', { name: 'Your question' })
-        await user.clear(input)
-        if (message) await user.type(input, message)
-        expect(
-            screen.getByRole('button', { name: 'Ask Lootern' }),
-        ).toBeDisabled()
-        // Also exercise the submit guard when submission bypasses the button.
-        fireEvent.submit(input.closest('form')!)
-        expect(fetchMock).not.toHaveBeenCalled()
-    },
-)
+test.each(['', '   '])('rejects an empty or blank question: %j', (message) => {
+    render(<App />)
+    const input = screen.getByRole('textbox', { name: 'Your question' })
+    edit(input, message)
+    expect(screen.getByRole('button', { name: 'Ask Lootern' })).toBeDisabled()
+    // Also exercise the submit guard when submission bypasses the button.
+    fireEvent.submit(input.closest('form')!)
+    expect(fetchMock).not.toHaveBeenCalled()
+})
 
 test('prevents duplicate sends while pending and renders an answer', async () => {
     let resolve!: (response: Response) => void
@@ -48,10 +51,9 @@ test('prevents duplicate sends while pending and renders an answer', async () =>
     const user = userEvent.setup()
     render(<App />)
     const input = screen.getByRole('textbox', { name: 'Your question' })
-    await user.clear(input)
-    await user.type(input, '  Show schema  ')
+    edit(input, '  Show schema  ')
     await user.dblClick(screen.getByRole('button', { name: 'Ask Lootern' }))
-    expect(input).toBeDisabled()
+    expect(input).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('button', { name: 'Working…' })).toBeDisabled()
     expect(
         screen.getByText('The agent is checking your question.'),
@@ -74,7 +76,7 @@ test('prevents duplicate sends while pending and renders an answer', async () =>
     expect(within(region).getByText(answer.answer)).toBeVisible()
     expect(region.querySelector('strong, script')).toBeNull()
     expect(screen.getByRole('note')).toHaveTextContent('Synthetic schema only.')
-    expect(input).toBeEnabled()
+    expect(input).toHaveAttribute('aria-disabled', 'false')
     expect(
         screen.queryByText('The agent is checking your question.'),
     ).toBeNull()
@@ -82,8 +84,8 @@ test('prevents duplicate sends while pending and renders an answer', async () =>
     fetchMock.mockResolvedValueOnce(
         Response.json({ ...answer, answer: 'Second answer' }),
     )
-    expect(input).toHaveValue('')
-    await user.type(input, 'Show games')
+    expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe('')
+    edit(input, 'Show games')
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(await screen.findByText('Second answer')).toBeVisible()
     expect(screen.getByText(answer.answer)).toBeVisible()
@@ -124,13 +126,13 @@ test.each([
         )
         const user = userEvent.setup()
         render(<App />)
-        await user.type(
+        edit(
             screen.getByRole('textbox'),
             'What tables and columns are available?',
         )
         await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
         expect(await screen.findByRole('alert')).toHaveTextContent(message)
-        expect(screen.getByRole('textbox')).toHaveValue(
+        expect(screen.getByRole('textbox')).toHaveTextContent(
             'What tables and columns are available?',
         )
         expect(screen.queryByRole('article', { name: 'Answer' })).toBeNull()
@@ -155,10 +157,7 @@ test.each([
     fetchMock.mockResolvedValueOnce(Response.json(body))
     const user = userEvent.setup()
     render(<App />)
-    await user.type(
-        screen.getByRole('textbox'),
-        'What tables and columns are available?',
-    )
+    edit(screen.getByRole('textbox'), 'What tables and columns are available?')
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
         'The server returned an unexpected response.',
@@ -177,7 +176,7 @@ test.each(['network', 'invalid JSON', 'untyped error'])(
         else fetchMock.mockResolvedValueOnce(Response.json({}, { status: 502 }))
         const user = userEvent.setup()
         render(<App />)
-        await user.type(
+        edit(
             screen.getByRole('textbox'),
             'What tables and columns are available?',
         )
@@ -196,21 +195,18 @@ test('a failed later question preserves completed turns and the draft for retry'
     fetchMock.mockResolvedValueOnce(Response.json(answer))
     const user = userEvent.setup()
     render(<App />)
-    await user.type(
-        screen.getByRole('textbox'),
-        'What tables and columns are available?',
-    )
+    edit(screen.getByRole('textbox'), 'What tables and columns are available?')
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(await screen.findByText(answer.answer)).toBeVisible()
     const input = screen.getByRole('textbox', { name: 'Your question' })
-    await user.type(input, 'Find Half-Life')
+    edit(input, 'Find Half-Life')
     fetchMock.mockRejectedValueOnce(new Error('Connection lost.'))
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
         'Connection lost.',
     )
     expect(screen.getByText(answer.answer)).toBeVisible()
-    expect(input).toHaveValue('Find Half-Life')
+    expect(input).toHaveTextContent('Find Half-Life')
     fetchMock.mockResolvedValueOnce(
         Response.json({ ...answer, answer: 'Found Half-Life.' }),
     )
@@ -218,7 +214,7 @@ test('a failed later question preserves completed turns and the draft for retry'
     expect(await screen.findByText('Found Half-Life.')).toBeVisible()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getAllByText('Find Half-Life')).toHaveLength(1)
-    expect(input).toHaveValue('')
+    expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe('')
     expect(fetchMock.mock.calls[2]?.[1]?.body).toBe(
         JSON.stringify({ message: 'Find Half-Life', history: [] }),
     )
@@ -239,10 +235,7 @@ test('deduplicates general data caveats and keeps response warnings on the answe
     )
     const user = userEvent.setup()
     render(<App />)
-    await user.type(
-        screen.getByRole('textbox'),
-        'What tables and columns are available?',
-    )
+    edit(screen.getByRole('textbox'), 'What tables and columns are available?')
     expect(screen.queryByText('About this data')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     await screen.findByRole('article', { name: 'Answer' })
@@ -250,7 +243,7 @@ test('deduplicates general data caveats and keeps response warnings on the answe
     expect(screen.getByText(caveat)).not.toBeVisible()
     await user.click(screen.getByText('About this data'))
     expect(screen.getByText(caveat)).toBeVisible()
-    await user.type(
+    edit(
         screen.getByRole('textbox', { name: 'Your question' }),
         'Next question',
     )
@@ -276,7 +269,7 @@ test('starts empty and sends the suggestion once without restoring it after fail
     const suggestion = screen.getByRole('button', {
         name: 'What tables and columns are available?',
     })
-    expect(input).toHaveValue('')
+    expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe('')
     expect(screen.getByRole('button', { name: 'Ask Lootern' })).toBeDisabled()
     expect(fetchMock).not.toHaveBeenCalled()
     await user.dblClick(suggestion)
@@ -295,14 +288,16 @@ test('starts empty and sends the suggestion once without restoring it after fail
         await response
     })
     expect(await screen.findByRole('alert')).toBeVisible()
-    expect(input).toHaveValue('What tables and columns are available?')
+    expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe(
+        'What tables and columns are available?',
+    )
     expect(
         screen.queryByRole('group', { name: 'Suggested questions' }),
     ).toBeNull()
     fetchMock.mockResolvedValueOnce(Response.json(answer))
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(await screen.findByRole('article', { name: 'Answer' })).toBeVisible()
-    expect(input).toHaveValue('')
+    expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe('')
     expect(
         screen.queryByRole('group', { name: 'Suggested questions' }),
     ).toBeNull()

@@ -9,7 +9,9 @@ import uvicorn
 from app.admission import AdmissionSettings
 from app.contracts import AppError
 from app.factory import create_app
+from app.security import GrammarAssets, application_page
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from pydantic_settings import SettingsConfigDict
 
@@ -67,6 +69,14 @@ def fixture_app(dist: Path) -> FastAPI:
     @app.get("/__fixture/state", include_in_schema=False)
     async def state() -> dict[str, list[str]]:
         return {"calls": app.state.service.calls}
+
+    editor_dist = dist.parent / "test-editor-dist"
+    if editor_dist.is_dir():
+        app.mount("/__fixture/editor/assets", GrammarAssets(editor_dist / "assets"))
+
+        @app.get("/__fixture/editor", include_in_schema=False)
+        async def editor() -> HTMLResponse:
+            return application_page(editor_dist / "tests/browser/editor-harness.html")
 
     return app
 

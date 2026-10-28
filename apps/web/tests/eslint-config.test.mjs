@@ -89,11 +89,11 @@ export function Effect({ message }: { message: string }) {
                 validFile,
                 `import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import { TextInput } from '@/components/ui/text-input'
 export function Valid() {
     const [text, setText] = useState('')
-    return <form><label htmlFor="question">Question</label>
-        <Textarea id="question" value={text} onChange={event => setText(event.target.value)} />
+    return <form><span id="question-label">Question</span>
+        <TextInput id="question" aria-labelledby="question-label" value={text} onChange={setText} />
         <Button type="submit">Send</Button></form>
 }`,
             )

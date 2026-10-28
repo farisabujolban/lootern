@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import 'shadcn/tailwind.css';
+@import './components/ui/text-input.css';
 
 @theme {
     --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;

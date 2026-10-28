@@ -763,7 +763,7 @@ Message and Bubble render questions and answers. Message Scroller uses
 question anchors, and a scroll-to-end button. The viewport uses shadcn's
 [scroll-fade utility](https://ui.shadcn.com/docs/utils/scroll-fade), imported through
 `shadcn/tailwind.css`, to fade edges where more conversation content is available.
-Input Group combines the textarea
+Input Group combines the reusable CodeMirror text input, grammar controls,
 and send button. Alert presents failures and limitations. A second shared UI
 package is unnecessary for one frontend.
 
@@ -775,7 +775,7 @@ are independent. Success clears the draft; failure preserves it for editing
 and manual retry without discarding completed turns. General catalog caveats
 appear once in a collapsed "About this data" section above the composer, after
 the API returns them. Response-specific and unfamiliar limitations stay beside
-their answer with a note role; failures retain the alert role. The native textarea behavior is preserved:
+their answer with a note role; failures retain the alert role. The original submission behavior is preserved:
 Enter inserts a newline, and the send button supports keyboard submission.
 Enter-to-send, reset, and agent memory remain future work.
 
@@ -800,11 +800,87 @@ The following paragraphs describe proposed behavior beyond the current UI.
 
 Use an idle, pending, success, and failure state flow. Keep keyboard focus
 predictable, provide an input label, announce progress and failures, and
-support narrow screens. Preserve Enter/newline behavior explicitly: Enter
-sends, Shift+Enter inserts a newline, and composition input must not trigger
+support narrow screens. Preserve Enter/newline behavior explicitly: Enter and Shift+Enter insert newlines. Composition input must not trigger
 an accidental send. Reset is disabled while a request is pending.
 
 Keep database and provider diagnostics out of the visible chat.
+
+### Local text input and grammar checking
+
+The grammar worker retains its WebAssembly CSP permission on both successful
+responses and 304 cache revalidation responses so restarting a cached worker
+does not replace its policy with the general asset policy.
+
+`components/ui/text-input.tsx` owns one CodeMirror view per mounted input.
+`lib/editor/input-extensions.ts` owns literal newline editing, undo/redo, wrapping,
+UTF-16 limits, external replacements, and composition handling. React echoes
+leave the document and selection alone. External edits replace only their changed
+range. A successful empty replacement resets history so Undo cannot restore a
+sent question. Failed sends preserve history. The form also checks blank,
+pending, and over-limit values because contenteditable has no native constraint
+validation. The measured composer remains 80 px initially and caps its scroller
+at 144 px, with 12 px vertical and 16 px horizontal padding.
+
+The default plain input checks English through Harper's plaintext parser.
+Code mode installs only an explicitly configured language parser/highlighter and
+always disables grammar, including comments and strings. Markdown source mode
+checks the original source with Harper's Markdown parser. CodeMirror's full
+syntax tree also rejects diagnostics and corrections in fenced, indented, and
+inline code or HTML. Incomplete parser coverage suppresses findings. Configured
+fence labels resolve against the host's allowlist. Failed or unknown languages
+remain editable without code highlighting; they remain excluded from grammar.
+The chat has no mode selector, Markdown preview, formatting toolbar, or
+Enter-to-send behavior. Optional modes do not change the payload.
+
+`lib/grammar/harper-extension.ts` contains no chat/API dependencies. It schedules
+one in-flight analysis with one replaceable latest snapshot, after a 400 ms
+pause. Edits immediately clear diagnostics. Worker session, revision, settings
+generation, request identity, snapshot, current range, and original text must
+match before publishing results or applying an action. Returning to identical
+text does not restore an old action. Corrections use one localized transaction
+and one isolated undo event. Expanding corrections that exceed the input limit
+are rejected with an explanation. Corrections require a fresh check after any
+intervening edit.
+
+Ignore passes the original lint and snapshot back to Harper and retains Harper's
+context-sensitive ignored-state export. Add to dictionary appears only for a
+single valid word in a spelling finding. It imports the exact original word,
+rechecks all text, and changes neither the draft nor its undo history. Ignore
+state and added words survive worker restarts and dialect changes within one
+input instance. Instances have separate state. Lootern always enables grammar and offers no grammar checkbox; reusable input
+hosts can opt into a toggle with `onEnabledChange`. Ignores, added words, drafts,
+and visible turns reset on reload. Harper supports English
+and may flag game names or domain terms. Local grammar does not make the
+model-backed chat service offline.
+
+The extension publishes official CodeMirror diagnostics and `Action.apply`
+callbacks. Pointer explanations use the official lint tooltips. The standard
+persistent lint panel was tested and failed axe for nested interactive controls;
+its above-input placement also put actions off-screen in a reusable input near
+the top of the viewport. A small generic review region therefore presents the
+same diagnostics/actions as paragraphs and real buttons. It chooses space above
+or below the input, caps its height, and scrolls independently. Ctrl/Cmd+Shift+M
+opens review; F8 and Shift+F8 navigate diagnostics. Tab reaches actions, Enter or
+Space activates them, and Escape or Close returns focus to the input. Opening
+review preserves the editing selection. All action buttons have `type="button"`.
+
+Harper runs only in an application-bundled dedicated worker. The client allows
+one bounded RPC, with a 10-second setup deadline and a 5-second operation
+deadline. Errors, invalid messages, crashes, and timeouts terminate the worker
+and expose Retry. Disabling or entering code mode terminates it and clears
+findings. Grammar failures never disable typing, undo, selection, or sending.
+The application document explicitly permits same-origin workers. Generated
+CodeMirror styles use its fresh CSP nonce. `GrammarAssets` grants
+`wasm-unsafe-eval` only to successful responses and 304 cache revalidations
+for worker entries present in
+that build's `assets/grammar/` directory. Normal JS, WASM, missing assets, API
+errors, HTML, and development documentation retain their existing script policies.
+Wavy text-decoration replaces lint SVG data backgrounds. No remote grammar
+service, blob worker, general eval permission, or inline-script permission is
+required. Browser and image distributions include the dependency notices.
+
+The [frontend design](frontend-analysis.md#local-editor-verification) owns tests;
+the [web README](../../apps/web/README.md) owns reuse and setup details.
 
 ### Component source and maintenance
 

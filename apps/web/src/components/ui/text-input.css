@@ -1,0 +1,186 @@
+.text-input {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+    color: inherit;
+    font: inherit;
+    --text-input-min-height: 80px;
+    --text-input-max-height: 144px;
+    --text-input-padding: 12px 16px;
+}
+.text-input .cm-editor {
+    background: transparent;
+    color: inherit;
+    outline: none;
+}
+.text-input .cm-scroller {
+    font: inherit;
+    line-height: 26px;
+    max-height: var(--text-input-max-height);
+    overflow: auto;
+}
+.text-input .cm-content {
+    min-height: var(--text-input-min-height);
+    padding: var(--text-input-padding);
+    font: inherit;
+    caret-color: currentColor;
+    overflow-wrap: anywhere;
+}
+.text-input .cm-line {
+    padding: 0;
+}
+.text-input .cm-placeholder {
+    color: var(--muted-foreground, #777);
+}
+.text-input .cm-editor[data-disabled='true'] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.text-input .cm-content:focus-visible {
+    outline: none;
+}
+.text-input:focus-within {
+    border-radius: inherit;
+}
+.text-input .cm-selectionBackground {
+    background-color: #68604580 !important;
+}
+.text-input .cm-lintRange {
+    background-image: none !important;
+    text-decoration: underline wavy #d6a64b;
+    text-underline-offset: 3px;
+}
+.text-input .cm-lintRange-error {
+    text-decoration-color: #ffb5a5;
+}
+.text-input .cm-lintRange-info {
+    text-decoration-color: #8ac9ff;
+}
+.text-input .cm-lintRange-hint {
+    text-decoration-color: #a8d8ab;
+}
+.text-input .cm-panels-bottom {
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    right: 0;
+    z-index: 20;
+    border: 1px solid var(--border, #777);
+    background: var(--card, #222);
+    color: var(--foreground, #eee);
+}
+.text-input .cm-panel.cm-panel-lint ul {
+    max-height: min(36vh, 240px);
+    overflow: auto;
+    padding-right: 32px;
+    white-space: normal;
+}
+.text-input .cm-panel-lint [aria-selected='true'] {
+    background: var(--secondary, #333);
+}
+.text-input .cm-diagnostic {
+    padding: 8px;
+}
+.text-input .cm-diagnosticAction {
+    min-height: 32px;
+    padding: 4px 8px;
+    margin: 4px;
+    border: 1px solid var(--border, #777);
+    border-radius: 4px;
+    background: var(--secondary, #333);
+    color: var(--foreground, #eee);
+    white-space: normal;
+}
+.text-input .cm-panel-lint button[name='close'] {
+    width: 32px;
+    height: 32px;
+}
+.text-input .cm-tooltip {
+    max-width: min(90vw, 480px);
+    background: var(--card, #222);
+    color: var(--foreground, #eee);
+    border-color: var(--border, #777);
+}
+[data-grammar-controls] {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 20px;
+    font-size: 12px;
+    line-height: 20px;
+}
+[data-grammar-controls] button {
+    cursor: pointer;
+}
+[data-grammar-controls] button:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+[data-grammar-controls] input {
+    accent-color: var(--primary, #fbb828);
+    vertical-align: middle;
+}
+[data-grammar-controls] button:focus-visible,
+.text-input .cm-panel-lint button:focus-visible,
+.text-input .cm-panel-lint ul:focus-visible {
+    outline: 2px solid var(--ring, #fbb828);
+    outline-offset: 2px;
+}
+
+.text-input .cm-lintRange-active {
+    background: #403c30;
+}
+.text-input .cm-diagnosticSource {
+    color: inherit;
+}
+[data-grammar-review] {
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    right: 0;
+    z-index: 30;
+    max-height: min(40vh, 280px);
+    overflow: auto;
+    padding: 12px;
+    border: 1px solid var(--border, #777);
+    border-radius: 8px;
+    background: var(--card, #222);
+    color: var(--foreground, #eee);
+    font-size: 14px;
+    line-height: 1.5;
+}
+[data-grammar-review] header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+[data-grammar-review] li {
+    padding: 8px 0;
+    border-top: 1px solid var(--border, #777);
+}
+[data-grammar-actions] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+[data-grammar-review] button {
+    min-height: 36px;
+    border: 1px solid var(--border, #777);
+    border-radius: 4px;
+    padding: 4px 8px;
+    background: var(--secondary, #333);
+    color: inherit;
+    cursor: pointer;
+}
+[data-grammar-review]:focus-visible,
+[data-grammar-review] button:focus-visible {
+    outline: 2px solid var(--ring, #fbb828);
+    outline-offset: 2px;
+}
+
+[data-grammar-review][data-side='below'] {
+    top: 100%;
+    bottom: auto;
+}

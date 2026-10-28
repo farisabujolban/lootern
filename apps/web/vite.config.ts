@@ -2,9 +2,40 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { fileURLToPath, URL } from 'node:url'
+import { readFileSync } from 'node:fs'
 
 export default defineConfig({
-    plugins: [react(), tailwindcss()],
+    plugins: [
+        react(),
+        tailwindcss(),
+        {
+            name: 'editor-dependency-notices',
+            generateBundle() {
+                this.emitFile({
+                    type: 'asset',
+                    fileName: 'assets/editor-dependencies.txt',
+                    source: readFileSync(
+                        new URL(
+                            '../../docs/notices/editor-dependencies.txt',
+                            import.meta.url,
+                        ),
+                        'utf8',
+                    ),
+                })
+            },
+        },
+    ],
+    build: { sourcemap: true },
+    worker: {
+        format: 'es',
+        rolldownOptions: {
+            output: {
+                entryFileNames: 'assets/grammar/[name]-[hash].js',
+                chunkFileNames: 'assets/grammar/chunks/[name]-[hash].js',
+                assetFileNames: 'assets/grammar/[name]-[hash][extname]',
+            },
+        },
+    },
     resolve: {
         alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
     },

@@ -14,7 +14,7 @@
       "ignoreBinaries": ["uv"]
     },
     "apps/web": {
-      "entry": ["tests/**/*.test.mjs", "tests/**/*.typecheck.ts"],
+      "entry": ["tests/**/*.test.mjs", "tests/**/*.typecheck.ts", "tests/browser/editor-harness.tsx", "tests/browser/editor-harness.vite.config.ts"],
       "ignore": ["src/generated/**"],
       "project": ["src/**/*.{ts,tsx,css}", "tests/**/*.{ts,tsx,mjs}", "*.{ts,mjs}"],
       // Vite discovers index.html -> src/main.tsx and the @/ alias. Vitest

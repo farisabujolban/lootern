@@ -5,7 +5,6 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 
 function InputGroup({ className, ...props }: React.ComponentProps<'div'>) {
     return (
@@ -109,20 +108,4 @@ function InputGroupButton({
     )
 }
 
-function InputGroupTextarea({
-    className,
-    ...props
-}: React.ComponentProps<'textarea'>) {
-    return (
-        <Textarea
-            data-slot="input-group-control"
-            className={cn(
-                'flex-1 resize-none rounded-none border-0 bg-transparent py-3 shadow-none focus-visible:ring-0 dark:bg-transparent',
-                className,
-            )}
-            {...props}
-        />
-    )
-}
-
-export { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea }
+export { InputGroup, InputGroupAddon, InputGroupButton }

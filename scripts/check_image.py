@@ -105,8 +105,12 @@ async def check():
         assert error.code == 'sql_rejected'
     else:
         raise AssertionError('Unsafe SQL passed the built parser')
-    for filename in ('pglast-GPL-3.0.txt', 'libpg-query-LICENSE.txt', 'postgresql-COPYRIGHT.txt'):
+    for filename in ('pglast-GPL-3.0.txt', 'libpg-query-LICENSE.txt', 'postgresql-COPYRIGHT.txt', 'editor-dependencies.txt'):
         assert (Path('/usr/share/licenses/lootern') / filename).is_file()
+    dist = Path('/app/apps/web/dist/assets')
+    assert (dist / 'editor-dependencies.txt').is_file()
+    assert list((dist / 'grammar').glob('harper.worker-*.js'))
+    assert list((dist / 'grammar').glob('*.wasm'))
 asyncio.run(check())
 """
     docker("exec", name, "python", "-c", program)

@@ -79,6 +79,7 @@ _ = (
     dynamic.reset,
     dynamic.release,
     dynamic.state,
+    dynamic.editor,
     # Pytest injects the tests/test_clean_data.py fixture by argument name.
     dynamic.workdir,
 )

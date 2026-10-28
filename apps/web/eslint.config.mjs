@@ -13,6 +13,7 @@ export default defineConfig([
         'src/generated/**',
         'playwright-report/**',
         'test-results/**',
+        'test-editor-dist/**',
     ]),
     {
         files: ['**/*.{js,mjs,cjs,ts,tsx}'],

@@ -1,6 +1,11 @@
 import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect } from '@playwright/test'
-import type { APIRequestContext, Page, TestInfo } from '@playwright/test'
+import type {
+    APIRequestContext,
+    Page,
+    TestInfo,
+    Locator,
+} from '@playwright/test'
 
 export const initialQuestion = 'What tables and columns are available?'
 export const answer =
@@ -11,9 +16,9 @@ export const renderedAnswer =
 
 export const test = base.extend<{ externalRequests: string[] }>({
     externalRequests: [
-        async ({ page, baseURL, request }, runFixture) => {
+        async ({ context, baseURL, request }, runFixture) => {
             const external: string[] = []
-            await page.route('**/*', async (route) => {
+            await context.route('**/*', async (route) => {
                 if (new URL(route.request().url()).origin !== baseURL) {
                     external.push(route.request().url())
                     await route.abort('blockedbyclient')
@@ -55,3 +60,19 @@ export async function scan(page: Page, info: TestInfo, name: string) {
 }
 
 export { expect }
+
+export async function expectDraft(field: Locator, value: string) {
+    await expect
+        .poll(() =>
+            field.evaluate((node) => {
+                const copy = node.cloneNode(true) as HTMLElement
+                copy.querySelectorAll('.cm-placeholder').forEach((item) =>
+                    item.remove(),
+                )
+                return [...copy.querySelectorAll('.cm-line')]
+                    .map((line) => line.textContent ?? '')
+                    .join('\n')
+            }),
+        )
+        .toBe(value)
+}
