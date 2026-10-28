@@ -106,3 +106,8 @@ Revisit if the framework obstructs required tool policies, provider support
 becomes unsuitable, or the application needs explicit workflows beyond the
 agent API. A later change to custom orchestration or direct LangGraph should
 use a linked successor ADR that preserves this record's rationale.
+
+Conversation-state follow-up: [ADR 014](014-server-owned-conversation-checkpoints.md)
+selects server-owned in-memory checkpoints and links the proposed chat behavior.
+It preserves this framework decision and does not imply that conversation
+memory has been implemented.

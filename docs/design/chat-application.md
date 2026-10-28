@@ -26,13 +26,15 @@ The [database integration](database-access.md) connects React, FastAPI, a
 LangChain AI agent, Psycopg, and the configured PostgreSQL database. It implements
 schema inspection, typed requests, catalog migrations, and the pnpm/uv/Turborepo
 workflow. Its [verification boundaries](database-access.md#verification-boundaries-and-historical-evidence)
-link dated checks. The current app accepts empty history and returns plain text.
+link dated checks. The app accepts omitted or empty client history and returns typed answers. Opt-in
+server-owned memory supplies completed-turn context.
 The chat page uses Tailwind CSS through Vite and the shadcn/ui Chat pattern,
 with Message, Bubble, Message Scroller, and Input Group components in charcoal
 and gold. Completed questions and Markdown answers remain in the visible
-thread until refresh; the composer stays below the scrollable conversation.
-The UI explains that each question is independent. Every request still sends
-empty history, so displayed turns do not provide agent memory. The composer starts empty with a shadcn/ui Suggestion button above it for
+thread; the composer stays below the scrollable conversation. With memory
+disabled, the UI explains that each question is independent. With memory enabled,
+the UI restores a bounded server snapshot after same-tab refresh and supports
+follow-ups, explicit reset, and restart-loss recovery. The composer starts empty with a shadcn/ui Suggestion button above it for
 "What tables and columns are available?". Selecting it sends that question
 immediately. Questions and answers each have a Copy action and a local-time timestamp in the
 message footer. Question timestamps record submission; answer timestamps record
@@ -50,13 +52,13 @@ and formatting, including class lists in `cn()` and `cva()`.
 The schema-only agent remains the default. `LOOTERN_ANALYTICAL_TOOLS=true`
 selects implemented typed schema/search/SQL tools and the bounded LangChain loop.
 Analytical SQL additionally checks effective access on every new connection.
-Conversation history and the March loader remain future work.
+Durable conversation archives and the March loader remain future work.
 The app runs in one FastAPI/React image under ADR 010. Root Alembic revisions
 create the catalog schema. Follow the root [tool setup](../../README.md#analytical-tools)
 for explicit permission maintenance and enablement.
 
 The initial design covers one chat page, read-only database analysis,
-browser-memory conversation history, and local startup. Separate game pages,
+opt-in server-owned, restart-ephemeral conversation memory, and local startup. Separate game pages,
 accounts, durable chat storage, streamed responses, remote task caching, and
 public-hosting infrastructure are outside the initial scope. Authentication
 and public access controls would need a design response before public exposure.
@@ -90,8 +92,8 @@ A representative comparison request proceeds as follows:
 1. The user submits a question. React preserves the text, shows a pending
    state, and disables another send until this request finishes.
 2. FastAPI assigns a request identifier and checks the client rate before
-   parsing the body. After validating message and history, it admits the run
-   only if a process slot is available.
+   parsing the body. After validating the request, it authorizes and reserves any conversation,
+   then admits the run only if a process slot is available.
 3. The agent obtains the approved schema and uses search or analytical SQL
    to retrieve the relevant game data. Multiple tool calls may contribute
    to one answer.
@@ -110,66 +112,429 @@ warrants it. Calls within one answer do not share a
 database snapshot. Run imports as a separate maintenance activity rather than
 promising consistent answers across concurrent data replacement.
 
-## Proposed chat contract and conversation state
+## Chat contract and conversation state
 
-`GET /` serves the built chat page. `POST /api/chat` accepts JSON with
-`message: string` and `history: Message[]`. A history message contains
-`role: "user" | "assistant"` and `content: string`; history excludes the
-current message. Reject additional fields and client-supplied system or tool
-messages. Validate sizes, nonempty content, and complete user/assistant pairs.
+[ADR 014](../decisions/014-server-owned-conversation-checkpoints.md) replaces
+this design's browser-managed-history proposal with server-owned conversation
+memory. The default-off implementation in
+[conversations.py](../../apps/api/app/conversations.py),
+[contracts.py](../../apps/api/app/contracts.py), and
+[App.tsx](../../apps/web/src/App.tsx) supports follow-up questions within one chat.
+The stateless compatibility variant still accepts only `message` and omitted
+or empty `history`. Deployment enablement remains separate from implementation. Cross-chat preferences and durable archives remain
+outside scope.
 
-The backend creates a new agent state for every request. Browser history
-provides conversational context, but is untrusted input, including prior
-assistant text. Backend-owned instructions and current tool results govern
-the answer. Previous claims must not substitute for database evidence.
+### Checkpoint compatibility and repository evidence
 
-For success, return HTTP 200 with `request_id`, `answer`, and
-`limitations: string[]`, and a bounded `tool_calls` list. The answer is bounded Markdown text. Limitations
-describe such conditions as truncated results, missing measurements, and
-unsupported analysis; they are not internal stack traces. Validate the final
-agent response against this structure before returning it. Initially return
-one completed response. Streaming could show progress earlier, but would
-require a separate event contract for partial answers and failures.
+Inspection on October 28, 2026 used clean revision `fcab97c`. Relevant sources
+are [schema agent](../../apps/api/app/agent.py),
+[analytical loop](../../apps/api/app/analytical_agent.py),
+[FastAPI lifecycle and routes](../../apps/api/app/factory.py),
+[contracts](../../apps/api/app/contracts.py),
+[request budgets](../../apps/api/app/tool_limits.py),
+[tool dispatch](../../apps/api/app/query_tools.py),
+[admission](../../apps/api/app/admission.py),
+[frontend transport](../../apps/web/src/api.ts),
+[UI state](../../apps/web/src/App.tsx), [Dockerfile](../../Dockerfile), and
+[Compose](../../compose.yaml). At that revision, tests covered stateless contracts,
+independent request budgets, overload/cancellation cleanup, analytical tool
+failures, and local display/retry behavior. That baseline did not establish chat memory.
 
-For failures, return `request_id` and
-`error: {code, message, retryable}`. Use consistent exception handlers so
-framework validation errors follow the same error envelope. The proposed
-mapping is:
+The repository's existing Python 3.12 environment matches `uv.lock` for
+LangChain 1.4.6, langchain-core 1.6.12, langchain-google-genai 4.4.2,
+LangGraph 1.2.15, and langgraph-checkpoint 4.3.0. Installed signatures expose
+`create_agent(checkpointer=...)`, `StateGraph.compile(checkpointer=...)`,
+async invocation/state reads, and `InMemorySaver.adelete_thread`. A small
+provider-free probe of the installed packages confirmed seeded follow-up
+state, an input checkpoint remaining after node failure, isolation of the
+committed thread, async deletion, and no state in a fresh saver. This establishes
+API feasibility, not application acceptance or provider compatibility.
 
-| HTTP status | Application condition |
+Current [LangChain memory documentation](https://docs.langchain.com/oss/python/langchain/short-term-memory)
+uses a checkpointer and thread configuration for chat context. Its message
+trimming guidance requires matching tool results after assistant tool calls.
+[LangGraph checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers)
+save step state and may retain pending work, which motivates the explicit
+publication boundary below. The [persistence guide](https://docs.langchain.com/oss/python/langgraph/persistence)
+confirms in-memory restart loss. Database-backed production guidance addresses
+broader continuity needs; this proposal deliberately accepts restart loss for
+the documented local process.
+
+No dependency installation or upgrade is needed to assess these APIs. During
+implementation, declare directly imported `langgraph` and
+`langgraph-checkpoint` as root dependencies through uv and commit metadata and
+lockfile together, preserving compatible locked versions where possible.
+They are currently transitive dependencies, so direct imports also need the
+repository's deptry check. No PostgreSQL saver package is selected. Do not use
+legacy `ConversationBufferMemory`, a cross-thread Store, or an unverified
+provider-specific memory adapter.
+
+### Ownership and checkpoint boundary
+
+FastAPI owns the authoritative conversation, including its bounded completed
+turns, revision, bounded submission outcomes, and access capability. React renders
+that state and keeps an unsent draft. It cannot supply prior assistant text,
+system messages, tool messages, checkpoint IDs, or LangGraph configuration.
+The provider receives server-selected context and fresh tool results.
+
+Use one application-scoped `InMemorySaver` and a small compiled LangGraph
+`StateGraph` around the existing LangChain agents. The graph has one turn node,
+which invokes either the schema agent or the analytical loop and returns a
+validated completed turn. Its state contains bounded user/assistant pairs and
+the corresponding display records with limitations, tool activity, and server
+timestamps. Keep credentials, live connections, locks, budgets, and service
+objects outside checkpoint state. Use replacement-valued bounded turn lists in
+the wrapper state, rather than an append reducer that can re-add seeded history.
+Do not checkpoint raw database results or
+intermediate model/tool exchanges in this initial design.
+
+The schema agent continues using `create_agent`; the analytical agent continues
+using LangChain model bindings and its manual tool dispatch. The wrapper adds
+conversation state, not a replacement tool orchestrator. Attaching a saver only
+to the schema `create_agent` would leave the analytical path stateless. Migrating
+both paths to a new autonomous loop would add policy regression risk without
+being necessary for chat memory. ADR 005's framework decision remains intact.
+
+LangGraph can save input checkpoints before a node succeeds. Therefore, do not
+use the latest checkpoint as the committed conversation by default. The server
+registry maps a public conversation ID to a private committed thread/config.
+For each accepted submission, allocate a fresh private attempt thread, seed it
+from the committed bounded state, and append the new question once. After the
+turn node succeeds, await checkpoint completion, verify no pending nodes or
+interrupts, validate the entire response, and atomically publish the new config,
+revision, and submission outcome under the conversation lock. Only then return
+HTTP 200. Delete the superseded thread, including its historical checkpoints,
+writes, and blobs. This keeps a stable public conversation ID while rotating
+private checkpoint threads. An empty conversation needs no checkpoint yet.
+
+```mermaid
+sequenceDiagram
+    participant UI as React
+    participant API as FastAPI conversation registry
+    participant CP as InMemorySaver
+    participant Agent as Existing LangChain agent
+    UI->>API: Message, conversation ID, submission ID, revision, capability
+    API->>API: Authorize, deduplicate, reserve conversation and run slot
+    API->>CP: Read committed state; create private attempt thread
+    API->>Agent: Bounded completed context and current question
+    Agent->>Agent: Fresh bounded tool execution and answer validation
+    Agent-->>CP: Completed turn through wrapper graph
+    CP-->>API: Completed checkpoint
+    API->>API: Publish checkpoint config, revision and outcome atomically
+    API-->>UI: Answer and new revision
+```
+
+### Creation, access, reset, and retention
+
+There are no accounts in the inspected application. Use a per-conversation
+capability rather than treating a UUID or client IP as authorization. Create a
+server-generated UUID conversation ID and a separate cryptographically random
+256-bit bearer secret. Return the secret only at creation; store its digest in
+the registry and compare securely. Send it in `Authorization: Bearer ...`, never
+in a URL, checkpoint, provider prompt, or log. Validate authorization before any
+read, mutation, or checkpoint lookup. Return the same unavailable response for
+an unknown ID, wrong capability, expired chat, or lost registry after restart.
+There is no conversation-list endpoint. IP admission remains abuse control,
+not identity. This is tab-scoped access for the existing local deployment;
+public hosting still needs its separate authentication/access review.
+
+Keep the handle and capability in tab `sessionStorage` so a same-tab refresh can
+reload the bounded live transcript. This storage contains no transcript and
+adds no cross-device promise. Same-origin scripts can read it, so preserve the
+existing CSP and safe Markdown rendering. Do not put the secret in analytics
+or exception reports. A new tab normally creates another conversation; a copied
+tab may share its capability and must obey the concurrency/revision rules.
+
+Reset deletes the old conversation before creating a new one. Reject reset
+while that conversation is running with `conversation_busy`; keep the old UI
+until deletion succeeds. After deletion, invalidate the capability, delete all
+owned checkpoint threads and outcome records, then clear displayed messages.
+If creation fails, show an empty chat with a retry for creation. Reset is not
+an instruction to forget while continuing the same internal thread. Unknown or
+already deleted IDs use the uniform unavailable response; the client can treat
+that response as successful local removal.
+
+Implemented configurable ceilings, which deployments may lower:
+
+| Bound | Initial value and behavior |
 | --- | --- |
-| 422 | Invalid message, history, or input bounds. |
-| 429 | The client rate or application concurrent-run limit is exhausted. |
-| 502 | Model-provider failure or unusable final response. |
-| 503 | Database, required service, or admission key-table capacity unavailable. |
-| 504 | Request deadline reached. |
-| 500 | Unexpected application failure, with a generic user message. |
+| Idle expiration | 30 minutes since creation or last accepted completed submission; reads, rejected requests, and duplicate replays do not extend it. |
+| Absolute lifetime | 8 hours since creation, regardless of activity. |
+| Live conversations | 64 per process; reject new creation with 503 at capacity after expired entries are collected. |
+| Context | At most 10 complete user/assistant pairs and 20,000 characters, excluding current question and backend instructions. |
+| Display records | At most 10 complete turns and 256 KiB serialized, including bounded tool activity and limitations; drop oldest whole turns. |
+| Stored checkpoint bytes | 32 MiB serialized across all threads, versions, writes, and blobs, including in-flight attempts; reserve capacity before writes and fail the attempt with 503 rather than evict live committed state. |
+| Cleanup | Sweep every 60 seconds and check expiration on access; reclaim at most 64 idle entries per pass. |
 
-Unsupported questions are successful explanatory answers when the agent can
-identify the limitation. SQL rejection is a typed tool failure; it may permit
-the agent to revise its query within the run limits. Exhausting those limits
-returns `execution_limit` as a non-retryable 502 response rather than a
-fabricated answer.
+Use monotonic time for deadlines and expiration, UTC timestamps for display.
+The smaller context/display retention window determines retained completed
+turns, so restoration never silently adds displayed turns back into model
+context. Drop whole oldest turns before admitting a new turn. If the current
+validated turn alone cannot fit the display/checkpoint bound, fail without
+committing it. Report `context_truncated` and `retained_from_revision` in the
+snapshot so the UI can explain forgotten context. No model-generated summary
+or extra summarization call is needed initially.
 
-History stays in browser memory and disappears on refresh or reset. Send
-only the most recent complete turns within the history bounds. Label this
-limited context in the interface; resetting a chat also clears the history
-sent to the API. Store neither conversations nor agent checkpoints on the
-server in the initial version.
+The byte cap requires a small accounting wrapper around saver writes, including
+`put_writes`/async equivalents, not a limit on only the latest message list.
+Serialized bytes do not equal Python resident memory. Bound counts as above,
+measure peak RSS with two maximum-size runs, and leave deployment memory
+headroom. Implement and test accounting before enabling memory. A cleanup
+failure quarantines the conversation or fails capacity admission; it must not
+silently leak unbounded threads. Track cleanup backlog and stored bytes.
 
-Browser-managed history avoids a session store and retention/deletion workflow,
-accepting that the client can alter history and that refresh loses context.
-Server-owned sessions would provide authoritative stored history and support
-cross-device continuity, at the cost of storage, session access controls, and
-retention rules. Revisit when those capabilities become requirements.
+Pin an active entry until its bounded run and cancellation cleanup finish;
+never sweep a running thread. At completion, recheck absolute expiration and
+reset/deletion generation before publication. If expired, discard the result
+and delete the entry. Lifespan shutdown stops admission, cancels and awaits
+owned tasks within their deadlines, stops the sweeper, and clears the saver
+and registry. Restart, reload, image replacement, or process crash loses every
+conversation and deduplication record. The UI explains the loss and creates a
+new conversation only after the user chooses to continue. It never uploads an
+old displayed transcript to reconstruct server state.
 
-There is no automatic request replay. On failure, preserve the user's text
-for editing and manual retry; failed turns are excluded from subsequent
-history. A network failure may occur after the server has started work.
-Disconnect handling should cancel the run where supported, but cancellation
-of a provider call is not guaranteed. The deadline must bound remaining work.
-Manual retry can cause another provider charge even though database tools
-are read-only.
+### Frontend and HTTP contract
+
+Keep `GET /` and the existing typed error envelope
+`{request_id, error: {code, message, retryable}}`. The operations are:
+
+| Operation | Contract |
+| --- | --- |
+| `POST /api/conversations` | Empty JSON object; 201 returns `conversation_id`, creation-only `capability`, `revision: 0`, `expires_at`, and an empty bounded snapshot. No agent/provider call. |
+| `GET /api/conversations/{id}` | Capability required; 200 returns ID, revision, expiry, retained completed turns, `context_truncated`, and `retained_from_revision`. Never expose private checkpoint state. |
+| `DELETE /api/conversations/{id}` | Capability required; 204 deletes an idle conversation, 409 if busy. |
+| `POST /api/chat` in conversation mode | `message`, `conversation_id`, UUID `submission_id`, nonnegative `expected_revision`; capability required. Accept omitted or empty `history` only for compatibility. Reject all nonempty history and extra fields. |
+
+A successful chat response adds `conversation_id`, `submission_id`, new
+`revision`, server question/answer timestamps, and retention metadata to the
+existing `request_id`, `answer`, `limitations`, and bounded `tool_calls` fields.
+Each completed turn in GET has these identifiers and the same display content.
+Revision increases by one per committed submission. Message validation remains
+strict and nonblank, at most 4000 characters; final answer remains at most
+12,000 characters, matching current code rather than the older 16,000-character
+proposal. Enforce the 64 KiB HTTP body bound before parsing.
+
+Extend the OpenAPI operation IDs and response schemas in
+[factory.py](../../apps/api/app/factory.py) and
+[contracts.py](../../apps/api/app/contracts.py), including 201/204/404/409 and
+all applicable existing errors. `conversation_unavailable` is a non-retryable
+404; `conversation_busy`, `revision_conflict`, and `submission_conflict` are
+409. A revision conflict returns the safe current revision for an authorized
+caller; GET retrieves the snapshot. Existing 422/429/500/502/503/504 behavior
+continues, including non-retryable execution limits and optional rate
+`Retry-After`. Configuration and memory-capacity failures use 503. Apply
+`Cache-Control: no-store` to all conversation and chat responses, including
+errors. Keep secrets out of validation diagnostics.
+
+Preserve admission ordering. Rate-limit chat, conversation creation, reads, and
+deletion before body parsing, using the existing direct-client policy. After
+validation and authorization, deduplicate and check the expected revision, then reserve the conversation
+before acquiring a global run slot. Do not hold a run slot while waiting for another
+turn; reject busy conversations immediately. Release both reservations on
+all exits. Creation and reads do not use model-run slots but remain bounded.
+
+React's `api.ts` must retain error codes and retryability instead of throwing
+only a message string. Runtime-check new response fields while keeping incoming
+JSON `unknown`. Generate operation aliases for all new endpoints through
+`pnpm api:types:generate`; never edit `generated/api.d.ts` by hand. Update
+`api-types.typecheck.ts` to accept the conversation variant and old empty-history
+variant, and reject nonempty history, missing conversation fields, and malformed
+outgoing variants. Pydantic enforces conditional field combinations; generated
+types should use an explicit union rather than unrelated optional fields.
+Existing [generation checks](#generated-frontend-types-and-validation) remain.
+
+The UI creates or restores a conversation before enabling send. Display one
+pending question with its stable submission ID, then replace it with the
+committed server turn. A timeout leaves it unresolved until retry or GET
+reconciles it. Use IDs/revisions to avoid duplicate bubbles. Preserve drafts
+and earlier completed turns on errors. Refresh restores only the bounded live
+snapshot; reset and unavailable responses clear the handle and explain the
+boundary. Replace the current "independent questions" copy only when memory
+mode is active. Display the context-retention notice when old turns are dropped.
+
+### Concurrency, failures, retries, and partial checkpoints
+
+Use one non-waiting reservation per conversation plus the existing process-wide
+run limit. Different conversations can run concurrently. For a conversation,
+check submission identity before revision: a duplicate of the latest committed
+submission with the same normalized message and original expected revision
+replays its bounded stored response without another model/database call. A
+replayed response retains its original body `request_id` and `X-Request-ID`;
+log the new HTTP attempt ID separately. Reuse of that submission ID with other
+content or revision returns `submission_conflict`. An in-flight duplicate or
+other new message returns `conversation_busy`. Rejected requests never append
+messages or consume a conversation revision.
+
+Retain the latest committed response for replay plus up to 16 failed submission
+outcomes at the current revision. Store only safe error envelopes and request
+fingerprints for failures, without advancing revision. Repeating a failed
+submission ID replays its failure. A deliberate manual retry uses a new
+submission ID and the current revision. Never evict a failure record while its
+revision is current: after 16 failures, reject new attempts with 503 until reset
+or expiration. This bounds records without accidentally rerunning an old failed
+ID. A success advances revision and discards older failure records. Requests
+older than the latest committed submission fail the revision check without
+execution. This is bounded duplicate protection, not a request archive.
+
+On network uncertainty, retry the unchanged submission ID and payload. Do not
+automatically create a new ID. If work is still active return busy; if committed
+replay success. If the server knows it failed, replay that error. A browser
+disconnect requests cancellation where supported, but does not free reservations
+until the actual task ends or cancellation completes. A late provider result
+cannot publish after cancellation. There are no provider automatic retries.
+Manual new attempts may incur another provider charge.
+
+On timeout, invalid result, tool/provider exception, interruption, cancellation,
+or checkpoint write/capacity failure, leave the committed config and revision
+unchanged. Await task termination, then delete every checkpoint/write/blob for
+the private attempt thread. Never resume a failed attempt with `invoke(None)`
+or pass its pending tool calls into a new run. An HTTP response can be lost
+after publication; deduplication recovers it. Conversely, a checkpoint can exist
+without publication; it is uncommitted and must be discarded. Keep publication
+of config, revision, and outcome in one non-awaiting critical section. A crash
+between these actions loses all RAM by the selected restart semantics.
+
+### Agent lifetimes, bounds, and fresh evidence
+
+[factory.py](../../apps/api/app/factory.py) already creates a `ChatService`
+in FastAPI lifespan. Extend lifespan to own the saver, registry, compiled
+conversation wrapper, and cleanup task. Inject these into tests, with separate
+instances for each application. Reuse the configured model and immutable tool
+specifications. Keep the schema `create_agent` inside its request for now,
+because its tools capture mutable `calls`/activity lists. Keep its inner
+checkpointer explicitly disabled with `create_agent(checkpointer=False)`, not
+left as `None`, which permits parent-checkpointer inheritance in nested graphs.
+Invoke it as an independent runnable, not a checkpointed subgraph. Do not accidentally forward the wrapper's checkpoint
+namespace/config into the inner agent. This avoids retaining middleware counters
+and avoids concurrent mutation of captured lists. The analytical bindings can
+be service-scoped only if their adapter is safe for concurrent requests; its
+messages, limitations, activity, and `ToolBudget` always remain request-owned.
+
+Pass retained user/assistant pairs before the current question into both agent
+paths. Each path builds fresh backend system instructions. Persist only the
+public user/final-assistant pair, never intermediate AI tool requests or
+`ToolMessage`s. This makes the next turn's history valid without orphaned tool
+results and prevents an old `ToolMessage` from satisfying schema middleware's
+current `any(ToolMessage)` check. Still scope that predicate and final lookup
+assertions explicitly to the current invocation. Keep the schema limits of one
+fresh lookup, two model calls, and 30 seconds. Verify follow-ups call the schema
+tool again, even when the prior answer already describes it.
+
+In [analytical_agent.py](../../apps/api/app/analytical_agent.py), accept bounded
+prior pairs but retain the manual loop and sequential batch dispatch. Reset
+`completed`, the model-call loop count, deadline, activity, limitations, and
+`ToolBudget` for every new submission. Preserve invalid-call reservation,
+rejected-call metering, forced first tool call, SQL validation, effective-role
+checks, result bounds, and the current caps of eight tool calls, ten model
+calls, and 60 seconds. Do not persist or restore a live budget. Memory must not
+turn per-request limits into conversation-wide limits.
+
+Fresh evidence is per HTTP submission. Prior assistant statements supply context
+for references such as "those games", not proof of current prices, counts, or
+measurements. Require successful current search/SQL evidence for current game
+facts, and a successful current schema lookup before analytical SQL. Add a
+request-local schema-success guard at dispatch, since the current loop's prompt
+alone does not enforce schema-before-SQL. A typed tool failure can support an
+honest explanation but cannot count as successful data evidence. Preserve the
+ability to explain unsupported scope after a current tool lookup. Do not cache
+query evidence in checkpoints or let a remembered result satisfy a new lookup.
+Refresh database evidence even for an unchanged follow-up. No cross-call
+snapshot consistency is promised.
+
+The live loop must preserve each assistant tool-call message followed by one
+matching result for every call ID before another model request. Never trim
+inside that live exchange. At exhaustion or malformed/incomplete batches,
+fail and discard the attempt. For stored context, remove whole oldest
+user/final-assistant pairs before invocation. If richer tool transcripts are
+introduced later, trim a whole user turn including every assistant tool request
+and all matching tool results; never slice by the last N messages alone.
+
+### Acceptance, rollout, and unresolved deployment questions
+
+Use deterministic model substitutes and an injected monotonic clock. Extend
+`tests/test_app.py`, `test_analytical_agent.py`, `test_admission.py`, and
+`tests/fakes.py`; add focused conversation-store tests. Update web
+`App.test.tsx`, `api-types.typecheck.ts`, browser fixtures in
+`tests/browser_server.py`, and `apps/web/tests/browser/chat.spec.ts`.
+
+| Acceptance criterion | Verification |
+| --- | --- |
+| Follow-up uses context in both modes | Ask about a named game/table, then "what about that one?"; inspect actual model messages and assert a fresh tool call. |
+| Isolation and access | Two conversations contain distinct references; wrong/missing tokens reveal no snapshot, mutate no state, and make no agent call; app instances share no saver. |
+| Reset and expiry | Fake-clock idle/absolute expiry, cleanup cadence, deleted writes/blobs, reset while busy, and creation failure after deletion. |
+| Selected restart behavior | Create and use a chat, construct a fresh lifespan/saver, reject the old handle, and verify the UI offers a new chat without sending old text. |
+| Failure atomicity | Fail before/after tool calls, during checkpoint writes, before publication, on timeout/cancellation/interrupt; next turn sees only the last committed pairs. |
+| Retry and duplication | Lose the HTTP response after commit; same latest submission replays without calls or revision change, altered payload conflicts, terminal failure replay does not run, deliberate retry gets fresh counters. |
+| Concurrency | Barrier-controlled simultaneous same-chat sends commit at most once; different chats obey existing global slots; all reservations survive until task cleanup and are then released. |
+| Bounds and valid messages | Drop whole pairs at count/character/byte limits; test multi-call batches, orphan prevention, saver version accumulation, capacity rejection, maximum-size concurrent runs, and no inherited inner-agent tool checkpoints. |
+| Fresh grounding and policy | Old answers cannot bypass schema/search/SQL; query tools preserve validation, reader restrictions, invalid-call metering, deadlines, row/byte limits, and safe limitations. |
+| Contract and UI | Typed OpenAPI errors, union request types, runtime response validation, refresh reconciliation, stable timestamps, pending duplicate prevention, retention notice, and reset keyboard/focus behavior. |
+
+Database integration tests must use the existing disposable-database wrapper,
+including a changed fixture value between follow-ups to prove fresh retrieval.
+Live-provider checks remain optional. Memory tests must not require provider
+credentials or a running normal catalog database.
+
+Backend support uses the default-off `LOOTERN_CONVERSATION_MEMORY`
+setting. While disabled, retain the implemented stateless contract. With it
+enabled, an old client omitting all conversation fields still gets stateless
+behavior with omitted additive response fields; reject partially supplied
+conversation fields. Keep the conversation routes registered while disabled and return a typed
+non-retryable 503 `conversation_memory_disabled`. The new UI uses independent
+mode only for this explicit signal, with matching copy. Do not interpret
+capacity failures or an unavailable old handle as permission to replay text
+through the stateless path. Deploy backend, regenerated
+types, and UI together in the existing single image. There is no migration,
+database write permission, or browser-history import. Enable locally only after
+both agent modes, fault tests, and memory-pressure checks pass. The root [memory setup](../../README.md#conversation-memory) lists implemented settings.
+
+Observe counts of live conversations, serialized checkpoint bytes, cleanup
+backlog, expiration, conflicts, replay outcomes, duration, and per-request tool
+calls. Log safe request/error identifiers, not prompts, capability headers,
+checkpoint contents, generated SQL, or provider payloads. Hash conversation IDs
+if correlation is needed; do not add transcripts to tracing by default.
+
+Rollback disables the flag and restores a matching previous application image.
+Clear all RAM conversations, return the memory-unavailable contract to stale
+clients, and let the UI switch explicitly to independent requests. No database
+rollback is involved. Do not feed saved browser messages to a stateless backend
+as an implicit migration.
+
+The inspected Dockerfile runs one worker, and Compose defines one application
+service. In-memory checkpoints satisfy that deployment and the explicit
+restart-loss requirement. They do not support multiple worker processes,
+replicas, rolling continuity, cross-device restoration, or durable archives.
+Before enabling a different deployment, determine whether conversations must
+survive routing changes or process replacement. Shared storage is necessary if
+any worker must serve the same live chat; sticky routing alone does not survive
+worker loss. If durable/shared storage becomes required, assess an async durable
+saver, schema lifecycle, retention, and separate checkpoint credentials with
+narrow write privileges. Never broaden `lootern_reader` or use catalog owner
+credentials for checkpoint writes. Existing PostgreSQL alone is not a reason
+to adopt PostgreSQL checkpoint storage now.
+
+Material follow-ups are deployment confirmation before any multi-worker/public
+release and measured capacity tuning before enabling these defaults.
+Neither blocks this local single-worker design. Task sequencing belongs in an
+issue or PR per the root documentation conventions; this design owns contracts
+and acceptance rather than a separate memory-plan document.
+
+### October 28, 2026 capacity measurement
+
+The provider-free [capacity probe](../../scripts/measure_conversation_memory.py)
+on macOS with Python 3.12.3 filled two ten-turn retention windows, then ran two
+maximum-size turns concurrently. Each run held eight 65,536-character synthetic
+tool messages, a 4,000-character question, a 12,000-character answer, and eight
+maximum-size display activity records. Peak RSS was 86,835,200 bytes, compared
+with a 73,580,544-byte process baseline. Peak serialized checkpoint storage was
+5,177,548 bytes. Six completed checkpoint versions remained before shutdown;
+shutdown deleted all checkpoints, writes, and blobs and returned storage to zero.
+
+This working-tree measurement is based on `fcab97c44db2bfed753b7c111a244dbd0ec7fedc`
+plus the memory implementation. It measures synthetic checkpoint and tool-message
+pressure, not provider SDK peaks or a full 64-chat process. Keep the 32 MiB
+checkpoint ceiling and default-off rollout setting. Serialized storage is a
+separate limit from process RSS; establish deployment headroom before enabling.
 
 ### OpenAPI and interactive API documentation
 
@@ -549,9 +914,10 @@ Apply the adopted metrics, similarity, ranking, price/review, and DLC rules
 linked from the design index. Missing historical observations yield limitations
 rather than invented trends or false zeros. The model may explain unsupported
 questions; it must not invent data or use unregistered tools to bypass policy.
-The first model turn requires a tool call so these explanations can follow a
-grounding lookup. Later turns may answer without another tool call; responses
-that bypass the initial requirement still fail validation.
+The first model call within each HTTP submission requires a tool call so these
+explanations can follow a grounding lookup. Later model calls in that same
+submission may answer without another call. A later HTTP follow-up starts a
+fresh grounding requirement, as specified in the conversation design.
 
 ### Implemented SQL policy v1
 
@@ -689,12 +1055,12 @@ agent, then tune defaults using measured duration, returned size, and tool count
 | Boundary | Initial proposal |
 | --- | --- |
 | Current message | 4,000 characters. |
-| History | At most 20 messages and 20,000 characters, preserving complete turns. |
+| Server-selected context | At most 10 completed user/assistant pairs and 20,000 characters; see the conversation retention policy. |
 | HTTP JSON body | 64 KiB, enforced before unbounded body parsing. |
 | Agent tool calls | At most 8 per request, including rejected calls. |
 | Database statement | 5 seconds, through PostgreSQL `statement_timeout`. |
 | Tool result | At most 50 data rows and 64 KiB for the complete serialized envelope; schema metadata must be complete. |
-| Final answer | At most 16,000 characters, plus at most 10 limitations of 512 characters each. |
+| Final answer | At most 12,000 characters as implemented; retain bounded limitations and tool activity within the proposed display-byte cap. |
 | Agent request | 60-second backend deadline; 70-second browser timeout. |
 | Concurrent agent runs | Use the implemented admission policy described above. |
 
@@ -777,7 +1143,8 @@ appear once in a collapsed "About this data" section above the composer, after
 the API returns them. Response-specific and unfamiliar limitations stay beside
 their answer with a note role; failures retain the alert role. The original submission behavior is preserved:
 Enter inserts a newline, and the send button supports keyboard submission.
-Enter-to-send, reset, and agent memory remain future work.
+Enter-to-send remains future work. Reset and agent memory follow the
+[conversation behavior](#chat-contract-and-conversation-state).
 
 Completed tool calls appear above each answer using shadcn's Radix Trace
 pattern. Rows start collapsed and show success or failure. Expanding a row
@@ -1453,6 +1820,7 @@ approval is inferred here.
 - Resolve image redistribution licensing/source obligations before external release.
   Live-provider checks remain opt-in and cannot replace deterministic acceptance.
 
-Streaming, persistent history, multiple independently released services, or
-public hosting would justify revisiting this design. Until those needs arise,
+Streaming, durable history, multiple workers or replicas, independently released
+services, or public hosting would justify revisiting this design. The proposed
+in-memory checkpoints do not establish any of those capabilities. Until those needs arise,
 keep the chat flow, UI, API, tools, and delivery in this one document.

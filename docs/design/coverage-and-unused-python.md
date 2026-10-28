@@ -70,7 +70,7 @@ describes this exception mechanism and its static-analysis limits.
 
 At PR 64, the assessment retained `apps/web/src/api.ts`. The implemented API
 accepted only empty history and returned plain-text schema answers. The
-[expanded chat contract](chat-application.md#proposed-chat-contract-and-conversation-state)
+[expanded chat contract](chat-application.md#chat-contract-and-conversation-state)
 called for typed conversation turns, Markdown answers, and a concurrency
 429 response that the baseline did not yet enforce. Production tool behavior
 was also unfinished. Existing OpenAPI tests verified the operation identifier
