@@ -23,7 +23,33 @@ test('CSP blocks injected scripts while the chat layout works', async ({
         'background-color',
         'rgb(251, 184, 40)',
     )
+    const nonce = await page
+        .locator('meta[name="csp-nonce"]')
+        .getAttribute('content')
+    const styleNonces = await page
+        .locator('style')
+        .evaluateAll((styles) =>
+            styles.map((style) => (style as HTMLStyleElement).nonce),
+        )
+    expect(styleNonces.length).toBeGreaterThan(0)
+    expect(styleNonces.every((styleNonce) => styleNonce === nonce)).toBe(true)
     expect(violations).toEqual([])
+    await page.route('**/__fixture/csp-eval.js', (route) =>
+        route.fulfill({
+            contentType: 'application/javascript',
+            body: `try { eval('document.documentElement.dataset.evaluated = "yes"'); document.documentElement.dataset.evalResult = 'allowed' } catch { document.documentElement.dataset.evalResult = 'blocked' }`,
+        }),
+    )
+    await page.evaluate(() => {
+        const probe = document.createElement('script')
+        probe.src = '/__fixture/csp-eval.js'
+        document.head.append(probe)
+    })
+    await expect(page.locator('html')).toHaveAttribute(
+        'data-eval-result',
+        'blocked',
+    )
+    await expect(page.locator('html')).not.toHaveAttribute('data-evaluated')
 
     await page.evaluate(() => {
         const injected = document.createElement('script')

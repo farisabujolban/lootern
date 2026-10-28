@@ -41,3 +41,5 @@ apps/web/test-results/
 !docs/
 !docs/notices/
 !docs/notices/**
+
+**/test-editor-dist

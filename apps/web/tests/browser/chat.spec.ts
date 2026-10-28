@@ -7,6 +7,7 @@ import {
     scenario,
     calls,
     scan,
+    expectDraft,
 } from './fixtures'
 
 test('initial page has an empty composer and a suggestion and makes no chat request', async ({
@@ -14,9 +15,7 @@ test('initial page has an empty composer and a suggestion and makes no chat requ
     request,
 }, info) => {
     await page.goto('/')
-    await expect(
-        page.getByRole('textbox', { name: 'Your question' }),
-    ).toHaveValue('')
+    await expectDraft(page.getByRole('textbox', { name: 'Your question' }), '')
     await expect(
         page.getByRole('button', { name: 'Ask Lootern' }),
     ).toBeDisabled()
@@ -45,7 +44,7 @@ for (const question of [
     }, info) => {
         await page.goto('/')
         const field = page.getByRole('textbox', { name: 'Your question' })
-        await expect(field).toHaveValue('')
+        await expectDraft(field, '')
         if (question === initialQuestion) {
             await page.getByRole('button', { name: initialQuestion }).click()
         } else {
@@ -67,7 +66,7 @@ for (const question of [
             page.getByRole('group', { name: 'Suggested questions' }),
         ).toHaveCount(0)
         await expect(field).toBeEnabled()
-        await expect(field).toHaveValue('')
+        await expectDraft(field, '')
         await expect(
             page.getByRole('button', { name: 'Ask Lootern' }),
         ).toBeDisabled()
@@ -94,7 +93,7 @@ for (const value of ['', '   ']) {
         await page.goto('/')
         const field = page.getByRole('textbox', { name: 'Your question' })
         await field.fill(value)
-        await expect(field).toHaveValue(value)
+        await expectDraft(field, value)
         await expect(
             page.getByRole('button', { name: 'Ask Lootern' }),
         ).toBeDisabled()
@@ -155,10 +154,12 @@ test('shows the API error, retains the question, and permits resubmission', asyn
     )
     await expect(
         page.getByRole('textbox', { name: 'Your question' }),
-    ).toHaveValue(initialQuestion)
+    ).toHaveText(initialQuestion)
     await scan(page, info, 'error')
     // Keyboard focus can return to both controls after an error.
     await page.getByRole('textbox', { name: 'Your question' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: /^Grammar/ })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
         page.getByRole('button', { name: 'Model: Gemini 3.5 Flash-Lite' }),
@@ -176,7 +177,7 @@ test('shows the API error, retains the question, and permits resubmission', asyn
     await scan(page, info, 'recovered')
 })
 
-test('supports keyboard submission and native textarea newlines', async ({
+test('supports keyboard submission and literal editor newlines', async ({
     page,
     request,
 }, info) => {
@@ -198,8 +199,10 @@ test('supports keyboard submission and native textarea newlines', async ({
     await page.keyboard.press('End')
     await page.keyboard.press('Enter')
     await page.keyboard.type('Second line')
-    await expect(field).toHaveValue('First line\nSecond line')
+    await expectDraft(field, 'First line\nSecond line')
     expect(await calls(request)).toEqual([])
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: /^Grammar/ })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
         page.getByRole('button', { name: 'Model: Gemini 3.5 Flash-Lite' }),
@@ -215,6 +218,8 @@ test('supports keyboard submission and native textarea newlines', async ({
     // A new draft restores the send button to the keyboard tab order.
     await field.fill('Next question')
     await field.focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: /^Grammar/ })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
         page.getByRole('button', { name: 'Model: Gemini 3.5 Flash-Lite' }),
@@ -243,11 +248,12 @@ test('long literal answers fit the viewport and allow keyboard scrolling', async
     await page.getByRole('link', { name: 'lootern.' }).focus()
     await page.keyboard.press('Tab')
     await expect(viewport).toBeFocused()
-    await page.keyboard.press('PageDown')
+    const previousScroll = await viewport.evaluate((node) => node.scrollTop)
+    await viewport.press('PageDown')
     await expect
         .poll(() => viewport.evaluate((node) => node.scrollTop))
-        .toBeGreaterThan(0)
-    await page.keyboard.press('End')
+        .toBeGreaterThan(previousScroll)
+    await viewport.press('End')
     await expect(page.getByRole('note')).toBeInViewport()
     await page.getByRole('textbox', { name: 'Your question' }).focus()
     expect(
@@ -299,7 +305,7 @@ test('keeps completed turns on screen while sending independent requests', async
         page.getByRole('article', { name: 'Answer', exact: true }),
     ).toHaveText(renderedAnswer)
     const field = page.getByRole('textbox', { name: 'Your question' })
-    await expect(field).toHaveValue('')
+    await expectDraft(field, '')
     await field.fill('Find Half-Life')
     await page.getByRole('button', { name: 'Ask Lootern' }).click()
     await expect(

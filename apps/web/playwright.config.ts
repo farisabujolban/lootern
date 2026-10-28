@@ -30,6 +30,13 @@ export default defineConfig({
     },
     projects: [
         { name: 'desktop', use: { viewport: { width: 1280, height: 800 } } },
-        { name: 'narrow', use: { viewport: { width: 375, height: 812 } } },
+        {
+            name: 'narrow',
+            use: {
+                viewport: { width: 375, height: 812 },
+                hasTouch: true,
+                isMobile: true,
+            },
+        },
     ],
 })

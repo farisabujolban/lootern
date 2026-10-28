@@ -175,6 +175,20 @@ def main() -> None:
     signal.signal(signal.SIGINT, interrupted)
     if not args.built:
         run(["pnpm", "--filter", "@lootern/web", "build"], timeout=180)
+    if args.mode == "browser":
+        run(
+            [
+                "pnpm",
+                "--filter",
+                "@lootern/web",
+                "exec",
+                "vite",
+                "build",
+                "--config",
+                "tests/browser/editor-harness.vite.config.ts",
+            ],
+            timeout=180,
+        )
     output = ROOT / "artifacts/browser" / f"{args.mode}-{uuid4().hex}"
     print(f"Server diagnostics: {output.relative_to(ROOT)}", flush=True)
     with built_server(args.dist.resolve(), args.port, output) as base_url:
