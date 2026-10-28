@@ -437,3 +437,39 @@ and the scanner's own TypeScript 5 dependency. The app keeps TypeScript 6.
 When upgrading either scanner, review the lockfile, rerun both scans and the
 Knip probe, and reassess new diagnostics and overlap. A clean static scan does
 not measure browser performance or replace interaction and accessibility tests.
+
+## Local editor verification
+
+The reusable editor uses real CodeMirror views in jsdom. `grammar.test.ts`
+injects deferred analyzers to exercise stale actions/results after edits,
+identical-text returns, clears, disablement, parser/rule/dialect changes, and
+unmount. It verifies localized correction undo/redo, dictionary/Ignore without
+text changes, restart/isolation, code exclusions, and UTF-16 limits.
+`harper-client.test.ts` tests malformed messages, identity mismatches, crashes,
+message errors, disposal, and setup/analysis deadlines. `text-input.test.tsx`
+checks React echoes, mode/history/selection preservation, invalid external
+values, and synthetic composition with deferred external replacement. These
+composition events do not establish native IME correctness.
+
+The existing browser runner builds the normal production app and a separate
+`test-editor-dist` fixture. Only the synthetic test server serves the extra
+editor route. Production builds/images omit that fixture. Knip explicitly
+tracks its entry points. The fixture mounts independent generic inputs and
+configures JavaScript, Markdown, and a failed language load without adding
+controls to Lootern.
+
+Browser suites run actual contenteditable keyboard input, newlines, limits,
+submission/pending/error/retry, conversation scrolling, correction undo/redo,
+real Harper grammar/spelling, dictionary/Ignore, reload/restart, Markdown prose
+around configured/unknown fences, code-mode worker suppression, and instance
+isolation. Browser-context routing blocks external requests, including worker
+requests. Real assets run under FastAPI's enforced CSP. The narrow Chromium
+project explicitly sets `hasTouch` and `isMobile`; its review test uses an
+emulated tap. Axe scans review, unavailable, and existing chat states. The
+standard lint panel failed nested-interactive and contrast checks; the generic
+review reuses its diagnostic actions and avoids listbox options with buttons.
+
+Keep manual screen-reader, real IME near the limit, and physical-device testing
+separate from axe, synthetic composition, and touch emulation. These automated
+checks do not establish those manual results. Setup and verification commands
+remain in the root and [web README](../../apps/web/README.md).
