@@ -52,6 +52,8 @@ export interface components {
             limitations: string[]
             /** Request Id */
             request_id: string
+            /** Tool Calls */
+            tool_calls?: components['schemas']['ToolActivity'][]
         }
         /** ErrorDetail */
         ErrorDetail: {
@@ -61,6 +63,30 @@ export interface components {
             message: string
             /** Retryable */
             retryable: boolean
+        }
+        /** ToolActivity */
+        ToolActivity: {
+            /**
+             * Details
+             * @default
+             */
+            details?: string
+            /**
+             * Name
+             * @enum {string}
+             */
+            name:
+                | 'get_database_schema'
+                | 'search_games'
+                | 'execute_sql'
+                | 'unknown_tool'
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: 'success' | 'error'
+            /** Summary */
+            summary: string
         }
     }
     responses: never

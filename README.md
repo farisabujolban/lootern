@@ -366,7 +366,7 @@ development. `pnpm dev` starts the API through `app.dev:app`, which explicitly
 enables `/docs`, `/redoc`, `/docs/oauth2-redirect`, and `/openapi.json` on the
 loopback API server. `pnpm start` and the production image use `app.main:app`;
 all four documentation endpoints return 404 there. Only schema inspection,
-empty conversation history, and plain-text answers are implemented.
+empty conversation history, and Markdown answer rendering are implemented.
 
 ### Run the built application in Docker
 
@@ -465,7 +465,7 @@ rollout requirements. Both search and analytical SQL require PostgreSQL 17.
 Analytical SQL requires explicitly qualified public application tables.
 Unsupported syntax fails closed. An empty migrated database
 remains empty; these tools do not import the catalog or certify data coverage.
-History and Markdown responses remain future work.
+Conversation history remains future work.
 
 ## Chat admission and deployment
 
@@ -1095,7 +1095,7 @@ pnpm test:image lootern:local
 ```
 
 `test:unit` runs backend API, agent, and settings tests without a database or
-provider. Web tests check input, pending/duplicate sends, plain-text answers,
+provider. Web tests check input, pending/duplicate sends, Markdown answers,
 retry, and response validation. The [frontend analysis record](docs/design/frontend-analysis.md#behavior-test-scope-and-dependencies)
 records their scope and dependency compatibility.
 

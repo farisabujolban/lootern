@@ -44,6 +44,33 @@ function readStringArray(value: unknown): string[] {
     return value.map((item: unknown) => readString(item))
 }
 
+type ToolActivity = NonNullable<ChatResponse['tool_calls']>[number]
+
+function readToolActivity(value: unknown): ToolActivity[] {
+    if (value === undefined) return []
+    if (!Array.isArray(value) || value.length > 8) {
+        throw new Error('The server returned an unexpected response.')
+    }
+    return value.map((item: unknown): ToolActivity => {
+        if (
+            !isRecord(item) ||
+            (item.name !== 'get_database_schema' &&
+                item.name !== 'search_games' &&
+                item.name !== 'execute_sql' &&
+                item.name !== 'unknown_tool') ||
+            (item.status !== 'success' && item.status !== 'error')
+        ) {
+            throw new Error('The server returned an unexpected response.')
+        }
+        return {
+            name: item.name,
+            status: item.status,
+            summary: readString(item.summary),
+            details: item.details === undefined ? '' : readString(item.details),
+        }
+    })
+}
+
 function parseChatResponse(body: unknown): ChatResponse {
     if (!isRecord(body)) {
         throw new Error('The server returned an unexpected response.')
@@ -52,6 +79,7 @@ function parseChatResponse(body: unknown): ChatResponse {
         request_id: readString(body.request_id),
         answer: readString(body.answer),
         limitations: readStringArray(body.limitations),
+        tool_calls: readToolActivity(body.tool_calls),
     }
 }
 

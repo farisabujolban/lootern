@@ -6,26 +6,27 @@ export const initialQuestion = 'What tables and columns are available?'
 export const answer =
     'Synthetic schema: **game** <script>literal text</script>.'
 
-export const test = base.extend<{ externalRequests: string[] }>({
-    externalRequests: async ({ page, baseURL }, runFixture) => {
-        const external: string[] = []
-        await page.route('**/*', async (route) => {
-            if (new URL(route.request().url()).origin !== baseURL) {
-                external.push(route.request().url())
-                await route.abort('blockedbyclient')
-            } else {
-                await route.fallback()
-            }
-        })
-        await runFixture(external)
-        expect(external, 'Unexpected external browser requests').toEqual([])
-    },
-})
+export const renderedAnswer =
+    'Synthetic schema: game <script>literal text</script>.'
 
-// The dependency makes the network guard active before every page navigation.
-test.beforeEach(async ({ request, externalRequests }) => {
-    expect(externalRequests).toEqual([])
-    await scenario(request, 'success')
+export const test = base.extend<{ externalRequests: string[] }>({
+    externalRequests: [
+        async ({ page, baseURL, request }, runFixture) => {
+            const external: string[] = []
+            await page.route('**/*', async (route) => {
+                if (new URL(route.request().url()).origin !== baseURL) {
+                    external.push(route.request().url())
+                    await route.abort('blockedbyclient')
+                } else {
+                    await route.fallback()
+                }
+            })
+            await scenario(request, 'success')
+            await runFixture(external)
+            expect(external, 'Unexpected external browser requests').toEqual([])
+        },
+        { auto: true },
+    ],
 })
 
 export async function scenario(

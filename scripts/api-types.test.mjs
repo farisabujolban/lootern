@@ -88,6 +88,16 @@ test('generation is deterministic, checks never write, and contract changes fail
             fixture,
             'apps/web/tests/api-types.typecheck.ts',
         )
+        // Contract mutations target application boundaries and dedicated type assertions.
+        // Component test fixtures still use the real, unmodified response contract.
+        const appConfig = path.join(fixture, 'apps/web/tsconfig.app.json')
+        await writeFile(
+            appConfig,
+            (await readFile(appConfig, 'utf8')).replace(
+                '"include": ["src", "tests"]',
+                '"include": ["src", "tests/api-types.typecheck.ts"]',
+            ),
+        )
         const baselineContracts = await readFile(contracts, 'utf8')
         function run(command, args) {
             const result = spawnSync(command, args, {
