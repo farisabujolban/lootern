@@ -1,6 +1,6 @@
-import { test, expect, answer } from './fixtures'
+import { test, expect, renderedAnswer, initialQuestion } from './fixtures'
 
-test('CSP blocks injected scripts while the app and nonce-authorized styles work', async ({
+test('CSP blocks injected scripts while the chat layout works', async ({
     page,
 }) => {
     const violations: string[] = []
@@ -10,17 +10,19 @@ test('CSP blocks injected scripts while the app and nonce-authorized styles work
         }
     })
     await page.goto('/')
-    await page.getByRole('button', { name: 'Ask Lootern' }).click()
-    await expect(
-        page.getByRole('region', { name: 'Schema answer' }),
-    ).toHaveText(answer)
-    const style = page.locator('style[nonce]')
-    await expect(style).toHaveCount(1)
-    expect(
-        await style.evaluate(
-            (element) => (element as HTMLStyleElement).sheet !== null,
-        ),
-    ).toBe(true)
+    await page.getByRole('button', { name: initialQuestion }).click()
+    await expect(page.getByRole('article', { name: 'Answer' })).toHaveText(
+        renderedAnswer,
+    )
+    const viewport = page.getByRole('region', {
+        name: 'Conversation',
+        exact: true,
+    })
+    await expect(viewport).toHaveCSS('overflow-y', 'auto')
+    await expect(page.getByRole('button', { name: 'Ask Lootern' })).toHaveCSS(
+        'background-color',
+        'rgb(251, 184, 40)',
+    )
     expect(violations).toEqual([])
 
     await page.evaluate(() => {

@@ -1,6 +1,11 @@
 import type { FormEventHandler } from 'react'
-import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
+import { ModelSelector } from '@/components/chat/model-selector'
+import {
+    InputGroup,
+    InputGroupAddon,
+    InputGroupButton,
+    InputGroupTextarea,
+} from '@/components/ui/input-group'
 
 type QuestionFormProps = {
     message: string
@@ -16,36 +21,45 @@ export function QuestionForm({
     onSubmit,
 }: QuestionFormProps) {
     return (
-        <form
-            className="rounded-2xl border border-panel-border bg-panel p-5.5 max-[500px]:p-4.5"
-            onSubmit={onSubmit}
-        >
-            <label
-                className="mb-3.25 block text-[13px] text-label"
-                htmlFor="message"
-            >
+        <form className="shrink-0" onSubmit={onSubmit}>
+            <label className="sr-only" htmlFor="message">
                 Your question
             </label>
-            <Textarea
-                className="field-sizing-fixed min-h-21 resize-y border-0 p-0.5 leading-[1.7] text-question shadow-none md:text-base"
-                id="message"
-                value={message}
-                maxLength={4000}
-                rows={3}
-                onChange={(event) => onMessageChange(event.target.value)}
-                disabled={pending}
-                required
-            />
-            <div className="mt-4.5 flex items-center justify-between gap-3.75">
-                <span className="text-xs text-provider">LangChain + AI</span>
-                <Button
-                    className="h-auto cursor-pointer rounded-[9px] px-4.5 py-3 text-[13px] font-[650]"
-                    disabled={pending || !message.trim()}
-                    type="submit"
+            <InputGroup className="rounded-2xl border-panel-border bg-panel">
+                <InputGroupTextarea
+                    className="max-h-36 min-h-20 px-4 leading-relaxed text-question md:text-base"
+                    id="message"
+                    aria-describedby="question-context"
+                    value={message}
+                    placeholder="Ask about Steam games..."
+                    maxLength={4000}
+                    rows={3}
+                    onChange={(event) => onMessageChange(event.target.value)}
+                    disabled={pending}
+                    required
+                />
+                <InputGroupAddon
+                    align="block-end"
+                    className="justify-between gap-3"
                 >
-                    {pending ? 'Working…' : 'Ask Lootern'}
-                </Button>
-            </div>
+                    <ModelSelector disabled={pending} />
+                    <InputGroupButton
+                        className="h-9 shrink-0 cursor-pointer rounded-lg px-3"
+                        variant="default"
+                        size="sm"
+                        disabled={pending || !message.trim()}
+                        type="submit"
+                    >
+                        {pending ? 'Working…' : 'Ask Lootern'}
+                    </InputGroupButton>
+                </InputGroupAddon>
+            </InputGroup>
+            <p
+                id="question-context"
+                className="mt-2 px-1 text-xs text-muted-foreground"
+            >
+                Each question is independent.
+            </p>
         </form>
     )
 }

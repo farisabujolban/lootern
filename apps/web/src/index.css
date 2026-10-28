@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import 'shadcn/tailwind.css';
 
 @theme {
     --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
@@ -60,5 +61,111 @@
     body {
         @apply min-w-80 bg-background font-sans text-foreground;
         line-height: normal;
+    }
+}
+
+@layer components {
+    [data-markdown] {
+        & > :first-child {
+            margin-top: 0;
+        }
+        & > :last-child {
+            margin-bottom: 0;
+        }
+        & p,
+        & ul,
+        & ol,
+        & blockquote,
+        & pre,
+        & table {
+            margin-block: 0.875em;
+        }
+        & ul {
+            list-style: disc;
+            padding-left: 1.5em;
+        }
+        & ol {
+            list-style: decimal;
+            padding-left: 1.5em;
+        }
+        & li + li {
+            margin-top: 0.35em;
+        }
+        & li > p {
+            margin-block: 0.35em;
+        }
+        & h1,
+        & h2,
+        & h3,
+        & h4,
+        & h5,
+        & h6 {
+            margin-block: 1.25em 0.5em;
+            font-weight: 600;
+            line-height: 1.4;
+        }
+        & h1 {
+            font-size: 1.4em;
+        }
+        & h2 {
+            font-size: 1.25em;
+        }
+        & h3 {
+            font-size: 1.1em;
+        }
+        & a {
+            color: var(--primary);
+            text-decoration: underline;
+            text-underline-offset: 3px;
+        }
+        & code {
+            border-radius: 0.25rem;
+            background: var(--muted);
+            padding: 0.15em 0.35em;
+            font-size: 0.9em;
+        }
+        & pre {
+            max-width: 100%;
+            overflow-x: auto;
+            border-radius: 0.5rem;
+            background: var(--muted);
+            padding: 1rem;
+            white-space: pre;
+        }
+        & pre code {
+            background: transparent;
+            padding: 0;
+        }
+        & blockquote {
+            border-left: 3px solid var(--border);
+            padding-left: 1em;
+            color: var(--muted-foreground);
+        }
+        & [data-markdown-table] {
+            max-width: 100%;
+            overflow-x: auto;
+        }
+        & table {
+            border-collapse: collapse;
+        }
+        & pre:focus-visible,
+        & [data-markdown-table]:focus-visible {
+            outline: 2px solid var(--ring);
+            outline-offset: -2px;
+        }
+        & th,
+        & td {
+            border: 1px solid var(--border);
+            padding: 0.5em 0.75em;
+            text-align: left;
+        }
+        & th {
+            background: var(--muted);
+            font-weight: 600;
+        }
+        & hr {
+            margin-block: 1.5em;
+            border-color: var(--border);
+        }
     }
 }
