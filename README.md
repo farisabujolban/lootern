@@ -1167,6 +1167,52 @@ Until enforcement is configured and verified, use pull requests and passing
 checks as the team review procedure; installed local hooks do not enforce
 remote merges.
 
+## Conversation memory
+
+`LOOTERN_CONVERSATION_MEMORY=false` is the default. The UI uses independent
+questions only when the server explicitly reports that memory is disabled.
+Set it to `true` in the existing single-worker application to support follow-ups.
+Deploy matching frontend/backend code and regenerated API types together.
+The [chat design](docs/design/chat-application.md#frontend-and-http-contract)
+owns the API, capability, retention, and retry contracts.
+
+Memory stays in this application's RAM and disappears on restart, reload, or
+image replacement. Same-tab refresh restores the bounded transcript using a
+capability in `sessionStorage`. Reset deletes the chat before creating another.
+No catalog migration or additional database privilege is required. Multiple
+workers or replicas require a new storage and coordination decision.
+
+The following settings can lower the built-in ceilings. All must be positive;
+byte limits must be at least 1024. Context characters may be lowered to one.
+
+| Setting | Default ceiling |
+| --- | --- |
+| `MEMORY_IDLE_SECONDS` | 1800 |
+| `MEMORY_LIFETIME_SECONDS` | 28800 |
+| `MEMORY_MAX_CONVERSATIONS` | 64 |
+| `MEMORY_MAX_TURNS` | 10 |
+| `MEMORY_CONTEXT_CHARS` | 20000 |
+| `MEMORY_DISPLAY_BYTES` | 262144 |
+| `MEMORY_CHECKPOINT_BYTES` | 33554432 |
+| `MEMORY_SWEEP_SECONDS` | 60 |
+
+Before enablement, run the acceptance suite and the provider-free capacity probe:
+
+```sh
+PYTHONPATH=apps/api uv run --locked python scripts/measure_conversation_memory.py
+```
+
+The probe exercises two simultaneous maximum-size completed turns after filling
+both retention windows, including checkpoint versions and cleanup. Serialized
+checkpoint bytes differ from resident memory. Leave process headroom for the
+model adapter, tool results, registry, Python objects, and HTTP serving. Live
+provider answer quality requires separate opt-in checks.
+
+Logs report stored bytes, live chats, cleanup backlog, safe errors, conflicts,
+and replay status. They omit conversation contents and bearer capabilities.
+Rollback disables the flag and restores the matching prior application image.
+All ephemeral chats are lost; no database rollback is required.
+
 ## Documentation conventions
 
 Markdown is allowed in:
