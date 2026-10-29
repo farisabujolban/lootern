@@ -342,6 +342,12 @@ test('shows completed and failed tool calls with collapsible plain-text details'
                     summary: 'Tool did not complete successfully',
                     details: '<script>alert(1)</script>',
                 },
+                {
+                    name: 'display_table',
+                    status: 'success',
+                    summary: 'Selected a table for the answer',
+                    details: '',
+                },
             ],
         }),
     )
@@ -367,6 +373,12 @@ test('shows completed and failed tool calls with collapsible plain-text details'
     await user.click(failure)
     expect(screen.getByText('<script>alert(1)</script>')).toBeVisible()
     expect(tools.querySelector('script')).toBeNull()
+    await user.click(
+        within(tools).getByRole('button', {
+            name: 'Display table · Completed',
+        }),
+    )
+    expect(screen.getByText('Selected a table for the answer')).toBeVisible()
 })
 
 test('rejects malformed tool activity instead of showing invented execution states', async () => {

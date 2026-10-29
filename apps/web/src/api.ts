@@ -216,6 +216,7 @@ function readToolActivity(value: unknown): ToolActivity[] {
             (item.name !== 'get_database_schema' &&
                 item.name !== 'search_games' &&
                 item.name !== 'execute_sql' &&
+                item.name !== 'display_table' &&
                 item.name !== 'unknown_tool') ||
             (item.status !== 'success' && item.status !== 'error')
         ) {

@@ -16,6 +16,9 @@ test('fixed text and tables survive refresh, sort and paginate locally with keyb
             'These supplied results include numeric values and unknowns.',
         ),
     ).toBeVisible()
+    await expect(
+        page.getByRole('button', { name: 'Display table · Completed' }),
+    ).toHaveCount(2)
     const table = page.getByRole('region', {
         name: 'Stored query rows',
         exact: true,

@@ -11,11 +11,15 @@ from app.agent import ChatService
 from app.contracts import AppError, ToolActivity
 from app.factory import create_app
 from app.model_execution import ExecutionDeadline
+from app.query_tools import dispatch
 from app.security import GrammarAssets, application_page
-from app.table_attachments import ResultRegistry, TableAttachment, TableColumn
+from app.settings import Settings
+from app.table_attachments import TableAttachment, TableColumn
+from app.tool_activity import describe_tool_activity
+from app.tool_limits import ToolBudget
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 ANSWER = "Synthetic schema: **game** <script>literal text</script>."
@@ -63,7 +67,10 @@ class SyntheticTableService(ChatService):
         deadline: ExecutionDeadline | None = None,
     ) -> tuple[str, list[str], list[ToolActivity]]:
         self.calls.append(message)
-        registry = ResultRegistry(max_results=8, max_rows=50, max_bytes=65536)
+        budget = ToolBudget(
+            Settings(reader_password=SecretStr("synthetic")), execution=deadline
+        )
+        registry = budget.results
         columns = [
             TableColumn(key="name", label="Stored game name"),
             TableColumn(key="score", label="Value", format="number"),
@@ -79,14 +86,27 @@ class SyntheticTableService(ChatService):
         ]
         full = registry.retain(columns, rows, truncated=True)
         empty = registry.retain(columns, [], truncated=False)
+        activity = []
+        for result_id, title in [
+            (full, "Stored query rows"),
+            (empty, "Empty query rows"),
+        ]:
+            arguments = {
+                "result_id": result_id,
+                "column_keys": [c.key for c in columns],
+                "title": title,
+            }
+            result = await dispatch("display_table", arguments, budget)
+            if not result["ok"]:
+                raise RuntimeError("Synthetic selection failed.")
+            activity.append(describe_tool_activity("display_table", arguments, result))
         if attachments is not None:
-            attachments.extend(
-                [
-                    registry.attach(full, columns, title="Stored query rows"),
-                    registry.attach(empty, columns, title="Empty query rows"),
-                ]
-            )
-        return "These supplied results include numeric values and unknowns.", [], []
+            attachments.extend(registry.attachments())
+        return (
+            "These supplied results include numeric values and unknowns.",
+            [],
+            activity,
+        )
 
 
 def fixture_app(dist: Path) -> FastAPI:
