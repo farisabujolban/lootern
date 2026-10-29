@@ -21,7 +21,7 @@ from tests.fakes import SchemaModel
 
 
 class ScriptedModel(SchemaModel):
-    script: list[AIMessage] = Field(default_factory=list)
+    script: list[AIMessage | dict[str, Any]] = Field(default_factory=list)
     observed: list[ToolMessage] = Field(default_factory=list)
     tool_choices: list[str | None] = Field(default_factory=list)
     grounding_prompts: list[str] = Field(default_factory=list)
@@ -38,6 +38,7 @@ class ScriptedModel(SchemaModel):
             "get_database_schema",
             "search_games",
             "execute_sql",
+            "display_table",
         }
         # A provider may answer unsupported questions immediately unless a tool
         # is required. Simulate both provider behaviors with the same script.
@@ -48,7 +49,26 @@ class ScriptedModel(SchemaModel):
             and kwargs.get("tool_choice") != "required"
         ):
             index = -1
-        return ChatResult(generations=[ChatGeneration(message=self.script[index])])
+        step = self.script[index]
+        if isinstance(step, dict):
+            # Resolve a real reference delivered by production dispatch, never a fixed ID.
+            references = [
+                json.loads(item.text).get("metadata", {}).get("table_result")
+                for item in self.observed
+            ]
+            reference = [item for item in references if item is not None][
+                step.get("result_index", -1)
+            ]
+            arguments = {
+                "result_id": reference["result_id"],
+                "column_keys": step.get(
+                    "column_keys", [item["key"] for item in reference["columns"]]
+                ),
+            }
+            if "title" in step:
+                arguments["title"] = step["title"]
+            step = tool_call("display_table", arguments, step.get("count", 1))
+        return ChatResult(generations=[ChatGeneration(message=step)])
 
 
 def tool_call(name: str, arguments: dict[str, Any], count: int = 1) -> AIMessage:
@@ -278,6 +298,12 @@ async def test_float_byte_boundary_matches_delivered_tool_message(
             returned_rows=1, truncated=True, limitations=[*DATA_LIMITATIONS, BYTE_LIMIT]
         ),
     )
+    from uuid import UUID
+
+    from app.query_tools import table_reference
+
+    monkeypatch.setattr("app.query_tools.uuid4", lambda: UUID(int=1))
+    candidate.metadata.table_result = table_reference(True, candidate.data.columns)
     # Calculate the boundary independently of the production size helper.
     expected = json.dumps(
         candidate.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":")
@@ -498,3 +524,72 @@ async def test_recalled_price_repair_obeys_model_budget(
         )
     assert caught.value.code == "execution_limit" and not caught.value.retryable
     assert model.calls == 3
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "sql,empty", [(False, False), (False, True), (True, False), (True, True)]
+)
+def test_http_query_display_and_text_with_real_references(
+    database: Settings, sql: bool, empty: bool
+) -> None:
+    script: list[AIMessage | dict[str, Any]] = []
+    if sql:
+        script.extend(
+            [
+                tool_call("get_database_schema", {}),
+                tool_call(
+                    "execute_sql",
+                    {
+                        "query": (
+                            "SELECT title AS same, title AS same, release_date, windows, price FROM public.game WHERE appid = -1"
+                            if empty
+                            else "SELECT title AS same, title AS same, release_date, windows, price FROM public.game"
+                        )
+                    },
+                ),
+                {
+                    "column_keys": ["c4", "c1", "c2", "c3", "c0"],
+                    "title": "Selected query",
+                },
+            ]
+        )
+    else:
+        script.extend(
+            [
+                tool_call("search_games", {"keywords": "absent" if empty else "Test"}),
+                {
+                    "column_keys": ["windows", "title", "release_date"],
+                    "title": "Selected query",
+                },
+            ]
+        )
+    script.append(
+        AIMessage(content="These are loaded results; missing values are unknown.")
+    )
+    model = ScriptedModel(script=script)
+    settings = database.model_copy(update={"analytical_tools": True})
+    with TestClient(create_app(service=ChatService(settings, model=model))) as client:
+        response = client.post("/api/chat", json={"message": "Show data"})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    query = json.loads(model.observed[-2].text)
+    ack = json.loads(model.observed[-1].text)
+    table = payload["tables"][0]
+    assert table["id"] == ack["data"]["attachment_id"]
+    assert ack["data"].keys() == {"attachment_id"}
+    assert "table_result" not in ack["metadata"]
+    assert bool(table["rows"]) is not empty
+    if sql:
+        keys = [column["key"] for column in table["columns"]]
+        assert [list(row.values()) for row in table["rows"]] == [
+            [row[int(key[1:])] for key in keys] for row in query["data"]["rows"]
+        ]
+        assert table["columns"][1]["label"] == table["columns"][-1]["label"] == "same"
+    else:
+        assert table["rows"] == [
+            {key: game[key] for key in ["windows", "title", "release_date"]}
+            for game in query["data"]["games"]
+        ]
+    assert payload["answer"] == "These are loaded results; missing values are unknown."
+    assert payload["tool_calls"][-1]["name"] == "display_table"

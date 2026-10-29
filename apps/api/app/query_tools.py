@@ -18,21 +18,26 @@ from .contracts import AppError
 from .database import read_session
 from .settings import ROOT, Settings
 from .sql_access import verify_sql_access
-from .table_attachments import TableColumn
+from .table_attachments import ResultTooLargeError, TableColumn
 from .tool_contracts import (
     TOOL_INPUTS,
     Cell,
+    DisplayData,
+    DisplayInput,
     Failure,
     Game,
     Metadata,
     SchemaData,
     SearchData,
     SearchInput,
+    SelectableColumn,
     SqlColumn,
     SqlData,
     SqlInput,
     Success,
+    TableResult,
     ToolError,
+    ToolModel,
     ToolResult,
 )
 from .tool_limits import ToolBudget
@@ -165,10 +170,28 @@ def sql_column(name: str, oid: int) -> SqlColumn:
     return SqlColumn(name=name, data_type=info.name)
 
 
+def table_reference(analytical: bool, columns: list[SqlColumn]) -> TableResult:
+    if analytical:
+        descriptors = [
+            SelectableColumn(key=f"c{index}", label=column.name or f"c{index}")
+            for index, column in enumerate(columns)
+        ]
+    else:
+        descriptors = [
+            SelectableColumn(key=key, label=key.replace("_", " ").capitalize())
+            for key in Game.model_fields
+        ]
+    return TableResult(result_id=str(uuid4()), columns=descriptors)
+
+
 def empty_result(
     analytical: bool, columns: list[SqlColumn]
 ) -> Success[SqlData] | Success[SearchData]:
-    metadata = Metadata(returned_rows=0, limitations=list(DATA_LIMITATIONS))
+    metadata = Metadata(
+        returned_rows=0,
+        limitations=list(DATA_LIMITATIONS),
+        table_result=table_reference(analytical, columns),
+    )
     if analytical:
         return Success(data=SqlData(columns=columns, rows=[]), metadata=metadata)
     return Success(data=SearchData(games=[]), metadata=metadata)
@@ -195,7 +218,15 @@ async def retrieve(
             columns = [
                 sql_column(column.name, column.type_code) for column in description
             ]
-            result = empty_result(analytical, columns)
+            try:
+                result = empty_result(analytical, columns)
+            except ValueError as exc:
+                raise AppError(
+                    "result_too_large",
+                    "Result columns exceed display limits.",
+                    422,
+                    False,
+                ) from exc
             data = result.data
             # Reserve the longer truncation annotation before accepting rows.
             result.metadata.truncated = True
@@ -262,37 +293,8 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
                 )
             )
 
-        async def run() -> ToolResult:
-            if isinstance(validated, SearchInput):
-                statement, values = search_statement(validated)
-                return await retrieve(
-                    budget.settings, budget, statement, values, analytical=False
-                )
-            if isinstance(validated, SqlInput):
-                require_schema(budget)
-                await validate_sql(validated.query, budget)
-                return await retrieve(
-                    budget.settings, budget, validated.query, None, analytical=True
-                )
-            schema = await get_database_schema(budget.settings)
-            result = Success(
-                data=SchemaData(tables=schema.tables),
-                metadata=Metadata(
-                    returned_rows=None, limitations=list(DATA_LIMITATIONS)
-                ),
-            )
-            if byte_size(result) > budget.settings.tool_max_bytes:
-                raise AppError(
-                    "result_too_large",
-                    "Complete schema exceeds the result bound.",
-                    422,
-                    False,
-                )
-            return result
-
-        result = await asyncio.wait_for(run(), budget.remaining())
-        retain_table_result(result, budget)
-        output = serialized(result)
+        result = await asyncio.wait_for(run_tool(validated, budget), budget.remaining())
+        output = complete_result(result, budget)
         budget.schema_succeeded = budget.schema_succeeded or (
             name == "get_database_schema" and output["ok"]
         )
@@ -311,6 +313,84 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
                 )
             )
         )
+    except ValueError:
+        return serialized(
+            Failure(
+                error=ToolError(
+                    code="result_too_large", message="The result exceeds tool limits."
+                )
+            )
+        )
+
+
+async def run_tool(validated: ToolModel, budget: ToolBudget) -> ToolResult:
+    if isinstance(validated, DisplayInput):
+        return display_table(validated, budget)
+    if isinstance(validated, SearchInput):
+        statement, values = search_statement(validated)
+        return await retrieve(
+            budget.settings, budget, statement, values, analytical=False
+        )
+    if isinstance(validated, SqlInput):
+        require_schema(budget)
+        await validate_sql(validated.query, budget)
+        return await retrieve(
+            budget.settings, budget, validated.query, None, analytical=True
+        )
+    schema = await get_database_schema(budget.settings)
+    result = Success(
+        data=SchemaData(tables=schema.tables),
+        metadata=Metadata(returned_rows=None, limitations=list(DATA_LIMITATIONS)),
+    )
+    if byte_size(result) > budget.settings.tool_max_bytes:
+        raise AppError(
+            "result_too_large",
+            "Complete schema exceeds the result bound.",
+            422,
+            False,
+        )
+    return result
+
+
+def complete_result(result: ToolResult, budget: ToolBudget) -> dict[str, Any]:
+    result_id = retain_table_result(result, budget)
+    try:
+        output = serialized(result)
+        if byte_size(result) > budget.settings.tool_max_bytes:
+            raise ValueError("Complete result exceeds the tool envelope limit.")
+        budget.remaining()
+    except (ValueError, AppError):
+        if result_id is not None:
+            budget.results.discard(result_id)
+        raise
+    return output
+
+
+def display_table(
+    arguments: DisplayInput, budget: ToolBudget
+) -> Success[DisplayData] | Failure:
+    try:
+        table = budget.results.stage(
+            arguments.result_id, arguments.column_keys, title=arguments.title
+        )
+    except ResultTooLargeError:
+        return Failure(
+            error=ToolError(
+                code="result_too_large",
+                message="Table attachments exceed response limits.",
+            )
+        )
+    except ValueError:
+        return Failure(
+            error=ToolError(
+                code="invalid_arguments",
+                message="The table selection is invalid for this request.",
+            )
+        )
+    budget.remaining()
+    return Success(
+        data=DisplayData(attachment_id=table.id), metadata=Metadata(returned_rows=None)
+    )
 
 
 def require_schema(budget: ToolBudget) -> None:
@@ -338,6 +418,11 @@ def retain_table_result(result: ToolResult, budget: ToolBudget) -> str | None:
     ):
         return None
     data = result.data
+    if result.metadata.table_result is None:
+        result.metadata.table_result = table_reference(
+            isinstance(data, SqlData), data.columns if isinstance(data, SqlData) else []
+        )
+    reference = result.metadata.table_result
     if isinstance(data, SqlData):
         keys = [f"c{index}" for index in range(len(data.columns))]
         rows = [dict(zip(keys, row, strict=True)) for row in data.rows]
@@ -355,7 +440,19 @@ def retain_table_result(result: ToolResult, budget: ToolBudget) -> str | None:
             )
             for key, label in zip(keys, labels, strict=True)
         ]
-        return budget.results.retain(columns, rows, truncated=result.metadata.truncated)
+        # Validate the complete envelope before committing retained data.
+        serialized(result)
+        if byte_size(result) > budget.settings.tool_max_bytes:
+            raise ValueError("Complete result exceeds the tool envelope limit.")
+        expected = [SelectableColumn(key=c.key, label=c.label) for c in columns]
+        if reference.columns != expected:
+            raise ValueError("Result reference must match source columns.")
+        return budget.results.retain(
+            columns,
+            rows,
+            truncated=result.metadata.truncated,
+            result_id=reference.result_id,
+        )
     except ValueError as exc:
         raise AppError(
             "result_too_large", "The table result exceeds display limits.", 422, False

@@ -6,6 +6,7 @@ from typing import Annotated, Generic, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .contracts import Table
+from .table_attachments import MAX_TABLE_COLUMNS
 
 PositiveId = Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
 IdList = Annotated[list[PositiveId], Field(min_length=1, max_length=100)]
@@ -91,6 +92,44 @@ class SqlInput(ToolModel):
         return value
 
 
+ColumnKey = Annotated[str, Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")]
+ResultId = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class DisplayInput(ToolModel):
+    result_id: ResultId
+    column_keys: list[ColumnKey] = Field(min_length=1, max_length=MAX_TABLE_COLUMNS)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("column_keys")
+    @classmethod
+    def unique_keys(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Column keys must be unique.")
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def nonblank_title(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("A supplied title must contain text.")
+        return value
+
+
+class SelectableColumn(ToolModel):
+    key: ColumnKey
+    label: str = Field(min_length=1, max_length=200)
+
+
+class TableResult(ToolModel):
+    result_id: ResultId
+    columns: list[SelectableColumn] = Field(min_length=1, max_length=MAX_TABLE_COLUMNS)
+
+
+class DisplayData(ToolModel):
+    attachment_id: str = Field(min_length=1, max_length=100)
+
+
 class Game(ToolModel):
     appid: int
     title: str
@@ -133,9 +172,12 @@ class Metadata(ToolModel):
     returned_rows: int | None = Field(ge=0)
     truncated: bool = False
     limitations: list[str] = Field(default_factory=list)
+    table_result: TableResult | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
-Data = TypeVar("Data", SchemaData, SearchData, SqlData)
+Data = TypeVar("Data", SchemaData, SearchData, SqlData, DisplayData)
 
 
 class Success(ToolModel, Generic[Data]):
@@ -145,9 +187,15 @@ class Success(ToolModel, Generic[Data]):
 
     @model_validator(mode="after")
     def row_count(self) -> "Success[Data]":
-        if isinstance(self.data, SchemaData):
+        if isinstance(self.data, (SchemaData, DisplayData)):
             if self.metadata.returned_rows is not None or self.metadata.truncated:
-                raise ValueError("Schema metadata must be complete.")
+                raise ValueError("Schema and display metadata must be complete.")
+            if self.metadata.table_result is not None:
+                raise ValueError("Only query results advertise selectable columns.")
+            if isinstance(self.data, DisplayData) and self.metadata.limitations:
+                raise ValueError(
+                    "Display acknowledgments contain no query limitations."
+                )
         else:
             rows = (
                 self.data.games if isinstance(self.data, SearchData) else self.data.rows
@@ -177,9 +225,16 @@ class Failure(ToolModel):
     error: ToolError
 
 
-ToolResult = Success[SchemaData] | Success[SearchData] | Success[SqlData] | Failure
+ToolResult = (
+    Success[SchemaData]
+    | Success[SearchData]
+    | Success[SqlData]
+    | Success[DisplayData]
+    | Failure
+)
 TOOL_INPUTS: dict[str, type[ToolModel]] = {
     "get_database_schema": SchemaInput,
     "search_games": SearchInput,
     "execute_sql": SqlInput,
+    "display_table": DisplayInput,
 }

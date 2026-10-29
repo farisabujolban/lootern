@@ -11,7 +11,11 @@ def describe_tool_activity(
     name: str, arguments: dict[str, Any], result: dict[str, Any]
 ) -> ToolActivity:
     public_name: Literal[
-        "get_database_schema", "search_games", "execute_sql", "unknown_tool"
+        "get_database_schema",
+        "search_games",
+        "execute_sql",
+        "display_table",
+        "unknown_tool",
     ]
     if name == "get_database_schema":
         public_name = "get_database_schema"
@@ -19,6 +23,8 @@ def describe_tool_activity(
         public_name = "search_games"
     elif name == "execute_sql":
         public_name = "execute_sql"
+    elif name == "display_table":
+        public_name = "display_table"
     else:
         public_name = "unknown_tool"
     if not result["ok"]:
@@ -32,6 +38,9 @@ def describe_tool_activity(
         tables = result["data"]["tables"]
         summary = f"Inspected {len(tables)} tables"
         details = "\n".join(table["name"] for table in tables)
+    elif name == "display_table":
+        summary = "Selected a table for the answer"
+        details = ""
     else:
         count = result["metadata"]["returned_rows"]
         summary = f"Returned {count} rows"

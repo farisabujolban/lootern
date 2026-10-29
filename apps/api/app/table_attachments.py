@@ -8,6 +8,11 @@ from uuid import uuid4
 import rfc8785
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+
+class ResultTooLargeError(ValueError):
+    """A valid selection cannot fit the request presentation limits."""
+
+
 MAX_TABLE_BYTES = 65536
 MAX_TABLE_ROWS = 50
 MAX_TABLE_COLUMNS = 32
@@ -85,6 +90,9 @@ class ResultRegistry:
                 bool,
             ],
         ] = {}
+        self._staged: dict[
+            tuple[str, tuple[str, ...], str | None], TableAttachment
+        ] = {}
 
     def retain(
         self,
@@ -92,13 +100,16 @@ class ResultRegistry:
         rows: list[dict[str, str | int | float | bool | None]],
         *,
         truncated: bool,
+        result_id: str | None = None,
     ) -> str:
         if (
             len(self._results) >= min(self.max_results, MAX_TABLES)
             or len(rows) > self.max_rows
         ):
             raise ValueError("Request result limits exceeded.")
-        result_id = str(uuid4())
+        result_id = result_id or str(uuid4())
+        if result_id in self._results:
+            raise ValueError("Result ID is already retained.")
         # Validate and copy so later mutations cannot change the retained result.
         table = TableAttachment.model_validate(
             TableAttachment(
@@ -119,11 +130,12 @@ class ResultRegistry:
         if result_id not in self._results:
             raise ValueError("Unknown result ID for this request.")
         available, rows, truncated = self._results[result_id]
-        known = {column.key for column in available}
-        if not columns or any(column.key not in known for column in columns):
+        known = {column.key: column for column in available}
+        if not columns or any(known.get(column.key) != column for column in columns):
             raise ValueError("Unknown result column.")
         selection = json.dumps(
-            [column.model_dump() for column in columns], sort_keys=True
+            {"columns": [column.model_dump() for column in columns], "title": title},
+            sort_keys=True,
         )
         suffix = hashlib.sha256(selection.encode()).hexdigest()[:16]
         table = TableAttachment.model_validate(
@@ -140,7 +152,47 @@ class ResultRegistry:
         validate_table_bytes([table], self.max_bytes)
         return table
 
+    def select(self, result_id: str, column_keys: list[str]) -> list[TableColumn]:
+        """Resolve authoritative definitions without accepting model labels/formats."""
+        if result_id not in self._results:
+            raise ValueError("Unknown result ID for this request.")
+        available = {column.key: column for column in self._results[result_id][0]}
+        if (
+            not column_keys
+            or len(column_keys) > MAX_TABLE_COLUMNS
+            or len(set(column_keys)) != len(column_keys)
+            or any(key not in available for key in column_keys)
+        ):
+            raise ValueError("Invalid result column selection.")
+        return [available[key].model_copy() for key in column_keys]
+
+    def stage(
+        self, result_id: str, column_keys: list[str], *, title: str | None = None
+    ) -> TableAttachment:
+        columns = self.select(result_id, column_keys)
+        identity = (result_id, tuple(column_keys), title)
+        if identity in self._staged:
+            return self._staged[identity].model_copy(deep=True)
+        try:
+            table = self.attach(result_id, columns, title=title)
+            if len(self._staged) >= min(self.max_results, MAX_TABLES):
+                raise ValueError("Request attachment count exceeded.")
+            validate_table_bytes([*self._staged.values(), table], self.max_bytes)
+        except ValueError as exc:
+            raise ResultTooLargeError(
+                "Table attachments exceed response limits."
+            ) from exc
+        self._staged[identity] = table
+        return table.model_copy(deep=True)
+
+    def discard(self, result_id: str) -> None:
+        self._results.pop(result_id, None)
+
+    def clear(self) -> None:
+        self._results.clear()
+        self._staged.clear()
+
     def attachments(self) -> list[TableAttachment]:
-        tables = [self.attach(key, value[0]) for key, value in self._results.items()]
+        tables = [table.model_copy(deep=True) for table in self._staged.values()]
         validate_table_bytes(tables, self.max_bytes)
         return tables
