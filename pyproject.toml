@@ -11,7 +11,7 @@ dependencies = [
     "langchain-google-genai>=4.4.2",
     "langgraph>=1.2.15",
     "langgraph-checkpoint>=4.3.0",
-    "pglast==7.21",
+    "pglast==8.7",
     "psycopg[binary]>=3.3.6",
     "pydantic>=2.14.1",
     "pydantic-settings>=2.15.0",
