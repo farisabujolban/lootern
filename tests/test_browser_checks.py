@@ -62,6 +62,26 @@ def test_import_and_lifespan_never_load_developer_configuration(
         assert client.post("/__fixture/reset", json={"mode": "error-once"}).is_success
         assert client.post("/api/chat", json={"message": "Error"}).status_code == 502
         assert client.post("/api/chat", json={"message": "Retry"}).status_code == 200
+        assert client.post(
+            "/__fixture/reset", json={"mode": "tables", "memory": True}
+        ).is_success
+        created = client.post("/api/conversations", json={}).json()
+        headers = {"Authorization": "Bearer " + created["capability"]}
+        tables = client.post(
+            "/api/chat",
+            headers=headers,
+            json={
+                "message": "Tables",
+                "conversation_id": created["conversation_id"],
+                "submission_id": "00000000-0000-4000-8000-000000000001",
+                "expected_revision": 0,
+            },
+        )
+        assert tables.status_code == 200 and len(tables.json()["tables"]) == 2
+        snapshot = client.get(
+            "/api/conversations/" + created["conversation_id"], headers=headers
+        )
+        assert len(snapshot.json()["turns"][0]["tables"]) == 2
     assert not any(
         key.startswith(("POSTGRES", "GOOGLE", "GEMINI", "CHAT_", "LOOTERN_"))
         for key in runner.server_environment()

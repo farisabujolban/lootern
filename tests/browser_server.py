@@ -12,6 +12,7 @@ from app.contracts import AppError, ToolActivity
 from app.factory import create_app
 from app.model_execution import ExecutionControl
 from app.security import GrammarAssets, application_page
+from app.settings import Settings
 from app.table_attachments import ResultRegistry, TableAttachment, TableColumn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
@@ -49,6 +50,8 @@ class SyntheticService:
 
 class SyntheticTableService(ChatService):
     def __init__(self) -> None:
+        # Typed defaults only: fixture construction must never read dotenv or credentials.
+        self.settings = Settings.model_construct()
         self.calls: list[str] = []
 
     async def answer_with_activity(
