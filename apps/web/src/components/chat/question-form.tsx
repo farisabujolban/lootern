@@ -10,24 +10,29 @@ import {
 
 type QuestionFormProps = {
     message: string
+    context?: string
     pending: boolean
+    disabled?: boolean
     onMessageChange: (message: string) => void
     onSubmit: FormEventHandler<HTMLFormElement>
 }
 
 export function QuestionForm({
     message,
+    context = 'Each question is independent.',
     pending,
+    disabled = false,
     onMessageChange,
     onSubmit,
 }: QuestionFormProps) {
+    const blocked = pending || disabled
     const [grammarControls, setGrammarControls] =
         useState<HTMLDivElement | null>(null)
     return (
         <form
             className="shrink-0"
             onSubmit={(event) => {
-                if (pending || !message.trim() || message.length > 4000) {
+                if (blocked || !message.trim() || message.length > 4000) {
                     event.preventDefault()
                     return
                 }
@@ -49,7 +54,7 @@ export function QuestionForm({
                     onChange={onMessageChange}
                     grammar={{ enabled: true }}
                     grammarControlsContainer={grammarControls}
-                    disabled={pending}
+                    disabled={blocked}
                     required
                 />
                 <InputGroupAddon
@@ -58,14 +63,14 @@ export function QuestionForm({
                 >
                     <div className="flex min-w-0 flex-col items-start gap-1">
                         <div ref={setGrammarControls} />
-                        <ModelSelector disabled={pending} />
+                        <ModelSelector disabled={blocked} />
                     </div>
                     <InputGroupButton
                         className="h-9 shrink-0 cursor-pointer rounded-lg px-3"
                         variant="default"
                         size="sm"
                         disabled={
-                            pending || !message.trim() || message.length > 4000
+                            blocked || !message.trim() || message.length > 4000
                         }
                         type="submit"
                     >
@@ -77,7 +82,7 @@ export function QuestionForm({
                 id="question-context"
                 className="mt-2 px-1 text-xs text-muted-foreground"
             >
-                Each question is independent.
+                {context}
             </p>
         </form>
     )

@@ -14,6 +14,15 @@ _ = (
     dynamic.app_error,
     dynamic.unexpected_error,
     dynamic.chat,
+    dynamic.create_conversation,
+    dynamic.get_conversation,
+    dynamic.delete_conversation,
+    # LangGraph dispatches these saver overrides through its checkpoint protocol.
+    dynamic.put,
+    dynamic.put_writes,
+    # Pydantic serializes conversation timestamps into HTTP/checkpoint records.
+    dynamic.answer_at,
+    dynamic.expires_at,
     dynamic.health,
     # FastAPI registers the OAuth redirect callback in app/security.py.
     dynamic.oauth_redirect,
@@ -46,6 +55,7 @@ _ = (
     dynamic.nullable,
     dynamic.definition,
     dynamic.nonblank,
+    dynamic.omitted_conversation_fields,
     dynamic.settings_customise_sources,
     dynamic.env_settings,
     dynamic.dotenv_settings,

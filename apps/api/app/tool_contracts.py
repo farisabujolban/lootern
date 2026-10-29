@@ -161,6 +161,7 @@ class ToolError(ToolModel):
     code: Literal[
         "invalid_arguments",
         "schema_unavailable",
+        "schema_required",
         "sql_rejected",
         "query_error",
         "database_timeout",

@@ -1,13 +1,14 @@
+import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Annotated, Any, Protocol, cast
 from uuid import uuid4
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.datastructures import MutableHeaders
@@ -21,9 +22,14 @@ from .contracts import (
     AppError,
     ChatRequest,
     ChatResponse,
+    ConversationChatRequest,
+    ConversationCreated,
+    ConversationSnapshot,
+    CreateConversation,
     ErrorDetail,
     ToolActivity,
 )
+from .conversations import DEFAULT_LIMITS, Conversations, MemoryLimits
 from .security import (
     SECURITY_HEADERS,
     GrammarAssets,
@@ -35,6 +41,15 @@ from .settings import ROOT, Settings
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
 logging.getLogger("app").setLevel(logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+CapabilityHeader = Annotated[
+    str | None,
+    Header(
+        alias="Authorization",
+        description="Bearer capability returned only when creating this conversation.",
+    ),
+]
 
 
 class AnswerService(Protocol):
@@ -50,30 +65,61 @@ async def lifespan(
     if app.state.service is None:
         try:
             settings = Settings.load()
+            if app.state.memory_enabled is None:
+                app.state.memory_enabled = settings.conversation_memory
             app.state.service = ChatService(settings)
             logger.info("agent_configured model=%s", settings.model)
         except (ValueError, AppError):
             if require_web_assets:
                 raise
             logger.warning("configuration_unavailable: run setup and configure .env")
-    yield
+    if (
+        isinstance(app.state.service, ChatService)
+        and app.state.conversations.limits is DEFAULT_LIMITS
+    ):
+        app.state.conversations.limits = app.state.service.settings.memory_limits()
+        app.state.conversations.saver.max_bytes = (
+            app.state.conversations.limits.checkpoint_bytes
+        )
+    if app.state.memory_enabled is None:
+        app.state.memory_enabled = (
+            isinstance(app.state.service, ChatService)
+            and app.state.service.settings.conversation_memory
+        )
+    sweeper = asyncio.create_task(app.state.conversations.sweep())
+    try:
+        yield
+    finally:
+        sweeper.cancel()
+        await asyncio.gather(sweeper, return_exceptions=True)
+        await app.state.conversations.close()
 
 
 def error_response(request: Request, error: AppError) -> JSONResponse:
+    logger.info(
+        "request_failed attempt_id=%s code=%s", request.state.request_id, error.code
+    )
     body = ApiError(
-        request_id=request.state.request_id,
+        current_revision=error.current_revision,
+        request_id=error.request_id or request.state.request_id,
         error=ErrorDetail(
             code=error.code, message=error.message, retryable=error.retryable
         ),
     )
     # Unexpected errors are rendered outside user middleware by Starlette.
-    headers = {**SECURITY_HEADERS, "X-Request-ID": request.state.request_id}
+    headers = {
+        **SECURITY_HEADERS,
+        "X-Request-ID": body.request_id,
+        "Cache-Control": "no-store",
+    }
     if isinstance(error, AdmissionError):
         headers["Cache-Control"] = "no-store"
         if error.retry_after is not None:
             headers["Retry-After"] = str(error.retry_after)
         logger.info("admission_rejected id=%s code=%s", body.request_id, error.code)
-    return JSONResponse(body.model_dump(), status_code=error.status, headers=headers)
+    return JSONResponse(
+        body.model_dump(exclude_none=True), status_code=error.status, headers=headers
+    )
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -121,7 +167,9 @@ class RequestContext:
                 headers = MutableHeaders(scope=message)
                 for name, value in SECURITY_HEADERS.items():
                     headers.setdefault(name, value)
-                headers["X-Request-ID"] = request.state.request_id
+                headers.setdefault("X-Request-ID", request.state.request_id)
+                if request.url.path.startswith(("/api/chat", "/api/conversations")):
+                    headers["Cache-Control"] = "no-store"
                 logger.info(
                     "request id=%s status=%d duration_ms=%d",
                     request.state.request_id,
@@ -131,12 +179,59 @@ class RequestContext:
             await send(message)
 
         try:
-            if request.method == "POST" and request.url.path == "/api/chat":
+            if request.url.path.startswith(("/api/chat", "/api/conversations")):
                 self.admission.check_rate(
                     request.client.host if request.client else "unknown"
                 )
         except AdmissionError as exc:
             await error_response(request, exc)(scope, receive, send_response)
+        else:
+            await self.dispatch_body(request, scope, receive, send_response)
+
+    async def dispatch_body(
+        self, request: Request, scope: Scope, receive: Receive, send_response: Send
+    ) -> None:
+        if request.method in {
+            "POST",
+            "PUT",
+            "PATCH",
+        } and request.url.path.startswith("/api/"):
+            chunks: list[bytes] = []
+            size = 0
+            while True:
+                part = await receive()
+                if part["type"] == "http.disconnect":
+                    return
+                chunk = part.get("body", b"")
+                size += len(chunk)
+                if size > 65536:
+                    await error_response(
+                        request,
+                        AppError(
+                            "invalid_request",
+                            "Request body exceeds 64 KiB.",
+                            422,
+                            False,
+                        ),
+                    )(scope, receive, send_response)
+                    return
+                chunks.append(chunk)
+                if not part.get("more_body", False):
+                    break
+            delivered = False
+
+            async def buffered_receive() -> Message:
+                nonlocal delivered
+                if not delivered:
+                    delivered = True
+                    return {
+                        "type": "http.request",
+                        "body": b"".join(chunks),
+                        "more_body": False,
+                    }
+                return await receive()
+
+            await self.app(scope, buffered_receive, send_response)
         else:
             await self.app(scope, receive, send_response)
 
@@ -149,6 +244,8 @@ def create_app(
     enable_docs: bool = False,
     admission_settings: AdmissionSettings | None = None,
     clock: Callable[[], float] = time.monotonic,
+    memory_enabled: bool | None = None,
+    memory_limits: MemoryLimits = DEFAULT_LIMITS,
 ) -> FastAPI:
     dist = web_dist or ROOT / "apps" / "web" / "dist"
 
@@ -161,6 +258,9 @@ def create_app(
         lifespan=partial(lifespan, dist=dist, require_web_assets=require_web_assets),
     )
     app.state.service = service
+    app.state.memory_enabled = memory_enabled
+    conversations = Conversations(clock=clock, limits=memory_limits)
+    app.state.conversations = conversations
     admission = Admission(admission_settings or AdmissionSettings(), clock)
     app.state.admission = admission
 
@@ -170,48 +270,8 @@ def create_app(
     if enable_docs:
         register_documentation(app)
 
-    @app.post(
-        "/api/chat",
-        response_model=ChatResponse,
-        operation_id="chat",
-        responses={
-            **{status: {"model": ApiError} for status in (422, 500, 502, 503, 504)},
-            429: {
-                "model": ApiError,
-                "description": "Client rate or concurrent-run limit exhausted.",
-                "headers": {
-                    "Retry-After": {
-                        "description": "Optional seconds until rate budget is available; "
-                        "absent for concurrency rejections.",
-                        "schema": {"type": "integer", "minimum": 1},
-                    }
-                },
-            },
-        },
-    )
-    async def chat(body: ChatRequest, request: Request) -> ChatResponse:
-        service = cast(AnswerService | None, request.app.state.service)
-        if service is None:
-            raise AppError(
-                "configuration_unavailable",
-                "Run db:setup and configure GOOGLE_API_KEY.",
-                503,
-                False,
-            )
-        activity: list[ToolActivity] = []
-        with admission.run_slot():
-            if isinstance(service, ChatService):
-                answer, limitations, activity = await service.answer_with_activity(
-                    body.message
-                )
-            else:
-                answer, limitations = await service.answer(body.message), [LIMITATION]
-        return ChatResponse(
-            request_id=request.state.request_id,
-            answer=answer,
-            limitations=limitations,
-            tool_calls=activity,
-        )
+    register_chat_routes(app, admission, conversations)
+    register_conversation_routes(app, conversations)
 
     @app.get("/health", include_in_schema=False)
     async def health() -> JSONResponse:
@@ -235,3 +295,186 @@ def create_app(
     if (dist / "assets").is_dir():
         app.mount("/assets", GrammarAssets(directory=dist / "assets"), name="assets")
     return app
+
+
+def require_memory(app: FastAPI) -> None:
+    if not app.state.memory_enabled:
+        raise AppError(
+            "conversation_memory_disabled",
+            "Conversation memory is disabled.",
+            503,
+            False,
+        )
+
+
+def register_chat_routes(
+    app: FastAPI, admission: Admission, conversations: Conversations
+) -> None:
+    @app.post(
+        "/api/chat",
+        response_model=ChatResponse,
+        response_model_exclude_none=True,
+        operation_id="chat",
+        responses={
+            **{
+                status: {"model": ApiError}
+                for status in (404, 409, 422, 500, 502, 503, 504)
+            },
+            429: {
+                "model": ApiError,
+                "description": "Client rate or concurrent-run limit exhausted.",
+                "headers": {
+                    "Retry-After": {
+                        "description": "Optional seconds until rate budget is available; "
+                        "absent for concurrency rejections.",
+                        "schema": {"type": "integer", "minimum": 1},
+                    }
+                },
+            },
+        },
+    )
+    async def chat(
+        body: ChatRequest,
+        request: Request,
+        response: Response,
+        authorization: CapabilityHeader = None,
+    ) -> ChatResponse:
+        service = cast(AnswerService | None, request.app.state.service)
+
+        async def run(message: str, history: list[tuple[str, str]]) -> ChatResponse:
+            if service is None:
+                raise AppError(
+                    "configuration_unavailable",
+                    "Run db:setup and configure GOOGLE_API_KEY.",
+                    503,
+                    False,
+                )
+            activity: list[ToolActivity] = []
+            if isinstance(service, ChatService):
+                answer, limitations, activity = await service.answer_with_activity(
+                    message, history=history
+                )
+            else:
+                answer, limitations = await service.answer(message), [LIMITATION]
+            return ChatResponse(
+                request_id=request.state.request_id,
+                answer=answer,
+                limitations=limitations,
+                tool_calls=activity,
+            )
+
+        if isinstance(body, ConversationChatRequest):
+            require_memory(app)
+            entry = await conversations.authorize(body.conversation_id, authorization)
+            result = conversations.reserve(
+                entry, body.submission_id, body.message, body.expected_revision
+            )
+            if result is None:
+                try:
+                    with admission.run_slot():
+                        result = await connected(
+                            request,
+                            conversations.execute(
+                                body.conversation_id,
+                                entry,
+                                body.submission_id,
+                                body.message,
+                                body.expected_revision,
+                                request.state.request_id,
+                                run,
+                            ),
+                        )
+                except AppError as error:
+                    conversations.remember_failure(
+                        entry,
+                        body.submission_id,
+                        body.message,
+                        body.expected_revision,
+                        error,
+                        request.state.request_id,
+                    )
+                    raise
+                finally:
+                    # The route owns the reservation through watcher cleanup.
+                    entry.busy = False
+            logger.info(
+                "conversation_outcome attempt_id=%s replay=%s revision=%d",
+                request.state.request_id,
+                result.request_id != request.state.request_id,
+                result.revision,
+            )
+            response.headers["X-Request-ID"] = result.request_id
+            return result
+        with admission.run_slot():
+            return await run(body.message, [])
+
+
+def register_conversation_routes(app: FastAPI, conversations: Conversations) -> None:
+    conversation_errors: dict[int | str, dict[str, Any]] = {
+        status: {"model": ApiError} for status in (404, 409, 422, 429, 500, 503)
+    }
+
+    @app.post(
+        "/api/conversations",
+        operation_id="createConversation",
+        status_code=201,
+        response_model=ConversationCreated,
+        responses=conversation_errors,
+    )
+    async def create_conversation(_body: CreateConversation) -> dict[str, object]:
+        require_memory(app)
+        return await conversations.create()
+
+    @app.get(
+        "/api/conversations/{identifier}",
+        operation_id="getConversation",
+        response_model=ConversationSnapshot,
+        responses=conversation_errors,
+    )
+    async def get_conversation(
+        identifier: str, authorization: CapabilityHeader = None
+    ) -> ConversationSnapshot:
+        require_memory(app)
+        entry = await conversations.authorize(identifier, authorization)
+        return conversations.snapshot(identifier, entry)
+
+    @app.delete(
+        "/api/conversations/{identifier}",
+        operation_id="deleteConversation",
+        status_code=204,
+        responses=conversation_errors,
+    )
+    async def delete_conversation(
+        identifier: str, authorization: CapabilityHeader = None
+    ) -> Response:
+        require_memory(app)
+        entry = await conversations.authorize(identifier, authorization)
+        if entry.busy:
+            raise AppError("conversation_busy", "This conversation is busy.", 409)
+        await conversations.remove(identifier, entry)
+        return Response(status_code=204)
+
+
+async def connected(request: Request, work: Awaitable[ChatResponse]) -> ChatResponse:
+    """Keep reservations until a disconnected request's task has actually ended."""
+    task = asyncio.ensure_future(work)
+
+    async def disconnect() -> None:
+        while not await request.is_disconnected():
+            await asyncio.sleep(0.1)
+
+    watcher = asyncio.create_task(disconnect())
+    try:
+        done, _pending = await asyncio.wait(
+            {task, watcher}, return_when=asyncio.FIRST_COMPLETED
+        )
+        if task in done:
+            return await task
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise AppError("request_cancelled", "The request was cancelled.", 503)
+    finally:
+        watcher.cancel()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, watcher, return_exceptions=True)

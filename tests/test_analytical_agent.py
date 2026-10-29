@@ -24,6 +24,7 @@ class ScriptedModel(SchemaModel):
     script: list[AIMessage] = Field(default_factory=list)
     observed: list[ToolMessage] = Field(default_factory=list)
     tool_choices: list[str | None] = Field(default_factory=list)
+    grounding_prompts: list[str] = Field(default_factory=list)
     explain_without_lookup: bool = False
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
@@ -31,6 +32,7 @@ class ScriptedModel(SchemaModel):
             message for message in messages if isinstance(message, ToolMessage)
         ]
         self.calls += 1
+        self.grounding_prompts.append(messages[0].text)
         self.tool_choices.append(kwargs.get("tool_choice"))
         assert {tool["function"]["name"] for tool in kwargs["tools"]} == {
             "get_database_schema",
@@ -77,6 +79,7 @@ async def test_invalid_arguments_can_be_explained_without_fabricated_success() -
     )
     result = json.loads(model.observed[0].text)
     assert not result["ok"] and result["error"]["code"] == "invalid_arguments"
+    assert "retrieved no game records" in model.grounding_prompts[-1]
 
 
 @pytest.mark.parametrize("count", [1, 9])
@@ -260,7 +263,7 @@ def test_api_explains_unsupported_questions_after_required_grounding(
 @pytest.mark.integration
 @pytest.mark.parametrize("offset", [0, -1])
 async def test_float_byte_boundary_matches_delivered_tool_message(
-    database: Settings, offset: int
+    database: Settings, offset: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import psycopg
     from app.query_tools import BYTE_LIMIT, DATA_LIMITATIONS
@@ -288,12 +291,23 @@ async def test_float_byte_boundary_matches_delivered_tool_message(
         "abs('1e-7'), abs('1e-7'), abs('1e-7') FROM public.game"
     )
     model = ScriptedModel(
-        script=[tool_call("execute_sql", {"query": query}), AIMessage(content="Done.")]
+        script=[
+            tool_call("get_database_schema", {}),
+            tool_call("execute_sql", {"query": query}),
+            AIMessage(content="Done."),
+        ]
     )
-    await analytical_answer(
-        database.model_copy(update={"tool_max_bytes": bound}), model, query
-    )
-    content = model.observed[0].text
+
+    async def bounded_dispatch(name, arguments, budget):
+        if name == "execute_sql":
+            budget.settings = budget.settings.model_copy(
+                update={"tool_max_bytes": bound}
+            )
+        return await dispatch(name, arguments, budget)
+
+    monkeypatch.setattr("app.analytical_agent.dispatch", bounded_dispatch)
+    await analytical_answer(database, model, query)
+    content = model.observed[-1].text
     result = json.loads(content)
     assert len(content.encode("utf-8")) <= bound
     if offset == 0:
@@ -359,3 +373,128 @@ def test_real_provider_adapter_retains_generated_nested_filter_schema() -> None:
         "released_from",
         "sort_by",
     } <= set(filters.properties)
+
+
+async def test_sql_requires_successful_schema_in_this_budget(monkeypatch):
+    async def unexpected(*args, **kwargs):
+        raise AssertionError("Ungrounded SQL must not reach validation or PostgreSQL")
+
+    monkeypatch.setattr("app.query_tools.validate_sql", unexpected)
+    first, second = ToolBudget(config()), ToolBudget(config())
+    first.schema_succeeded = True
+    result = await dispatch(
+        "execute_sql", {"query": "SELECT count(*) FROM public.game"}, second
+    )
+    assert not result["ok"] and result["error"]["code"] == "schema_required"
+    assert second.calls == 1
+
+
+@pytest.mark.integration
+async def test_followup_uses_fresh_database_evidence(database: Settings) -> None:
+    import psycopg
+    from langchain_core.messages import HumanMessage
+
+    class FreshModel(SchemaModel):
+        seen: list = Field(default_factory=list)
+        grounding_prompts: list[str] = Field(default_factory=list)
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            self.calls += 1
+            self.seen = list(messages)
+            self.grounding_prompts.append(messages[0].text)
+            tools = [m for m in messages if isinstance(m, ToolMessage)]
+            if not tools:
+                response = tool_call("get_database_schema", {})
+            elif len(tools) == 1:
+                response = tool_call(
+                    "execute_sql",
+                    {"query": "SELECT title FROM public.game WHERE appid = 100"},
+                )
+            else:
+                response = AIMessage(
+                    content=json.loads(tools[-1].text)["data"]["rows"][0][0]
+                )
+            return ChatResult(generations=[ChatGeneration(message=response)])
+
+    model = FreshModel()
+    service = ChatService(
+        database.model_copy(update={"analytical_tools": True}), model=model
+    )
+    first, _, _ = await service.answer_with_activity("Which game is 100?")
+    assert first == "Test Game"
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute(
+            "UPDATE public.game SET title = 'Changed title' WHERE appid = 100"
+        )
+    second, _, activity = await service.answer_with_activity(
+        "What about that one now?", [("Which game is 100?", first)]
+    )
+    assert second == "Changed title" and model.calls == 6
+    # A previous successful lookup must not give a follow-up fresh-data authority.
+    assert "retrieved no game records" in model.grounding_prompts[3]
+    assert "retrieved no game records" in model.grounding_prompts[4]
+    assert "retrieved no game records" not in model.grounding_prompts[5]
+    assert len([m for m in model.seen if isinstance(m, ToolMessage)]) == 2
+    assert any(
+        isinstance(m, HumanMessage) and m.text == "Which game is 100?"
+        for m in model.seen
+    )
+    assert [item.name for item in activity] == ["get_database_schema", "execute_sql"]
+
+
+@pytest.mark.integration
+async def test_recalled_price_is_retrieved_again_before_answering(
+    database: Settings,
+) -> None:
+    import psycopg
+
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("UPDATE public.game SET price = 19.99 WHERE appid = 100")
+    model = ScriptedModel(
+        script=[
+            tool_call("get_database_schema", {}),
+            AIMessage(content="The stored price is 14.99."),
+            tool_call(
+                "execute_sql",
+                {"query": "SELECT price FROM public.game WHERE appid = 100"},
+            ),
+            AIMessage(content="The stored price is 19.99; current pricing is unknown."),
+        ]
+    )
+    answer = await analytical_answer(
+        database.model_copy(update={"analytical_tools": True}),
+        model,
+        "What is that game's current price?",
+        history=[("Find Test Game's price", "The stored price is 14.99.")],
+    )
+    assert "19.99" in answer and "14.99" not in answer
+    assert model.calls == 4
+    assert "19.99" in model.observed[-1].text
+
+
+async def test_recalled_price_repair_obeys_model_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def schema_only(*_args, **_kwargs):
+        return {
+            "ok": True,
+            "data": {"tables": []},
+            "metadata": {"limitations": []},
+        }
+
+    monkeypatch.setattr("app.analytical_agent.dispatch", schema_only)
+    model = ScriptedModel(
+        script=[
+            tool_call("get_database_schema", {}),
+            AIMessage(content="The stored price is 14.99."),
+        ]
+    )
+    with pytest.raises(AppError) as caught:
+        await analytical_answer(
+            config(agent_model_calls=3),
+            model,
+            "What is that game's price?",
+            history=[("Find its price", "Its price is 14.99.")],
+        )
+    assert caught.value.code == "execution_limit" and not caught.value.retryable
+    assert model.calls == 3

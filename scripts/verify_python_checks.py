@@ -37,8 +37,8 @@ def main() -> None:
     with TemporaryDirectory(prefix="quality_probe_", dir=ROOT / "apps/api/app") as temp:
         fixture = Path(temp) / "probe.py"
         fixture.write_text(
-            "from app.contracts import ChatRequest\n\n"
-            'request = ChatRequest(message="schema")\n'
+            "from app.contracts import StatelessChatRequest\n\n"
+            'request = StatelessChatRequest(message="schema")\n'
         )
         require_result(run_tool("mypy", str(fixture)), 0)
         require_result(run_tool("deptry", ".", "--no-ansi"), 0)
@@ -48,8 +48,8 @@ def main() -> None:
         require_result(run_tool("ruff", "check", str(fixture)), 1, ("PTH118",))
 
         fixture.write_text(
-            "from app.contracts import ChatRequest\n"
-            "request = ChatRequest(message=123)\n"
+            "from app.contracts import StatelessChatRequest\n"
+            "request = StatelessChatRequest(message=123)\n"
             "def unchecked():\n"
             '    count: int = "invalid"\n'
         )

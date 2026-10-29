@@ -268,6 +268,7 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
                     budget.settings, budget, statement, values, analytical=False
                 )
             if isinstance(validated, SqlInput):
+                require_schema(budget)
                 await validate_sql(validated.query, budget)
                 return await retrieve(
                     budget.settings, budget, validated.query, None, analytical=True
@@ -289,7 +290,11 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
             return result
 
         result = await asyncio.wait_for(run(), budget.remaining())
-        return serialized(result)
+        output = serialized(result)
+        budget.schema_succeeded = budget.schema_succeeded or (
+            name == "get_database_schema" and output["ok"]
+        )
+        return output
     except asyncio.TimeoutError as exc:
         raise AppError(
             "execution_limit", "The execution deadline was reached.", 504, False
@@ -303,4 +308,14 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
                     {"code": exc.code, "message": exc.message}
                 )
             )
+        )
+
+
+def require_schema(budget: ToolBudget) -> None:
+    if not budget.schema_succeeded:
+        raise AppError(
+            "schema_required",
+            "Inspect the schema successfully before analytical SQL.",
+            422,
+            False,
         )

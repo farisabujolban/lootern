@@ -51,7 +51,12 @@
         "POSTGRES_USER",
         "POSTGRES_PASSWORD",
         "LOOTERN_READER_USER",
-        "LOOTERN_READER_PASSWORD"
+        "LOOTERN_READER_PASSWORD",
+        "GOOGLE_API_KEY",
+        "GEMINI_API_KEY",
+        "LOOTERN_REQUIRE_WEB_BUILD",
+        "LOOTERN_ANALYTICAL_TOOLS",
+        "LOOTERN_CONVERSATION_MEMORY"
       ]
     },
     "test:coverage": {
@@ -66,7 +71,12 @@
         "POSTGRES_USER",
         "POSTGRES_PASSWORD",
         "LOOTERN_READER_USER",
-        "LOOTERN_READER_PASSWORD"
+        "LOOTERN_READER_PASSWORD",
+        "GOOGLE_API_KEY",
+        "GEMINI_API_KEY",
+        "LOOTERN_REQUIRE_WEB_BUILD",
+        "LOOTERN_ANALYTICAL_TOOLS",
+        "LOOTERN_CONVERSATION_MEMORY"
       ]
     }
   }

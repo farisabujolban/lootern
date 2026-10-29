@@ -8,7 +8,8 @@ import psycopg
 import pytest
 from app.contracts import AppError
 from app.database import read_session
-from app.query_tools import dispatch, retrieve, search_statement
+from app.query_tools import dispatch as raw_dispatch
+from app.query_tools import retrieve, search_statement
 from app.settings import Settings
 from app.tool_contracts import SearchInput
 from app.tool_limits import ToolBudget
@@ -42,6 +43,20 @@ def catalog(database: Settings) -> Settings:
         owner.execute("INSERT INTO public.category VALUES ('Single-player')")
         owner.execute("INSERT INTO public.game_category VALUES (1,'Single-player')")
     return database
+
+
+async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str, Any]:
+    if name == "execute_sql":
+        # Byte-boundary tests limit the SQL envelope separately from the complete schema.
+        settings = budget.settings
+        budget.settings = settings.model_copy(update={"tool_max_bytes": 65536})
+        try:
+            schema = await raw_dispatch("get_database_schema", {}, budget)
+        finally:
+            budget.settings = settings
+        if not schema["ok"]:
+            return schema
+    return await raw_dispatch(name, arguments, budget)
 
 
 async def search(settings: Settings, **arguments: Any) -> dict[str, Any]:

@@ -1,6 +1,9 @@
 """Bounded LangChain tool loop for the opt-in analytical capability."""
 
 import asyncio
+import json
+import re
+from decimal import Decimal
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -25,7 +28,7 @@ DESCRIPTIONS = {
     "execute_sql": "Execute one read-only analytical SELECT within SQL policy v1, at most 16384 UTF-8 bytes. Use explicitly public-qualified physical tables. Supports joins, nonrecursive CTEs, aggregates, simple arithmetic and comparisons. No writes, recursive CTEs, windows, custom functions or system catalogs. Decimal cells are exact strings; dates are ISO strings.",
 }
 SYSTEM_PROMPT = (
-    "You are Lootern's database assistant. Use only tool evidence for game facts. "
+    "You are Lootern's database assistant. Use only successful tools from this submission as evidence for game facts. Prior answers provide references only. "
     "Call a tool before answering, including when explaining unsupported questions. "
     "Inspect the schema before writing analytical SQL. Use search_games for title searches. "
     "Answer in concise plain text. Explain tool failures and limitations honestly. "
@@ -34,8 +37,12 @@ SYSTEM_PROMPT = (
     "Missing values stay unknown; never replace them with zero. Use count-pair review "
     "percentages only with a nonzero denominator and report the counts. Monthly trends "
     "require adjacent calendar months and known values; zero baselines have no percent change. "
-    "Snapshot prices/reviews cannot establish historical trends. Do not infer currency, "
-    "free-to-play status, DLC relationships, similarity or rankings. "
+    "Snapshot prices/reviews cannot establish historical trends. Never describe stored "
+    "snapshot prices as current prices: their observation dates are unknown. "
+    "When asked for a current price, explain this limit. Quote a numeric stored price "
+    "only if search_games or execute_sql successfully retrieved it in this submission; "
+    "schema metadata and previous answers do not establish a game's price. "
+    "Do not infer currency, free-to-play status, DLC relationships, similarity or rankings. "
     + " ".join(DATA_LIMITATIONS)
 )
 
@@ -51,11 +58,59 @@ def retain_limitations(result: dict[str, Any], limitations: list[str]) -> None:
             limitations.append(limitation)
 
 
+def grounding_prompt(data_retrieved: bool) -> str:
+    if data_retrieved:
+        return SYSTEM_PROMPT
+    return (
+        SYSTEM_PROMPT
+        + " This submission has retrieved no game records. Schema metadata "
+        "does not provide game prices. Do not include numeric game prices "
+        "from previous answers. Call search_games or execute_sql to retrieve "
+        "a price before quoting it, or explain the limitation without a price."
+    )
+
+
+def is_game_data(name: str, result: dict[str, Any]) -> bool:
+    return bool(result["ok"] and name in {"search_games", "execute_sql"})
+
+
+def decimal_values(text: str) -> set[Decimal]:
+    pattern = r"(?<![\w.])\d+(?:,\d{3})*\.\d+(?!\w|\.\d)"
+    return {Decimal(value.replace(",", "")) for value in re.findall(pattern, text)}
+
+
+def recalled_prices(
+    message: str, answer: str, history: list[tuple[str, str]] | None
+) -> set[Decimal]:
+    """Identify decimal prices echoed from earlier assistant answers."""
+    if not history or not re.search(
+        r"\b(?:price|prices|cost|costs)\b", message + " " + answer, re.I
+    ):
+        return set()
+    return decimal_values(" ".join(reply for _, reply in history)) & decimal_values(
+        answer
+    )
+
+
+def tool_decimal_values(name: str, result: dict[str, Any]) -> set[Decimal]:
+    if name != "execute_sql" or not result["ok"]:
+        return set()
+    return decimal_values(json.dumps(result["data"]["rows"]))
+
+
+def validate_final(response: AIMessage, completed: int) -> None:
+    if not completed or not response.text.strip() or len(response.text) > 12000:
+        raise AppError(
+            "invalid_agent_result", "The model returned no grounded answer.", 502, False
+        )
+
+
 async def analytical_answer(
     settings: Settings,
     model: BaseChatModel,
     message: str,
     *,
+    history: list[tuple[str, str]] | None = None,
     limitations: list[str] | None = None,
     activity: list[ToolActivity] | None = None,
 ) -> str:
@@ -75,12 +130,17 @@ async def analytical_answer(
     ]
     bound = model.bind_tools(schemas)
     grounding = model.bind_tools(schemas, tool_choice="required")
-    messages: list[BaseMessage] = [SystemMessage(SYSTEM_PROMPT), HumanMessage(message)]
+    messages: list[BaseMessage] = [SystemMessage(SYSTEM_PROMPT)]
+    messages.extend(history_messages(history))
+    messages.append(HumanMessage(message))
 
     async def run() -> str:
         completed = 0
+        data_retrieved = False
+        fresh_prices: set[Decimal] = set()
         for _ in range(settings.agent_model_calls):
             budget.remaining()
+            messages[0] = SystemMessage(grounding_prompt(data_retrieved))
             response = await (bound if completed else grounding).ainvoke(messages)
             if not isinstance(response, AIMessage):
                 raise AppError(
@@ -100,20 +160,21 @@ async def analytical_answer(
                     False,
                 )
             if not response.tool_calls:
-                if (
-                    not completed
-                    or not response.text.strip()
-                    or len(response.text) > 12000
-                ):
-                    raise AppError(
-                        "invalid_agent_result",
-                        "The model returned no grounded answer.",
-                        502,
-                        False,
+                validate_final(response, completed)
+                if recalled_prices(message, response.text, history) - fresh_prices:
+                    messages.append(
+                        HumanMessage(
+                            "That answer repeats a price from history without fresh game "
+                            "records. Retrieve it with search_games or execute_sql before "
+                            "quoting it, or explain the limitation without a numeric price."
+                        )
                     )
+                    continue
                 return response.text
             for call in response.tool_calls:
                 result = await dispatch(call["name"], call["args"], budget)
+                data_retrieved = data_retrieved or is_game_data(call["name"], result)
+                fresh_prices.update(tool_decimal_values(call["name"], result))
                 tool_activity.append(
                     describe_tool_activity(call["name"], call["args"], result)
                 )
@@ -135,3 +196,11 @@ async def analytical_answer(
         raise AppError(
             "execution_limit", "The execution deadline was reached.", 504, False
         ) from exc
+
+
+def history_messages(history: list[tuple[str, str]] | None) -> list[BaseMessage]:
+    return [
+        item
+        for question, answer in history or []
+        for item in (HumanMessage(question), AIMessage(answer))
+    ]

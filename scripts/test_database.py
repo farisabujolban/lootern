@@ -117,6 +117,8 @@ def main() -> int:
             "GOOGLE_API_KEY": "",
             "GEMINI_API_KEY": "",
             "LOOTERN_REQUIRE_WEB_BUILD": "0",
+            "LOOTERN_ANALYTICAL_TOOLS": "false",
+            "LOOTERN_CONVERSATION_MEMORY": "false",
             "LANGSMITH_TRACING": "false",
             "LANGCHAIN_TRACING_V2": "false",
         }

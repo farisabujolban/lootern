@@ -25,6 +25,7 @@ class BrowserAdmissionSettings(AdmissionSettings):
 
 
 class Scenario(BaseModel):
+    memory: bool = False
     mode: Literal["success", "pending", "error-once", "long"] = "success"
 
 
@@ -57,6 +58,9 @@ def fixture_app(dist: Path) -> FastAPI:
     async def reset(scenario: Scenario) -> dict[str, bool]:
         if app.state.admission.active_runs:
             raise HTTPException(409, "A request is still active.")
+        for identifier, entry in list(app.state.conversations.entries.items()):
+            await app.state.conversations.remove(identifier, entry)
+        app.state.memory_enabled = scenario.memory
         app.state.service = SyntheticService(scenario.mode)
         app.state.admission.clients.clear()
         return {"reset": True}

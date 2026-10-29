@@ -9,7 +9,8 @@ of completed behavior.
 ## Current implementation and boundaries
 
 React, FastAPI, a LangChain AI agent, and Psycopg connect to the normal PostgreSQL
-database. The app supports schema inspection, empty history, and Markdown
+database. The app supports schema inspection, opt-in ephemeral server-owned
+conversation memory, empty client history, and Markdown
 answer rendering. An opt-in mode adds typed game search, validated analytical SQL,
 and bounded multi-tool orchestration. Root Alembic configuration implements the
 [agreed ER diagram](../diagrams/README.md#full-proposed-diagram). Setup and migration commands are explicit and load no sample games.
@@ -28,7 +29,7 @@ source as historical records.
 
 | Document | What it owns |
 | --- | --- |
-| [Chat application](chat-application.md) | Request flow, API/UI behavior, reusable local grammar input, tools, execution limits, settings, generated types, delivery, optional local Semgrep analysis, and optional local ZAP baseline scanning. |
+| [Chat application](chat-application.md) | Request flow, API/UI behavior, reusable local grammar input, tools, execution limits, settings, generated types, server-owned conversation checkpoints, delivery, optional local Semgrep analysis, and optional local ZAP baseline scanning. |
 | [Integration and database access](database-access.md) | Application schema, restricted access, migration history, and test boundaries. |
 | [Catalog import](catalog-import.md) | March field mappings, loader failures, joins, and first-import validation. |
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |
@@ -59,6 +60,7 @@ setup and check commands.
 | [011](../decisions/011-unmatched-player-appids.md) | Exclude unmatched monthly observations from PostgreSQL and preserve the original CSV. |
 | [012](../decisions/012-browser-accessibility-testing.md) | Use Playwright and axe for maintained browser and accessibility verification. |
 | [013](../decisions/013-validate-analytical-sql-with-pglast.md) | Validate analytical SQL with pglast and an application allowlist before restricted execution. |
+| [014](../decisions/014-server-owned-conversation-checkpoints.md) | Keep conversation state on the server with bounded in-memory checkpoints; enabled in the supported 512 MiB single-worker Compose deployment. |
 
 ADR 012 records the selected strategy. Its
 [implementation design](frontend-analysis.md#browser-accessibility-and-performance-verification)
@@ -74,6 +76,12 @@ and rollout. Search and analytical SQL are implemented in an opt-in mode; every 
 SQL call requires validation and effective-permission checks. The schema-only
 agent remains the default. The driver,
 framework, and maintenance choices in earlier ADRs are unchanged.
+
+ADR 014 replaces the browser-managed-history proposal with server-owned,
+restart-ephemeral checkpoints. The [conversation design](chat-application.md#chat-contract-and-conversation-state)
+specifies both agent paths, access, retention, retries, and rollout. Current
+requests remain stateless unless `LOOTERN_CONVERSATION_MEMORY=true`; the supported
+local Compose deployment enables this setting under a 512 MiB app limit.
 
 ## Decision tracking
 
