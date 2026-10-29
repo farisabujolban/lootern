@@ -12,7 +12,10 @@ React, FastAPI, a LangChain AI agent, and Psycopg connect to the normal PostgreS
 database. The app supports schema inspection, opt-in ephemeral server-owned
 conversation memory, empty client history, and Markdown
 answer rendering. An opt-in mode adds typed game search, validated analytical SQL,
-and bounded multi-tool orchestration. Root Alembic configuration implements the
+and bounded multi-tool orchestration. Its optional `display_table` tool selects
+columns from current-request results; only selected tables accompany completed
+text answers and snapshots. The [table contract](chat-application.md#table-attachments)
+owns references, selection, publication, and limits. Root Alembic configuration implements the
 [agreed ER diagram](../diagrams/README.md#full-proposed-diagram). Setup and migration commands are explicit and load no sample games.
 
 The [chat design](chat-application.md) covers the API, admission, settings, and

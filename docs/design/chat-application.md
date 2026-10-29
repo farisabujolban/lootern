@@ -50,7 +50,8 @@ limitations share the conversation scrollbar. Its checks validate utility classe
 and formatting, including class lists in `cn()` and `cva()`.
 
 The schema-only agent remains the default. `LOOTERN_ANALYTICAL_TOOLS=true`
-selects implemented typed schema/search/SQL tools and the bounded LangChain loop.
+selects implemented typed schema/search/SQL tools, optional `display_table`
+presentation, and the bounded LangChain loop.
 Analytical SQL additionally checks effective access on every new connection.
 Durable conversation archives and the March loader remain future work.
 The app runs in one FastAPI/React image under ADR 010. Root Alembic revisions
@@ -138,21 +139,57 @@ and timezone conversions. Numbers outside JavaScript's safe numeric range are
 rejected to avoid silently changing values in the browser.
 
 [ResultRegistry](../../apps/api/app/table_attachments.py) belongs to one request's
-`ToolBudget`. Successful search and SQL dispatch retain a validated copy of the
-already-returned scalar data. SQL columns use positional keys (`c0`, `c1`, ...)
-so duplicate aliases retain their original values and ordering. The helper
-`retain_table_result` returns the request-scoped result ID. `ResultRegistry.attach`
-accepts that ID and selected `TableColumn` definitions, rejects foreign or unknown
-IDs and invalid or repeated keys, and copies values in selection order. It never
-runs SQL. IDs remain stable across repeated selections and conversation replay.
-Result IDs and registry contents are not sent to the model or checkpointed.
+`ToolBudget`. Successful search and SQL dispatch retain one validated copy of the
+returned scalar data. The model receives the analytical data and a typed
+`metadata.table_result` reference containing `result_id` and ordered selectable
+`columns`, each with `key` and `label`. Search uses Game field keys. SQL uses
+positional keys (`c0`, `c1`, ...) so repeated aliases stay distinguishable.
+Schema results, failures, and display acknowledgments advertise no query result.
+The reference and descriptors count toward the complete tool-envelope byte bound.
+Retrieval allocates them before accepting rows and reserves the truncation
+annotation. Dispatch validates the final envelope before retaining the result;
+if later envelope validation fails, it removes the retained entry.
 
-For this initial implementation, the server selects all columns from each
-successful search/SQL result and publishes attachments after the analytical loop
-returns a valid answer. There is no `display_table` agent tool, prompt change,
-structured model response, or durable result store. Schema-only answers remain
-text-only. An invalid or oversized attachment prevents publication; failed runs
-publish neither text nor tables.
+The internal `display_table(result_id, column_keys, title?)` tool selects an
+optional table. Its strict Pydantic model rejects extra fields, wrong types,
+empty/repeated/invalid keys, more than 32 keys, and supplied blank titles. Titles
+have 1 to 200 characters; other title text is preserved exactly. Rows, SQL,
+labels, formats, ownership, and attachment IDs are not accepted arguments.
+Unknown, foreign, expired, and previous-turn IDs return the same safe
+`invalid_arguments` failure, as do unknown columns. The registry resolves the
+retained authoritative column definitions, preserving labels and formats, then
+calls `ResultRegistry.attach` to copy selected cells in the requested order.
+Presentation executes no database query and retains no second query result.
+
+The dispatcher reserves a tool slot before validating every display attempt.
+It validates the candidate and complete prospective attachment array before
+staging. A capacity failure returns `result_too_large` without changing staging;
+the model may revise its selection while time and calls remain. Exact repeats
+of the result ID, ordered keys, and optional title return the same attachment ID
+and occupy one staging entry. Omitted and null titles are equivalent. A title
+or order change creates a distinct presentation. The same title-aware canonical
+identity drives attachment hashing and deduplication. Duplicates consume a tool
+slot but do not consume extra attachment capacity.
+
+A successful display returns only `data.attachment_id` with `ok: true` and
+metadata `{returned_rows: null, truncated: false, limitations: []}`. It repeats
+no rows or query payload. Existing query limitations stay in the response and
+`query_truncated` stays on the attachment. The analytical loop must still produce
+a valid nonempty text answer. Only explicitly staged tables publish, in first
+successful-call order. A query without a display call yields no attachment;
+schema-only answers also remain text-only.
+
+After final-answer validation, the loop copies staged tables to route-local
+attachments. `ChatResponse` validates the complete response, then the conversation
+wrapper validates and commits the completed turn under
+[ADR 014](../decisions/014-server-owned-conversation-checkpoints.md). Pending
+acknowledgments never publish to the browser. Invalid final output, provider
+failure, exhaustion, timeout/cancellation, response validation failure, or
+checkpoint-capacity failure publishes nothing from that attempt. Existing failed
+thread cleanup preserves the prior completed snapshot. The loop discards retained
+results and staging on every exit. Completed snapshots store attachment IDs and
+payloads directly; replay never regenerates them or depends on a live registry.
+There is no durable or cross-request result reuse.
 
 Limits are eight tables per response, 32 columns per table, 50 rows per table,
 and 64 KiB of compact UTF-8 JSON across the complete attachments array, including
@@ -164,6 +201,12 @@ Object key ordering does not affect size. Python's `json.dumps` must not be used
 for this limit because values such as `1e-6`, `1.0`, and negative zero have
 different representations. The wire response and checkpoint encoding can differ;
 this limit applies to the agreed encoding of the attachment values.
+
+The model guidance makes tables optional for comparisons, supported rankings,
+or multiple records when columns help the reader. It requires current-submission
+result IDs and keys, prohibits copying rows into arguments, and requires concise
+text with truncation/missing-value explanations. Presentation does not enable
+rankings, similarity, or other analysis excluded by the analytical policy.
 
 The request registry also honors lower configured tool-call, row, and byte limits.
 Oversized results are rejected rather than silently trimming attachment cells. Existing tool row/byte
@@ -610,11 +653,13 @@ turn per-request limits into conversation-wide limits.
 Fresh evidence is per HTTP submission. Prior assistant statements supply context
 for references such as "those games", not proof of current prices, counts, or
 measurements. Require successful current search/SQL evidence for current game
-facts, and a successful current schema lookup before analytical SQL. Add a
-request-local schema-success guard at dispatch, since the current loop's prompt
-alone does not enforce schema-before-SQL. A typed tool failure can support an
-honest explanation but cannot count as successful data evidence. Preserve the
-ability to explain unsupported scope after a current tool lookup. Do not cache
+facts, and a successful current schema lookup before analytical SQL. Dispatch
+enforces a request-local schema-success guard. An attempt to schema/search/SQL
+is required before a final answer, including an
+honest failed-lookup explanation. Display attempts alone never satisfy that
+requirement, and display acknowledgments never supply price or game evidence.
+A typed database-tool failure can support an honest explanation but cannot count
+as successful data evidence. Preserve the ability to explain unsupported scope after a current tool lookup. Do not cache
 query evidence in checkpoints or let a remembered result satisfy a new lookup.
 The analytical loop retries a price answer when it repeats a decimal value from
 an earlier assistant answer without that value appearing in successful SQL rows
@@ -810,7 +855,9 @@ The request, HTTP 200 response, and error types are aliases of operation
 429 declares optional integer `Retry-After`. Received JSON remains `unknown`
 until runtime checks validate each used field. The success parser constructs
 an object checked against the generated response type, with no whole-response
-assertion. A new required response field therefore requires a parser change.
+assertion. `display_table` is included in the public activity union, frontend
+runtime allowlist, and activity labels; regenerate types when this union changes.
+A new required response field therefore requires a parser change.
 
 Static types do not reproduce runtime rules. Pydantic enforces the message's
 1 to 4000 character bounds and strips nonblank input. Whitespace-only input
@@ -949,8 +996,8 @@ contracts; no public database-tool endpoint is added.
 [ADR 013](../decisions/013-validate-analytical-sql-with-pglast.md) owns the SQL
 policy's lasting rationale and rejected alternatives. [ADR 004](../decisions/004-use-psycopg3.md)
 already selects direct Psycopg queries; [ADR 005](../decisions/005-use-langchain.md)
-retains these three internal tools. This design extends those decisions without
-changing the framework or exposing public database-tool endpoints.
+selects database-tool orchestration. This design adds request-owned presentation
+within that orchestration without changing the framework or exposing public database-tool endpoints.
 
 ### Typed inputs, results, and errors
 
@@ -965,11 +1012,14 @@ them to the model. Schema generation does not replace runtime validation.
 | `get_database_schema()` | Empty object; no caller-selected schema or table names. | `data.tables` describes all approved tables, columns, types, nullability, keys, relationships, and analytical meanings. |
 | `search_games(keywords, filters)` | Optional keyword string and a typed filter object, defaulting to no filters. | `data.games` contains one record per matching Steam AppID, with title, release date, and nullable platform booleans. |
 | `execute_sql(query)` | One nonblank SQL string, subject to bounded parser input. | `data.columns` contains ordered column names and types; `data.rows` contains corresponding ordered cell arrays. Arrays preserve duplicate SQL column labels. |
+| `display_table(result_id, column_keys, title?)` | A current-request result reference, 1 to 32 unique valid keys, and an optional nonblank title of at most 200 characters. | Stages selected columns and returns only `data.attachment_id`. No database access or repeated rows. |
 
 Use a discriminated result with `ok: true`, typed `data`, and `metadata` for
 success, or `ok: false` and `error: {code, message, retryable}` for failure.
 Success metadata contains `returned_rows`, `truncated`, and `limitations`.
-`returned_rows` counts returned game/query rows; it is null for schema metadata.
+`returned_rows` counts returned game/query rows; it is null for schema metadata
+and display acknowledgments. Successful search/SQL metadata also contains
+`table_result`; the [attachment contract](#table-attachments) owns its selection rules.
 An empty successful search has zero rows and `truncated: false`. It is not an
 error or evidence that a game does not exist outside this dataset.
 
@@ -980,12 +1030,12 @@ models and test it independently of answer wording.
 
 | Tool error code | Meaning and handling |
 | --- | --- |
-| `invalid_arguments` | Invalid input, unknown filter, or invalid bounds. Do not execute SQL. |
+| `invalid_arguments` | Invalid input, unknown filter, invalid bounds, invalid display selection/title, or an unavailable result ID. Do not execute SQL or mutate table staging. |
 | `schema_unavailable` | Required schema metadata is missing or inconsistent. Return migration guidance without a partial successful schema. |
 | `sql_rejected` | Parsing or policy validation failed. Return a safe reason category without executing the statement. |
 | `query_error` | An accepted statement failed in PostgreSQL. Roll back and return a safe category, without raw database diagnostics. |
 | `database_timeout` | PostgreSQL stopped the statement. Roll back and release the connection. |
-| `result_too_large` | Required metadata or one complete row cannot fit the result bound, or a result type cannot be serialized. Return no malformed or silently shortened row. |
+| `result_too_large` | Required metadata or one complete row cannot fit the result bound, a result type cannot be serialized, or a selected table exceeds attachment capacity. Return no malformed or silently shortened row; leave prior staging intact. |
 | `database_unavailable` | Required database access failed. End the chat request with its existing service-unavailable response. |
 
 Argument, policy, query, and oversized-result errors are non-retryable for an
@@ -1187,14 +1237,16 @@ Builtin resolution and the supported expression vocabulary prevent calls
 to user code, while read-only transactions and PostgreSQL timeouts remain
 independent controls. Unsupported/ambiguous builtin argument types return a safe
 query failure rather than a permissive retry. SQL columns use PostgreSQL builtin
-type names. Unsupported cells fail serialization. Metadata reserves space for a
-truncation explanation before accepting rows; a bound can therefore omit a row
+type names. Unsupported cells fail serialization. Metadata reserves space for the
+result reference, ordered key/label descriptors, and a truncation explanation
+before accepting rows; a bound can therefore omit a row
 that would fit only without that explanation.
 
 Each expanded request has at most eight tool calls and ten model calls. The
 request owns a monotonic deadline, and dispatch reserves a slot before validation.
 Batched calls run sequentially; concurrent dispatch on one event loop cannot
-reserve more than eight slots. A rejected call still counts. Exhaustion raises
+reserve more than eight slots. Rejected and duplicate display calls still count.
+Presentation shares the same deadline and never executes a database statement. Exhaustion raises
 non-retryable `execution_limit`, with HTTP 502 for tool/model call exhaustion and
 HTTP 504 for deadline exhaustion. A deterministic LangChain model substitute tests
 multi-tool answers; optional live requests remain separate evidence. Tool errors
@@ -1233,11 +1285,14 @@ Future implementation generates machine-readable schemas from code and updates
 this human-readable contract when behavior changes. Repository documentation does
 not establish that the planned tools are implemented or enabled.
 
-## Proposed execution bounds
+## Execution bounds
 
-For the expanded three-tool agent, select configurable hard limits with initial
-defaults of 8 tool calls, 5 seconds per statement, 50 data rows/64 KiB per tool
-result, and a 60-second request deadline. These limits run in the opt-in agent, rather than being measured service targets.
+The opt-in four-tool agent enforces configurable ceilings of eight tool calls,
+ten model calls, five seconds per statement, 50 data rows/64 KiB per complete tool
+envelope, and a 60-second request deadline. Schema, search, SQL, display, invalid,
+and duplicate calls share the eight slots. A schema/query/display sequence uses
+three slots. Lower configured limits still apply. These are enforced bounds,
+not measured service targets.
 The default schema-only agent retains one tool call, two model calls, and a
 30-second deadline. Other expanded chat bounds below remain proposals.
 
@@ -1250,7 +1305,7 @@ agent, then tune defaults using measured duration, returned size, and tool count
 | Current message | 4,000 characters. |
 | Server-selected context | At most 10 completed user/assistant pairs and 20,000 characters; see the conversation retention policy. |
 | HTTP JSON body | 64 KiB, enforced before unbounded body parsing. |
-| Agent tool calls | At most 8 per request, including rejected calls. |
+| Agent tool calls | At most 8 per request, including schema, search, SQL, display, rejected, and duplicate calls. |
 | Database statement | 5 seconds, through PostgreSQL `statement_timeout`. |
 | Tool result | At most 50 data rows and 64 KiB for the complete serialized envelope; schema metadata must be complete. |
 | Final answer | At most 12,000 characters as implemented; retain bounded limitations and tool activity within the proposed display-byte cap. |
@@ -1266,8 +1321,8 @@ concurrency cannot exceed the budget. A framework recursion setting alone does
 not define the application's tool budget. Stop new calls at exhaustion and
 return the defined non-retryable `execution_limit` response. Keep provider retries
 disabled, verify configured timeouts, and bound model-only loops as well as tool
-calls. Set and test the expanded model-call cap before replacing the current
-two-call schema-only flow. Limits must trigger resource cleanup. PostgreSQL's
+calls. The analytical path caps model calls at ten; the default schema-only path
+keeps its two-call flow. Limits must trigger resource cleanup. PostgreSQL's
 [statement timeout](https://www.postgresql.org/docs/current/runtime-config-client.html)
 bounds database execution independently of browser behavior.
 
@@ -1287,7 +1342,9 @@ No check may reset developer data, change volumes, or require real catalog loadi
 | SQL policy | Supported SELECTs, joins, CTEs, and aggregations return known results. Reject writes, nested modifying CTEs, multiple statements, SELECT INTO, locks, recursive CTEs, unsafe functions, unapproved objects/operators/casts, and unknown nodes. Check aliases, quoted names, and name resolution. |
 | PostgreSQL permissions | Test the reader directly as well as through tools. Verify read-only behavior, permitted relation access, denied writes/creation, hidden unrelated objects, inherited/PUBLIC privileges, and trusted object resolution. |
 | Bounds and cleanup | Test 50 versus 51 rows, exact and exceeded UTF-8 byte bounds, a single oversized row, parser size/depth bounds, five-second statement cancellation, remaining deadlines, eight versus nine calls including rejected/parallel calls, model-only loops, and cleanup after failures or cancellation. |
-| Grounding | Deterministic multi-tool answers agree with known SQL and retain truncation, unknown measurements, snapshot periods, and unsupported-scope limitations. Empty data does not become a fabricated answer. |
+| Presentation | Deterministic result-aware model steps read actual references and call production dispatch. Verify optional/empty tables, selected order, duplicate labels and IDs, exact values/types, strict ownership/arguments, title identity, lower limits and aggregate RFC 8785 bytes. Assert no extra query, repeated rows in acknowledgments/activity, or retained result copy. |
+| Publication | Stage tables before injecting invalid final output, provider failure, budget/deadline exhaustion, cancellation, response validation failure, and checkpoint failure. Verify no new completed attachments, failed thread cleanup, unchanged prior snapshots, and replay/refresh after registry expiry. |
+| Grounding | Display-only attempts cannot unlock an answer; database-based text-only and failed-lookup explanations remain valid. Deterministic multi-tool answers agree with known SQL and retain truncation, unknown measurements, snapshot periods, and unsupported-scope limitations. Empty data does not become a fabricated answer. |
 
 First implement the models, generated schemas, and parameterized search against
 synthetic fixtures. Next verify the pinned parser, policy inventory, serialization,
@@ -1342,7 +1399,8 @@ Enter-to-send remains future work. Reset and agent memory follow the
 Completed tool calls appear above each answer using shadcn's Radix Trace
 pattern. Rows start collapsed and show success or failure. Expanding a row
 shows a bounded summary and table names, validated search filters, or successful
-SQL text. The backend records these during execution in a request-local list;
+SQL text. Display activity uses a short selection acknowledgment without raw
+rows or a repeated result payload. The backend records these during execution in a request-local list;
 the model does not generate activity records. Analytical tool failures that the
 agent recovers from appear as failed rows. Requests that fail entirely keep the
 existing error response and do not return a partial trace. Raw rows, provider

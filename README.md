@@ -427,7 +427,7 @@ Run `uv run --locked pytest tests/test_settings.py` for configuration checks.
 
 ## Analytical tools
 
-The default schema-only agent remains available. To enable the three-tool agent,
+The default schema-only agent remains available. To enable the four-tool agent,
 first run explicit reader maintenance against the intended database:
 
 ```sh
@@ -443,15 +443,17 @@ It requires owner credentials; startup makes no permission changes.
 
 Set `LOOTERN_ANALYTICAL_TOOLS=true` in the existing root `.env` or process
 environment, then restart the app. Compose passes the option and limits below.
-The agent can inspect schema, search titles/filters, and execute supported
-analytical SELECTs. Every SQL call checks the deployed database's effective
+The agent can inspect schema, search titles/filters, execute supported
+analytical SELECTs, and optionally select table columns with `display_table`.
+Only explicitly selected tables accompany the text answer. Presentation uses
+current-request result references and performs no additional database query. Every SQL call checks the deployed database's effective
 privileges and trusted object resolution before execution. A failed check returns
 a safe failure and never switches to unrestricted execution. Set the option to
 false and restart to restore the default agent without changing database data.
 
 | Setting | Default and hard maximum |
 | --- | --- |
-| `AGENT_TOOL_CALLS` | 8, including invalid and rejected calls |
+| `AGENT_TOOL_CALLS` | 8 shared across schema, search, SQL, display, invalid, and duplicate calls |
 | `AGENT_MODEL_CALLS` | 10, with provider retries disabled |
 | `AGENT_TIMEOUT_SECONDS` | 60 seconds for the whole request |
 | `TOOL_STATEMENT_TIMEOUT_SECONDS` | 5 seconds, capped by the remaining deadline |
@@ -465,7 +467,15 @@ rollout requirements. Both search and analytical SQL require PostgreSQL 17.
 Analytical SQL requires explicitly qualified public application tables.
 Unsupported syntax fails closed. An empty migrated database
 remains empty; these tools do not import the catalog or certify data coverage.
-Conversation history remains future work.
+A schema/query/display sequence uses three tool slots. Tables remain optional;
+queries may yield text-only answers. Table attachments have separate limits of
+eight tables, 32 columns and 50 rows per table, and 64 KiB across the complete
+attachment array. Reference metadata also counts toward the database-tool
+envelope limit, reducing room for rows. Lower configured limits still apply.
+
+Opt-in [conversation memory](#conversation-memory) restores completed text,
+activity, and table payloads after same-tab refresh. Result references expire
+when their request ends; follow-ups require fresh database evidence.
 
 ## Chat admission and deployment
 
