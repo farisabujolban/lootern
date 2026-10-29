@@ -438,6 +438,11 @@ alone does not enforce schema-before-SQL. A typed tool failure can support an
 honest explanation but cannot count as successful data evidence. Preserve the
 ability to explain unsupported scope after a current tool lookup. Do not cache
 query evidence in checkpoints or let a remembered result satisfy a new lookup.
+The analytical loop retries a price answer when it repeats a decimal value from
+an earlier assistant answer without that value appearing in successful SQL rows
+from this submission. Repairs share the existing model-call budget; exhaustion
+returns the execution-limit error without publishing a completed turn. This
+focused check does not validate arbitrary natural-language claims.
 Refresh database evidence even for an unchanged follow-up. No cross-call
 snapshot consistency is promised.
 

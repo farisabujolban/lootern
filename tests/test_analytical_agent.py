@@ -440,3 +440,61 @@ async def test_followup_uses_fresh_database_evidence(database: Settings) -> None
         for m in model.seen
     )
     assert [item.name for item in activity] == ["get_database_schema", "execute_sql"]
+
+
+@pytest.mark.integration
+async def test_recalled_price_is_retrieved_again_before_answering(
+    database: Settings,
+) -> None:
+    import psycopg
+
+    with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
+        owner.execute("UPDATE public.game SET price = 19.99 WHERE appid = 100")
+    model = ScriptedModel(
+        script=[
+            tool_call("get_database_schema", {}),
+            AIMessage(content="The stored price is 14.99."),
+            tool_call(
+                "execute_sql",
+                {"query": "SELECT price FROM public.game WHERE appid = 100"},
+            ),
+            AIMessage(content="The stored price is 19.99; current pricing is unknown."),
+        ]
+    )
+    answer = await analytical_answer(
+        database.model_copy(update={"analytical_tools": True}),
+        model,
+        "What is that game's current price?",
+        history=[("Find Test Game's price", "The stored price is 14.99.")],
+    )
+    assert "19.99" in answer and "14.99" not in answer
+    assert model.calls == 4
+    assert "19.99" in model.observed[-1].text
+
+
+async def test_recalled_price_repair_obeys_model_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def schema_only(*_args, **_kwargs):
+        return {
+            "ok": True,
+            "data": {"tables": []},
+            "metadata": {"limitations": []},
+        }
+
+    monkeypatch.setattr("app.analytical_agent.dispatch", schema_only)
+    model = ScriptedModel(
+        script=[
+            tool_call("get_database_schema", {}),
+            AIMessage(content="The stored price is 14.99."),
+        ]
+    )
+    with pytest.raises(AppError) as caught:
+        await analytical_answer(
+            config(agent_model_calls=3),
+            model,
+            "What is that game's price?",
+            history=[("Find its price", "Its price is 14.99.")],
+        )
+    assert caught.value.code == "execution_limit" and not caught.value.retryable
+    assert model.calls == 3

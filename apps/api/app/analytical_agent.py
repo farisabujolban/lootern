@@ -1,6 +1,9 @@
 """Bounded LangChain tool loop for the opt-in analytical capability."""
 
 import asyncio
+import json
+import re
+from decimal import Decimal
 from typing import Any
 
 from langchain_core.language_models import BaseChatModel
@@ -71,6 +74,37 @@ def is_game_data(name: str, result: dict[str, Any]) -> bool:
     return bool(result["ok"] and name in {"search_games", "execute_sql"})
 
 
+def decimal_values(text: str) -> set[Decimal]:
+    pattern = r"(?<![\w.])\d+(?:,\d{3})*\.\d+(?!\w|\.\d)"
+    return {Decimal(value.replace(",", "")) for value in re.findall(pattern, text)}
+
+
+def recalled_prices(
+    message: str, answer: str, history: list[tuple[str, str]] | None
+) -> set[Decimal]:
+    """Identify decimal prices echoed from earlier assistant answers."""
+    if not history or not re.search(
+        r"\b(?:price|prices|cost|costs)\b", message + " " + answer, re.I
+    ):
+        return set()
+    return decimal_values(" ".join(reply for _, reply in history)) & decimal_values(
+        answer
+    )
+
+
+def tool_decimal_values(name: str, result: dict[str, Any]) -> set[Decimal]:
+    if name != "execute_sql" or not result["ok"]:
+        return set()
+    return decimal_values(json.dumps(result["data"]["rows"]))
+
+
+def validate_final(response: AIMessage, completed: int) -> None:
+    if not completed or not response.text.strip() or len(response.text) > 12000:
+        raise AppError(
+            "invalid_agent_result", "The model returned no grounded answer.", 502, False
+        )
+
+
 async def analytical_answer(
     settings: Settings,
     model: BaseChatModel,
@@ -103,6 +137,7 @@ async def analytical_answer(
     async def run() -> str:
         completed = 0
         data_retrieved = False
+        fresh_prices: set[Decimal] = set()
         for _ in range(settings.agent_model_calls):
             budget.remaining()
             messages[0] = SystemMessage(grounding_prompt(data_retrieved))
@@ -125,21 +160,21 @@ async def analytical_answer(
                     False,
                 )
             if not response.tool_calls:
-                if (
-                    not completed
-                    or not response.text.strip()
-                    or len(response.text) > 12000
-                ):
-                    raise AppError(
-                        "invalid_agent_result",
-                        "The model returned no grounded answer.",
-                        502,
-                        False,
+                validate_final(response, completed)
+                if recalled_prices(message, response.text, history) - fresh_prices:
+                    messages.append(
+                        HumanMessage(
+                            "That answer repeats a price from history without fresh game "
+                            "records. Retrieve it with search_games or execute_sql before "
+                            "quoting it, or explain the limitation without a numeric price."
+                        )
                     )
+                    continue
                 return response.text
             for call in response.tool_calls:
                 result = await dispatch(call["name"], call["args"], budget)
                 data_retrieved = data_retrieved or is_game_data(call["name"], result)
+                fresh_prices.update(tool_decimal_values(call["name"], result))
                 tool_activity.append(
                     describe_tool_activity(call["name"], call["args"], result)
                 )
