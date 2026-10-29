@@ -24,6 +24,7 @@ class ScriptedModel(SchemaModel):
     script: list[AIMessage] = Field(default_factory=list)
     observed: list[ToolMessage] = Field(default_factory=list)
     tool_choices: list[str | None] = Field(default_factory=list)
+    grounding_prompts: list[str] = Field(default_factory=list)
     explain_without_lookup: bool = False
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
@@ -31,6 +32,7 @@ class ScriptedModel(SchemaModel):
             message for message in messages if isinstance(message, ToolMessage)
         ]
         self.calls += 1
+        self.grounding_prompts.append(messages[0].text)
         self.tool_choices.append(kwargs.get("tool_choice"))
         assert {tool["function"]["name"] for tool in kwargs["tools"]} == {
             "get_database_schema",
@@ -77,6 +79,7 @@ async def test_invalid_arguments_can_be_explained_without_fabricated_success() -
     )
     result = json.loads(model.observed[0].text)
     assert not result["ok"] and result["error"]["code"] == "invalid_arguments"
+    assert "retrieved no game records" in model.grounding_prompts[-1]
 
 
 @pytest.mark.parametrize("count", [1, 9])
@@ -393,10 +396,12 @@ async def test_followup_uses_fresh_database_evidence(database: Settings) -> None
 
     class FreshModel(SchemaModel):
         seen: list = Field(default_factory=list)
+        grounding_prompts: list[str] = Field(default_factory=list)
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             self.calls += 1
             self.seen = list(messages)
+            self.grounding_prompts.append(messages[0].text)
             tools = [m for m in messages if isinstance(m, ToolMessage)]
             if not tools:
                 response = tool_call("get_database_schema", {})
@@ -425,6 +430,10 @@ async def test_followup_uses_fresh_database_evidence(database: Settings) -> None
         "What about that one now?", [("Which game is 100?", first)]
     )
     assert second == "Changed title" and model.calls == 6
+    # A previous successful lookup must not give a follow-up fresh-data authority.
+    assert "retrieved no game records" in model.grounding_prompts[3]
+    assert "retrieved no game records" in model.grounding_prompts[4]
+    assert "retrieved no game records" not in model.grounding_prompts[5]
     assert len([m for m in model.seen if isinstance(m, ToolMessage)]) == 2
     assert any(
         isinstance(m, HumanMessage) and m.text == "Which game is 100?"

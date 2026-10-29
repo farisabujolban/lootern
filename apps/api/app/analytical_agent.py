@@ -55,6 +55,22 @@ def retain_limitations(result: dict[str, Any], limitations: list[str]) -> None:
             limitations.append(limitation)
 
 
+def grounding_prompt(data_retrieved: bool) -> str:
+    if data_retrieved:
+        return SYSTEM_PROMPT
+    return (
+        SYSTEM_PROMPT
+        + " This submission has retrieved no game records. Schema metadata "
+        "does not provide game prices. Do not include numeric game prices "
+        "from previous answers. Call search_games or execute_sql to retrieve "
+        "a price before quoting it, or explain the limitation without a price."
+    )
+
+
+def is_game_data(name: str, result: dict[str, Any]) -> bool:
+    return bool(result["ok"] and name in {"search_games", "execute_sql"})
+
+
 async def analytical_answer(
     settings: Settings,
     model: BaseChatModel,
@@ -86,8 +102,10 @@ async def analytical_answer(
 
     async def run() -> str:
         completed = 0
+        data_retrieved = False
         for _ in range(settings.agent_model_calls):
             budget.remaining()
+            messages[0] = SystemMessage(grounding_prompt(data_retrieved))
             response = await (bound if completed else grounding).ainvoke(messages)
             if not isinstance(response, AIMessage):
                 raise AppError(
@@ -121,6 +139,7 @@ async def analytical_answer(
                 return response.text
             for call in response.tool_calls:
                 result = await dispatch(call["name"], call["args"], budget)
+                data_retrieved = data_retrieved or is_game_data(call["name"], result)
                 tool_activity.append(
                     describe_tool_activity(call["name"], call["args"], result)
                 )
