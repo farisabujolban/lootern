@@ -34,8 +34,9 @@ SYSTEM_PROMPT = (
     "Missing values stay unknown; never replace them with zero. Use count-pair review "
     "percentages only with a nonzero denominator and report the counts. Monthly trends "
     "require adjacent calendar months and known values; zero baselines have no percent change. "
-    "Snapshot prices/reviews cannot establish historical trends. Do not infer currency, "
-    "free-to-play status, DLC relationships, similarity or rankings. "
+    "Snapshot prices/reviews cannot establish historical trends. Never describe stored "
+    "snapshot prices as current prices: their observation dates are unknown. "
+    "Do not infer currency, free-to-play status, DLC relationships, similarity or rankings. "
     + " ".join(DATA_LIMITATIONS)
 )
 
