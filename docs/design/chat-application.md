@@ -116,7 +116,7 @@ promising consistent answers across concurrent data replacement.
 
 [ADR 014](../decisions/014-server-owned-conversation-checkpoints.md) replaces
 this design's browser-managed-history proposal with server-owned conversation
-memory. The default-off implementation in
+memory. The configurable implementation in
 [conversations.py](../../apps/api/app/conversations.py),
 [contracts.py](../../apps/api/app/contracts.py), and
 [App.tsx](../../apps/web/src/App.tsx) supports follow-up questions within one chat.
@@ -475,8 +475,11 @@ including a changed fixture value between follow-ups to prove fresh retrieval.
 Live-provider checks remain optional. Memory tests must not require provider
 credentials or a running normal catalog database.
 
-Backend support uses the default-off `LOOTERN_CONVERSATION_MEMORY`
-setting. While disabled, retain the implemented stateless contract. With it
+Backend support uses the `LOOTERN_CONVERSATION_MEMORY` setting, which defaults
+to false at the application layer. The supported local Compose deployment and
+`.env.example` enable it under a hard 512 MiB app limit with no additional swap,
+one application instance, and one Uvicorn worker. While disabled, retain the
+implemented stateless contract. With it
 enabled, an old client omitting all conversation fields still gets stateless
 behavior with omitted additive response fields; reject partially supplied
 conversation fields. Keep the conversation routes registered while disabled and return a typed
@@ -514,7 +517,8 @@ credentials for checkpoint writes. Existing PostgreSQL alone is not a reason
 to adopt PostgreSQL checkpoint storage now.
 
 Material follow-ups are deployment confirmation before any multi-worker/public
-release and measured capacity tuning before enabling these defaults.
+release and fresh capacity measurements when changing the supported local budget
+or retention/concurrency ceilings.
 Neither blocks this local single-worker design. Task sequencing belongs in an
 issue or PR per the root documentation conventions; this design owns contracts
 and acceptance rather than a separate memory-plan document.
@@ -532,9 +536,14 @@ shutdown deleted all checkpoints, writes, and blobs and returned storage to zero
 
 This working-tree measurement is based on `fcab97c44db2bfed753b7c111a244dbd0ec7fedc`
 plus the memory implementation. It measures synthetic checkpoint and tool-message
-pressure, not provider SDK peaks or a full 64-chat process. Keep the 32 MiB
-checkpoint ceiling and default-off rollout setting. Serialized storage is a
-separate limit from process RSS; establish deployment headroom before enabling.
+pressure, not provider SDK peaks or a full 64-chat process. At that measurement,
+the rollout setting remained default-off pending deployment headroom checks.
+The expanded probe now initializes the real adapter, fills 64 chats with two
+active runs, and pressures the 32 MiB checkpoint ceiling under the deployment
+limit. The root [memory setup](../../README.md#conversation-memory) owns the
+current budget, acceptance reserve, and reproduction command; PR #105 records
+the subsequent rollout measurements and live-provider evidence. Serialized
+storage remains a separate limit from process RSS.
 
 ### OpenAPI and interactive API documentation
 

@@ -1169,9 +1169,14 @@ remote merges.
 
 ## Conversation memory
 
-`LOOTERN_CONVERSATION_MEMORY=false` is the default. The UI uses independent
-questions only when the server explicitly reports that memory is disabled.
-Set it to `true` in the existing single-worker application to support follow-ups.
+The supported local Compose deployment enables conversation memory, runs one
+application instance and one Uvicorn worker, and enforces a 512 MiB application
+memory limit with no additional swap allowance. `.env.example` enables memory.
+An existing explicit `LOOTERN_CONVERSATION_MEMORY=false` still disables it;
+remove that override or set it to `true` before restarting to support follow-ups.
+Host processes without this setting retain the application's default-off behavior.
+The UI uses independent questions only when the server explicitly reports that
+memory is disabled.
 Deploy matching frontend/backend code and regenerated API types together.
 The [chat design](docs/design/chat-application.md#frontend-and-http-contract)
 owns the API, capability, retention, and retry contracts.
@@ -1196,17 +1201,33 @@ byte limits must be at least 1024. Context characters may be lowered to one.
 | `MEMORY_CHECKPOINT_BYTES` | 33554432 |
 | `MEMORY_SWEEP_SECONDS` | 60 |
 
-Before enablement, run the acceptance suite and the provider-free capacity probe:
+Revalidate capacity before changing the deployment budget, retention ceilings,
+concurrency, worker count, or runtime. Run the acceptance suite and the
+provider-free capacity probe in the built runtime under the deployment limit:
 
 ```sh
-PYTHONPATH=apps/api uv run --locked python scripts/measure_conversation_memory.py
+docker compose --profile app build app
+docker run --rm --memory 512m --memory-swap 512m \
+  --mount "type=bind,src=$PWD/scripts/measure_conversation_memory.py,dst=/tmp/measure.py,readonly" \
+  -e PYTHONPATH=/app/apps/api lootern:local python /tmp/measure.py
 ```
 
-The probe exercises two simultaneous maximum-size completed turns after filling
-both retention windows, including checkpoint versions and cleanup. Serialized
-checkpoint bytes differ from resident memory. Leave process headroom for the
-model adapter, tool results, registry, Python objects, and HTTP serving. Live
-provider answer quality requires separate opt-in checks.
+The probe initializes the real provider adapter and HTTP app using placeholder
+credentials without making provider calls. It fills 64 ten-turn retention windows
+in pairs, then submits pairs of maximum-size turns until the checkpoint ceiling
+rejects writes. Each maximum attempt holds eight 64 KiB synthetic tool messages,
+a 4,000-character question, a 12,000-character answer, and eight 20,000-character
+activity details. Questions and answers use four-byte Unicode characters.
+It checks failed-attempt cleanup, reports RSS and available cgroup metrics, and
+requires checkpoint storage to return to zero on shutdown. This is synthetic
+store pressure; live HTTP/provider behavior requires separate opt-in checks.
+
+The approved 512 MiB budget leaves at least 50% headroom above the larger measured
+process RSS or container peak for this workload. This reserve covers unmodeled
+SDK/HTTP allocations and workload variation; it is a local deployment acceptance
+criterion, not an upper bound for arbitrary future inputs. Keep the 32 MiB
+checkpoint ceiling and two active-run limit. Record measurements, runtime, and
+live-provider results in the PR; changing these conditions requires new evidence.
 
 Logs report stored bytes, live chats, cleanup backlog, safe errors, conflicts,
 and replay status. They omit conversation contents and bearer capabilities.

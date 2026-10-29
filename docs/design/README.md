@@ -60,7 +60,7 @@ setup and check commands.
 | [011](../decisions/011-unmatched-player-appids.md) | Exclude unmatched monthly observations from PostgreSQL and preserve the original CSV. |
 | [012](../decisions/012-browser-accessibility-testing.md) | Use Playwright and axe for maintained browser and accessibility verification. |
 | [013](../decisions/013-validate-analytical-sql-with-pglast.md) | Validate analytical SQL with pglast and an application allowlist before restricted execution. |
-| [014](../decisions/014-server-owned-conversation-checkpoints.md) | Keep conversation state on the server with bounded in-memory checkpoints; implemented behind a default-off setting. |
+| [014](../decisions/014-server-owned-conversation-checkpoints.md) | Keep conversation state on the server with bounded in-memory checkpoints; enabled in the supported 512 MiB single-worker Compose deployment. |
 
 ADR 012 records the selected strategy. Its
 [implementation design](frontend-analysis.md#browser-accessibility-and-performance-verification)
@@ -80,7 +80,8 @@ framework, and maintenance choices in earlier ADRs are unchanged.
 ADR 014 replaces the browser-managed-history proposal with server-owned,
 restart-ephemeral checkpoints. The [conversation design](chat-application.md#chat-contract-and-conversation-state)
 specifies both agent paths, access, retention, retries, and rollout. Current
-requests remain stateless unless `LOOTERN_CONVERSATION_MEMORY=true`.
+requests remain stateless unless `LOOTERN_CONVERSATION_MEMORY=true`; the supported
+local Compose deployment enables this setting under a 512 MiB app limit.
 
 ## Decision tracking
 
