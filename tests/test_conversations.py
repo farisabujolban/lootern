@@ -4,11 +4,13 @@ import asyncio
 from dataclasses import replace
 from uuid import uuid4
 
+import httpx
 import pytest
 from app.contracts import AppError, ChatResponse
 from app.conversations import DEFAULT_LIMITS, Conversations
 from app.factory import create_app
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 
 async def answer(message, history):
@@ -31,9 +33,14 @@ async def submit(
 ):
     submission = submission or str(uuid4())
     result = store.reserve(entry, submission, message, entry.revision)
-    return result or await store.execute(
-        identifier, entry, submission, message, entry.revision, "request", runner
-    )
+    if result is not None:
+        return result
+    try:
+        return await store.execute(
+            identifier, entry, submission, message, entry.revision, "request", runner
+        )
+    finally:
+        entry.busy = False
 
 
 async def test_success_followup_replay_and_deleted_versions():
@@ -186,6 +193,78 @@ class Service:
     async def answer(self, message):
         self.calls += 1
         return "Synthetic answer"
+
+
+async def test_reservation_survives_successful_disconnect_watcher_cleanup(monkeypatch):
+    watching, cleaning, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def is_disconnected(request):
+        watching.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+
+    class WatchedService:
+        async def answer(self, message):
+            await watching.wait()
+            return "Synthetic answer"
+
+    monkeypatch.setattr(Request, "is_disconnected", is_disconnected)
+    app = create_app(service=WatchedService(), memory_enabled=True)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        created = (await client.post("/api/conversations", json={})).json()
+        identifier = created["conversation_id"]
+        headers = {"Authorization": "Bearer " + created["capability"]}
+
+        async def post(revision):
+            return await client.post(
+                "/api/chat",
+                headers=headers,
+                json={
+                    "conversation_id": identifier,
+                    "submission_id": str(uuid4()),
+                    "expected_revision": revision,
+                    "message": "hello",
+                },
+            )
+
+        first = asyncio.create_task(post(0))
+        contender = None
+        try:
+            await asyncio.wait_for(cleaning.wait(), 5)
+            assert not first.done()
+            assert app.state.conversations.entries[identifier].revision == 1
+            contender = asyncio.create_task(post(1))
+            # A contender must finish with busy while the first watcher is held.
+            done, _ = await asyncio.wait({contender}, timeout=5)
+            assert contender in done, "A second turn entered during watcher cleanup"
+            rejected = contender.result()
+            assert rejected.status_code == 409
+            assert rejected.json()["error"]["code"] == "conversation_busy"
+            release.set()
+            assert (await first).json()["revision"] == 1
+            for revision in (1, 2):
+                completed = await post(revision)
+                assert completed.status_code == 200
+                assert completed.json()["revision"] == revision + 1
+            entry = app.state.conversations.entries[identifier]
+            assert not entry.busy
+            snapshot = await client.get(
+                f"/api/conversations/{identifier}", headers=headers
+            )
+            assert snapshot.status_code == 200
+            assert snapshot.json()["revision"] == 3
+            assert [turn["revision"] for turn in snapshot.json()["turns"]] == [1, 2, 3]
+        finally:
+            release.set()
+            await asyncio.gather(
+                first, *([contender] if contender else []), return_exceptions=True
+            )
+            await app.state.conversations.close()
 
 
 def test_http_contract_access_replay_reset_and_disabled():

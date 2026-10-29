@@ -355,6 +355,7 @@ class Conversations:
         request_id: str,
         runner: TurnRunner,
     ) -> ChatResponse:
+        """Run a reserved turn; the caller releases it after request cleanup."""
         thread = str(uuid4())
         task = asyncio.current_task()
         if task:
@@ -455,7 +456,6 @@ class Conversations:
             finally:
                 self._turn.reset(token)
                 self.observe()
-                entry.busy = False
                 if task:
                     self.tasks.discard(task)
 

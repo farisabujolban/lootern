@@ -395,6 +395,7 @@ def register_chat_routes(
                     )
                     raise
                 finally:
+                    # The route owns the reservation through watcher cleanup.
                     entry.busy = False
             logger.info(
                 "conversation_outcome attempt_id=%s replay=%s revision=%d",

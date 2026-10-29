@@ -42,9 +42,12 @@ async def main() -> None:
     async def submit(identifier, entry, runner, message):
         submission = str(uuid4())
         store.reserve(entry, submission, message, entry.revision)
-        return await store.execute(
-            identifier, entry, submission, message, entry.revision, "probe", runner
-        )
+        try:
+            return await store.execute(
+                identifier, entry, submission, message, entry.revision, "probe", runner
+            )
+        finally:
+            entry.busy = False
 
     for _ in range(10):
         await asyncio.gather(

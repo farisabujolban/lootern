@@ -242,9 +242,12 @@ async def test_schema_followup_has_current_tools_and_no_nested_checkpoints(
     for question in ("Describe game", "What about that table?"):
         submission = str(uuid4())
         store.reserve(entry, submission, question, entry.revision)
-        await store.execute(
-            identifier, entry, submission, question, entry.revision, "r", run
-        )
+        try:
+            await store.execute(
+                identifier, entry, submission, question, entry.revision, "r", run
+            )
+        finally:
+            entry.busy = False
     assert (
         model.calls == 4 and observed[0] == [] and observed[1][0][0] == "Describe game"
     )
