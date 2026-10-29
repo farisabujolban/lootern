@@ -30,6 +30,7 @@ from .contracts import (
     ToolActivity,
 )
 from .conversations import DEFAULT_LIMITS, Conversations, MemoryLimits
+from .model_execution import ExecutionControl
 from .security import (
     SECURITY_HEADERS,
     GrammarAssets,
@@ -104,7 +105,10 @@ def error_response(request: Request, error: AppError) -> JSONResponse:
         current_revision=error.current_revision,
         request_id=error.request_id or request.state.request_id,
         error=ErrorDetail(
-            code=error.code, message=error.message, retryable=error.retryable
+            code=error.code,
+            message=error.message,
+            retryable=error.retryable,
+            provider_status=error.provider_status,
         ),
     )
     # Unexpected errors are rendered outside user middleware by Starlette.
@@ -308,6 +312,19 @@ def require_memory(app: FastAPI) -> None:
         )
 
 
+def execution_control(
+    service: AnswerService | None, request_id: str
+) -> ExecutionControl:
+    if isinstance(service, ChatService) and service.settings.analytical_tools:
+        return ExecutionControl(
+            "analytical",
+            service.settings.agent_timeout_seconds,
+            service.settings.agent_model_calls,
+            request_id=request_id,
+        )
+    return ExecutionControl("schema", 30, 2, request_id=request_id)
+
+
 def register_chat_routes(
     app: FastAPI, admission: Admission, conversations: Conversations
 ) -> None:
@@ -323,11 +340,11 @@ def register_chat_routes(
             },
             429: {
                 "model": ApiError,
-                "description": "Client rate or concurrent-run limit exhausted.",
+                "description": "Client rate/concurrent-run limit exhausted, or AI provider rate limiting (provider_rate_limited).",
                 "headers": {
                     "Retry-After": {
                         "description": "Optional seconds until rate budget is available; "
-                        "absent for concurrency rejections.",
+                        "absent for concurrency and provider rejections.",
                         "schema": {"type": "integer", "minimum": 1},
                     }
                 },
@@ -341,6 +358,7 @@ def register_chat_routes(
         authorization: CapabilityHeader = None,
     ) -> ChatResponse:
         service = cast(AnswerService | None, request.app.state.service)
+        control: ExecutionControl | None = None
 
         async def run(message: str, history: list[tuple[str, str]]) -> ChatResponse:
             if service is None:
@@ -354,17 +372,22 @@ def register_chat_routes(
             tables: list[TableAttachment] = []
             if isinstance(service, ChatService):
                 answer, limitations, activity = await service.answer_with_activity(
-                    message, history=history, attachments=tables
+                    message, history=history, attachments=tables, control=control
                 )
             else:
                 answer, limitations = await service.answer(message), [LIMITATION]
-            return ChatResponse(
+            if control is not None:
+                control.remaining()
+            result = ChatResponse(
                 request_id=request.state.request_id,
                 answer=answer,
                 limitations=limitations,
                 tool_calls=activity,
                 tables=tables,
             )
+            if control is not None:
+                control.remaining()
+            return result
 
         if isinstance(body, ConversationChatRequest):
             require_memory(app)
@@ -375,17 +398,22 @@ def register_chat_routes(
             if result is None:
                 try:
                     with admission.run_slot():
+                        control = execution_control(service, request.state.request_id)
                         result = await connected(
                             request,
-                            conversations.execute(
-                                body.conversation_id,
-                                entry,
-                                body.submission_id,
-                                body.message,
-                                body.expected_revision,
-                                request.state.request_id,
-                                run,
+                            control.run(
+                                lambda: conversations.execute(
+                                    body.conversation_id,
+                                    entry,
+                                    body.submission_id,
+                                    body.message,
+                                    body.expected_revision,
+                                    request.state.request_id,
+                                    run,
+                                    control=control,
+                                )
                             ),
+                            control=control,
                         )
                 except AppError as error:
                     conversations.remember_failure(
@@ -409,7 +437,10 @@ def register_chat_routes(
             response.headers["X-Request-ID"] = result.request_id
             return result
         with admission.run_slot():
-            return await run(body.message, [])
+            control = execution_control(service, request.state.request_id)
+            return await connected(
+                request, control.run(lambda: run(body.message, [])), control=control
+            )
 
 
 def register_conversation_routes(app: FastAPI, conversations: Conversations) -> None:
@@ -458,13 +489,20 @@ def register_conversation_routes(app: FastAPI, conversations: Conversations) -> 
         return Response(status_code=204)
 
 
-async def connected(request: Request, work: Awaitable[ChatResponse]) -> ChatResponse:
+async def connected(
+    request: Request,
+    work: Awaitable[ChatResponse],
+    *,
+    control: ExecutionControl | None = None,
+) -> ChatResponse:
     """Keep reservations until a disconnected request's task has actually ended."""
     task = asyncio.ensure_future(work)
 
     async def disconnect() -> None:
         while not await request.is_disconnected():
             await asyncio.sleep(0.1)
+        if control is not None:
+            control.cancel()
 
     watcher = asyncio.create_task(disconnect())
     try:
@@ -473,11 +511,15 @@ async def connected(request: Request, work: Awaitable[ChatResponse]) -> ChatResp
         )
         if task in done:
             return await task
+        if control is not None:
+            control.cancel()
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         raise AppError("request_cancelled", "The request was cancelled.", 503)
     finally:
         watcher.cancel()
         if not task.done():
+            if control is not None:
+                control.cancel()
             task.cancel()
         await asyncio.gather(task, watcher, return_exceptions=True)

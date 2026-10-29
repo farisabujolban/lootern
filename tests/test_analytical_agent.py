@@ -151,7 +151,7 @@ def test_api_call_budget_exhaustion_is_non_retryable_502(
     assert response.status_code == 502
 
 
-def test_api_deadline_exhaustion_remains_non_retryable_504(
+def test_api_insufficient_initial_budget_remains_non_retryable_504(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cancelled = []
@@ -170,13 +170,13 @@ def test_api_deadline_exhaustion_remains_non_retryable_504(
     assert response.status_code == 504
     assert response.json()["error"] == {
         "code": "execution_limit",
-        "message": "The execution deadline was reached.",
+        "message": "The application execution budget ended or was insufficient.",
         "retryable": False,
     }
     assert "answer" not in response.json()
     assert response.headers["x-request-id"] == response.json()["request_id"]
-    assert cancelled == [True]
-    assert model.calls == 1
+    assert cancelled == []
+    assert model.calls == 0
 
 
 async def test_provider_deadline_and_safe_provider_error(

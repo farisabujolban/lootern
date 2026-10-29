@@ -1,12 +1,12 @@
 """Bounded LangChain tool loop for the opt-in analytical capability."""
 
-import asyncio
 import json
 import re
 from decimal import Decimal
+from functools import partial
 from typing import Any
 
-from langchain_core.language_models import BaseChatModel
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import (
     AIMessage,
     BaseMessage,
@@ -14,8 +14,10 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
+from langchain_core.runnables import Runnable
 
 from .contracts import AppError, ToolActivity
+from .model_execution import ExecutionControl, invoke_model
 from .query_tools import DATA_LIMITATIONS, dispatch, tool_message_content
 from .settings import Settings
 from .table_attachments import TableAttachment
@@ -106,6 +108,14 @@ def validate_final(response: AIMessage, completed: int) -> None:
         )
 
 
+async def invoke_binding(
+    binding: Runnable[LanguageModelInput, AIMessage],
+    transcript: list[BaseMessage],
+    timeout: int,
+) -> AIMessage:
+    return await binding.ainvoke(transcript, timeout=timeout, max_retries=0)
+
+
 async def analytical_answer(
     settings: Settings,
     model: BaseChatModel,
@@ -115,9 +125,13 @@ async def analytical_answer(
     limitations: list[str] | None = None,
     activity: list[ToolActivity] | None = None,
     attachments: list[TableAttachment] | None = None,
+    control: ExecutionControl | None = None,
 ) -> str:
     tool_activity = activity if activity is not None else []
-    budget = ToolBudget(settings)
+    control = control or ExecutionControl(
+        "analytical", settings.agent_timeout_seconds, settings.agent_model_calls
+    )
+    budget = ToolBudget(settings, control=control)
     observed_limitations = limitations if limitations is not None else []
     schemas = [
         {
@@ -136,6 +150,8 @@ async def analytical_answer(
     messages.extend(history_messages(history))
     messages.append(HumanMessage(message))
 
+    execution = control
+
     async def run() -> str:
         completed = 0
         data_retrieved = False
@@ -143,7 +159,12 @@ async def analytical_answer(
         for _ in range(settings.agent_model_calls):
             budget.remaining()
             messages[0] = SystemMessage(grounding_prompt(data_retrieved))
-            response = await (bound if completed else grounding).ainvoke(messages)
+            binding = bound if completed else grounding
+            transcript = [item.model_copy(deep=True) for item in messages]
+            response = await invoke_model(
+                execution,
+                partial(invoke_binding, binding, transcript),
+            )
             if not isinstance(response, AIMessage):
                 raise AppError(
                     "invalid_agent_result",
@@ -181,6 +202,10 @@ async def analytical_answer(
                     describe_tool_activity(call["name"], call["args"], result)
                 )
                 completed += 1
+                execution.completed_tools = completed
+                execution.successful_tools += int(bool(result["ok"]))
+                execution.schema_completed = budget.schema_succeeded
+                execution.game_data_completed = data_retrieved
                 retain_limitations(result, observed_limitations)
                 messages.append(
                     ToolMessage(
@@ -192,14 +217,10 @@ async def analytical_answer(
             "execution_limit", "The model call limit was reached.", 502, False
         )
 
-    try:
-        answer = await asyncio.wait_for(run(), budget.remaining())
-        publish_tables(budget, attachments)
-        return answer
-    except asyncio.TimeoutError as exc:
-        raise AppError(
-            "execution_limit", "The execution deadline was reached.", 504, False
-        ) from exc
+    answer = await control.run(run)
+    control.remaining()
+    publish_tables(budget, attachments)
+    return answer
 
 
 def history_messages(history: list[tuple[str, str]] | None) -> list[BaseMessage]:
@@ -221,4 +242,5 @@ def publish_tables(
         raise AppError(
             "result_too_large", "Table attachments exceed response limits.", 502, False
         ) from exc
+    budget.remaining()
     attachments.extend(tables)

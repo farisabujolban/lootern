@@ -183,6 +183,28 @@ export interface components {
             code: string
             /** Message */
             message: string
+            /** Provider Status */
+            provider_status?:
+                | (
+                      | 400
+                      | 401
+                      | 402
+                      | 403
+                      | 404
+                      | 408
+                      | 409
+                      | 413
+                      | 416
+                      | 422
+                      | 429
+                      | 499
+                      | 500
+                      | 501
+                      | 502
+                      | 503
+                      | 504
+                  )
+                | null
             /** Retryable */
             retryable: boolean
         }
@@ -315,10 +337,10 @@ export interface operations {
                     'application/json': components['schemas']['ApiError']
                 }
             }
-            /** @description Client rate or concurrent-run limit exhausted. */
+            /** @description Client rate/concurrent-run limit exhausted, or AI provider rate limiting (provider_rate_limited). */
             429: {
                 headers: {
-                    /** @description Optional seconds until rate budget is available; absent for concurrency rejections. */
+                    /** @description Optional seconds until rate budget is available; absent for concurrency and provider rejections. */
                     'Retry-After'?: number
                     [name: string]: unknown
                 }

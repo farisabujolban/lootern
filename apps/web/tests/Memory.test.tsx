@@ -272,3 +272,48 @@ test('a busy reset preserves the transcript and capability', async () => {
     expect(screen.getByText('Remembered table.')).toBeVisible()
     expect(sessionStorage.getItem('lootern-conversation')).toContain('secret')
 })
+
+test('provider failure metadata permits a deliberate new submission without automatic retry', async () => {
+    sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+    fetchMock.mockResolvedValueOnce(Response.json(empty))
+    render(<App />)
+    const user = userEvent.setup()
+    await screen.findByRole('button', { name: 'Reset chat' })
+    fetchMock.mockResolvedValueOnce(
+        Response.json(
+            {
+                request_id: 'provider-failure',
+                error: {
+                    code: 'provider_deadline_exceeded',
+                    message:
+                        'The AI provider did not finish within its deadline.',
+                    retryable: true,
+                    provider_status: 504,
+                },
+            },
+            { status: 504 },
+        ),
+    )
+    edit('Which table?')
+    await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The AI provider did not finish within its deadline.',
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const failed = chatBody(fetchMock.mock.calls[1]?.[1]?.body)
+    fetchMock.mockImplementationOnce((_path, options) =>
+        Promise.resolve(
+            Response.json({
+                ...result,
+                submission_id: chatBody(options?.body).submission_id,
+            }),
+        ),
+    )
+    fetchMock.mockResolvedValueOnce(Response.json(saved))
+    await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+    await screen.findByText('Remembered table.')
+    const retried = chatBody(fetchMock.mock.calls[2]?.[1]?.body)
+    expect(retried.submission_id).not.toBe(failed.submission_id)
+    expect(retried.expected_revision).toBe(0)
+    expect(screen.getAllByRole('article', { name: 'Answer' })).toHaveLength(1)
+})

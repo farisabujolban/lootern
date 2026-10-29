@@ -121,6 +121,16 @@ test('prevents duplicate sends while pending and renders an answer', async () =>
 test.each([
     [503, 'provider_busy', 'AI is temporarily busy.'],
     [
+        504,
+        'provider_deadline_exceeded',
+        'The AI provider did not finish within its deadline.',
+    ],
+    [
+        429,
+        'provider_rate_limited',
+        'The AI provider is rate limiting requests.',
+    ],
+    [
         429,
         'rate_limited',
         'Too many requests. Please wait before trying again.',
@@ -141,6 +151,9 @@ test.each([
                         code,
                         message,
                         retryable: true,
+                        ...(code.startsWith('provider_')
+                            ? { provider_status: status }
+                            : {}),
                     },
                 },
                 { status },
