@@ -20,14 +20,8 @@ from langgraph.checkpoint.base import ChannelVersions, Checkpoint, CheckpointMet
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
-from .contracts import (
-    AppError,
-    ChatResponse,
-    ConversationSnapshot,
-    ConversationTurn,
-    ProviderStatus,
-)
-from .model_execution import ExecutionControl
+from .contracts import AppError, ChatResponse, ConversationSnapshot, ConversationTurn
+from .model_execution import joined
 
 logger = logging.getLogger(__name__)
 
@@ -142,9 +136,9 @@ class Entry:
     turns: list[ConversationTurn] = field(default_factory=list)
     busy: bool = False
     latest: tuple[str, str, int, ChatResponse] | None = None
-    failures: dict[
-        str, tuple[str, int, str, str, int, bool, str, ProviderStatus | None]
-    ] = field(default_factory=dict)
+    failures: dict[str, tuple[str, int, str, str, int, bool, str]] = field(
+        default_factory=dict
+    )
 
 
 class TurnState(TypedDict):
@@ -154,11 +148,6 @@ class TurnState(TypedDict):
 
 
 TurnRunner = Callable[[str, list[tuple[str, str]]], Awaitable[ChatResponse]]
-
-
-def check_execution(control: ExecutionControl | None) -> None:
-    if control is not None:
-        control.remaining()
 
 
 class Conversations:
@@ -175,7 +164,6 @@ class Conversations:
         self.entries: dict[str, Entry] = {}
         self.cleanup_backlog: set[str] = set()
         self.tasks: set[asyncio.Task[Any]] = set()
-        self.controls: dict[asyncio.Task[Any], ExecutionControl] = {}
         self.closed = False
         self._turn: ContextVar[Callable[[TurnState], Awaitable[dict[str, Any]]]] = (
             ContextVar("conversation_turn")
@@ -304,23 +292,14 @@ class Conversations:
                 )
             return response
         if submission in entry.failures:
-            (
-                old_message,
-                old_revision,
-                code,
-                detail,
-                status,
-                retryable,
-                request_id,
-                provider_status,
-            ) = entry.failures[submission]
+            old_message, old_revision, code, detail, status, retryable, request_id = (
+                entry.failures[submission]
+            )
             if (message, revision) != (old_message, old_revision):
                 raise AppError(
                     "submission_conflict", "Submission identity was reused.", 409, False
                 )
-            error = AppError(
-                code, detail, status, retryable, provider_status=provider_status
-            )
+            error = AppError(code, detail, status, retryable)
             error.request_id = request_id
             raise error
         if entry.busy:
@@ -357,7 +336,6 @@ class Conversations:
             error.status,
             error.retryable,
             request_id,
-            error.provider_status,
         )
 
     def observe(self) -> None:
@@ -377,13 +355,12 @@ class Conversations:
         revision: int,
         request_id: str,
         runner: TurnRunner,
-        *,
-        control: ExecutionControl | None = None,
     ) -> ChatResponse:
         """Run a reserved turn; the caller releases it after request cleanup."""
         thread = str(uuid4())
         task = asyncio.current_task()
-        self.track(task, control)
+        if task:
+            self.tasks.add(task)
         published = False
         question_at = datetime.now(timezone.utc).isoformat()
 
@@ -414,15 +391,17 @@ class Conversations:
         compiled = self.graph
         config: RunnableConfig = {"configurable": {"thread_id": thread}}
         try:
-            await compiled.ainvoke(
-                {
-                    "turns": [t.model_dump(mode="json") for t in entry.turns],
-                    "message": message,
-                    "response": {},
-                },
-                config,
+            await joined(
+                compiled.ainvoke(
+                    {
+                        "turns": [t.model_dump(mode="json") for t in entry.turns],
+                        "message": message,
+                        "response": {},
+                    },
+                    config,
+                )
             )
-            state = await compiled.aget_state(config)
+            state = await joined(compiled.aget_state(config))
             if state.next or state.interrupts or not state.values.get("response"):
                 raise AppError(
                     "invalid_agent_result", "The turn did not complete.", 502
@@ -439,7 +418,6 @@ class Conversations:
             retained_turns = [
                 ConversationTurn.model_validate(t) for t in state.values["turns"]
             ]
-            check_execution(control)
             previous_thread = entry.thread
             entry.thread = thread
             entry.turns = retained_turns
@@ -483,15 +461,6 @@ class Conversations:
                 self.observe()
                 if task:
                     self.tasks.discard(task)
-                    self.controls.pop(task, None)
-
-    def track(
-        self, task: asyncio.Task[Any] | None, control: ExecutionControl | None
-    ) -> None:
-        if task is not None:
-            self.tasks.add(task)
-            if control is not None:
-                self.controls[task] = control
 
     async def cleanup_previous(self, thread: str | None) -> None:
         if thread:
@@ -525,8 +494,6 @@ class Conversations:
     async def close(self) -> None:
         self.closed = True
         tasks = list(self.tasks)
-        for control in self.controls.values():
-            control.cancel()
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

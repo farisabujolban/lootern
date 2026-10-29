@@ -1,5 +1,6 @@
 """Bounded LangChain tool loop for the opt-in analytical capability."""
 
+import asyncio
 import json
 import re
 from decimal import Decimal
@@ -17,7 +18,7 @@ from langchain_core.messages import (
 from langchain_core.runnables import Runnable
 
 from .contracts import AppError, ToolActivity
-from .model_execution import ExecutionControl, invoke_model
+from .model_execution import ModelRetries, invoke_model, joined
 from .query_tools import DATA_LIMITATIONS, dispatch, tool_message_content
 from .settings import Settings
 from .table_attachments import TableAttachment
@@ -125,13 +126,13 @@ async def analytical_answer(
     limitations: list[str] | None = None,
     activity: list[ToolActivity] | None = None,
     attachments: list[TableAttachment] | None = None,
-    control: ExecutionControl | None = None,
 ) -> str:
     tool_activity = activity if activity is not None else []
-    control = control or ExecutionControl(
-        "analytical", settings.agent_timeout_seconds, settings.agent_model_calls
+    budget = ToolBudget(settings)
+    retries = ModelRetries(
+        budget.remaining,
+        AppError("execution_limit", "The execution deadline was reached.", 504, False),
     )
-    budget = ToolBudget(settings, control=control)
     observed_limitations = limitations if limitations is not None else []
     schemas = [
         {
@@ -150,8 +151,6 @@ async def analytical_answer(
     messages.extend(history_messages(history))
     messages.append(HumanMessage(message))
 
-    execution = control
-
     async def run() -> str:
         completed = 0
         data_retrieved = False
@@ -160,10 +159,8 @@ async def analytical_answer(
             budget.remaining()
             messages[0] = SystemMessage(grounding_prompt(data_retrieved))
             binding = bound if completed else grounding
-            transcript = [item.model_copy(deep=True) for item in messages]
             response = await invoke_model(
-                execution,
-                partial(invoke_binding, binding, transcript),
+                retries, partial(invoke_binding, binding, messages)
             )
             if not isinstance(response, AIMessage):
                 raise AppError(
@@ -195,17 +192,13 @@ async def analytical_answer(
                     continue
                 return response.text
             for call in response.tool_calls:
-                result = await dispatch(call["name"], call["args"], budget)
+                result = await joined(dispatch(call["name"], call["args"], budget))
                 data_retrieved = data_retrieved or is_game_data(call["name"], result)
                 fresh_prices.update(tool_decimal_values(call["name"], result))
                 tool_activity.append(
                     describe_tool_activity(call["name"], call["args"], result)
                 )
                 completed += 1
-                execution.completed_tools = completed
-                execution.successful_tools += int(bool(result["ok"]))
-                execution.schema_completed = budget.schema_succeeded
-                execution.game_data_completed = data_retrieved
                 retain_limitations(result, observed_limitations)
                 messages.append(
                     ToolMessage(
@@ -217,10 +210,16 @@ async def analytical_answer(
             "execution_limit", "The model call limit was reached.", 502, False
         )
 
-    answer = await control.run(run)
-    control.remaining()
-    publish_tables(budget, attachments)
-    return answer
+    try:
+        timeout = budget.remaining()
+        answer = await asyncio.wait_for(run(), timeout)
+        budget.remaining()
+        publish_tables(budget, attachments)
+        return answer
+    except asyncio.TimeoutError as exc:
+        raise AppError(
+            "execution_limit", "The execution deadline was reached.", 504, False
+        ) from exc
 
 
 def history_messages(history: list[tuple[str, str]] | None) -> list[BaseMessage]:

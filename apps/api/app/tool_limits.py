@@ -4,7 +4,6 @@ import time
 from dataclasses import dataclass, field
 
 from .contracts import AppError
-from .model_execution import ExecutionControl
 from .settings import Settings
 from .table_attachments import ResultRegistry
 
@@ -12,7 +11,6 @@ from .table_attachments import ResultRegistry
 @dataclass
 class ToolBudget:
     settings: Settings
-    control: ExecutionControl | None = None
     deadline: float = field(init=False)
     results: ResultRegistry = field(init=False)
     calls: int = 0
@@ -24,15 +22,9 @@ class ToolBudget:
             max_rows=self.settings.tool_max_rows,
             max_bytes=self.settings.tool_max_bytes,
         )
-        self.deadline = (
-            self.control.deadline
-            if self.control
-            else time.monotonic() + self.settings.agent_timeout_seconds
-        )
+        self.deadline = time.monotonic() + self.settings.agent_timeout_seconds
 
     def remaining(self) -> float:
-        if self.control is not None:
-            return self.control.remaining()
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise AppError(

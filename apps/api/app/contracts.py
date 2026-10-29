@@ -128,32 +128,10 @@ class CreateConversation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-ProviderStatus = Literal[
-    400,
-    401,
-    402,
-    403,
-    404,
-    408,
-    409,
-    413,
-    416,
-    422,
-    429,
-    499,
-    500,
-    501,
-    502,
-    503,
-    504,
-]
-
-
 class ErrorDetail(BaseModel):
     code: str
     message: str
     retryable: bool
-    provider_status: ProviderStatus | None = None
 
 
 class ApiError(BaseModel):
@@ -195,13 +173,7 @@ class SchemaResult(BaseModel):
 
 class AppError(Exception):
     def __init__(
-        self,
-        code: str,
-        message: str,
-        status: int = 503,
-        retryable: bool = True,
-        *,
-        provider_status: ProviderStatus | None = None,
+        self, code: str, message: str, status: int = 503, retryable: bool = True
     ) -> None:
         super().__init__(message)
         self.request_id: str | None = None
@@ -210,4 +182,3 @@ class AppError(Exception):
         self.message = message
         self.status = status
         self.retryable = retryable
-        self.provider_status = provider_status

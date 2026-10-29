@@ -1,5 +1,8 @@
+import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any
 
 from langchain.agents import create_agent
@@ -18,13 +21,20 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 from .analytical_agent import analytical_answer
 from .contracts import LIMITATION, AppError, SchemaResult, ToolActivity
-from .model_execution import ExecutionControl, Failure, invoke_model, public_error
+from .model_execution import Failure, ModelRetries, invoke_model, joined, public_error
 from .query_tools import DATA_LIMITATIONS
 from .settings import Settings
 from .table_attachments import TableAttachment
 from .tools import get_database_schema
 
 logger = logging.getLogger(__name__)
+
+
+def schema_remaining(deadline: float) -> float:
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise AppError("request_timeout", "The request timed out.", 504)
+    return seconds
 
 
 @wrap_model_call
@@ -86,15 +96,7 @@ class ChatService:
         history: list[tuple[str, str]] | None = None,
         *,
         attachments: list[TableAttachment] | None = None,
-        control: ExecutionControl | None = None,
     ) -> tuple[str, list[str], list[ToolActivity]]:
-        control = control or ExecutionControl(
-            "analytical" if self.settings.analytical_tools else "schema",
-            self.settings.agent_timeout_seconds
-            if self.settings.analytical_tools
-            else 30,
-            self.settings.agent_model_calls if self.settings.analytical_tools else 2,
-        )
         activity: list[ToolActivity] = []
         if self.settings.analytical_tools:
             try:
@@ -107,7 +109,6 @@ class ChatService:
                     limitations=limitations,
                     activity=activity,
                     attachments=attachments,
-                    control=control,
                 )
                 return answer, limitations, activity
             except AppError:
@@ -115,9 +116,7 @@ class ChatService:
             except Exception as exc:
                 raise public_error(Failure()) from exc
         return (
-            await self.schema_answer(
-                message, activity=activity, history=history, control=control
-            ),
+            await self.schema_answer(message, activity=activity, history=history),
             [LIMITATION],
             activity,
         )
@@ -128,10 +127,14 @@ class ChatService:
         *,
         activity: list[ToolActivity] | None = None,
         history: list[tuple[str, str]] | None = None,
-        control: ExecutionControl | None = None,
     ) -> str:
-        execution = control or ExecutionControl("schema", 30, 2)
         calls: list[SchemaResult] = []
+        deadline = time.monotonic() + 30
+
+        remaining = partial(schema_remaining, deadline)
+        retries = ModelRetries(
+            remaining, AppError("request_timeout", "The request timed out.", 504)
+        )
 
         @wrap_model_call
         async def retry_model(
@@ -139,7 +142,7 @@ class ChatService:
             handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
         ) -> ModelResponse:
             return await invoke_model(
-                execution,
+                retries,
                 lambda timeout: handler(
                     request.override(
                         model_settings={
@@ -154,13 +157,10 @@ class ChatService:
         @tool
         async def get_database_schema_tool() -> dict[str, Any]:
             """Read the available application table columns and keys from PostgreSQL."""
-            execution.remaining()
-            result = await get_database_schema(self.settings)
-            execution.remaining()
+            remaining()
+            result = await joined(get_database_schema(self.settings))
+            remaining()
             calls.append(result)
-            execution.completed_tools += 1
-            execution.successful_tools += 1
-            execution.schema_completed = True
             if activity is not None:
                 activity.append(
                     ToolActivity(
@@ -196,8 +196,9 @@ class ChatService:
             checkpointer=False,
         )
         try:
-            result = await execution.run(
-                lambda: agent.ainvoke(
+            timeout = remaining()
+            result = await asyncio.wait_for(
+                agent.ainvoke(
                     {
                         "messages": [
                             *[
@@ -212,28 +213,25 @@ class ChatService:
                     },
                     config={"recursion_limit": 24},
                 ),
+                timeout=timeout,
             )
         except AppError:
             raise
+        except asyncio.TimeoutError as exc:
+            raise AppError("request_timeout", "The request timed out.", 504) from exc
         except Exception as exc:
             raise public_error(Failure()) from exc
-        execution.remaining()
+        remaining()
         final = result["messages"][-1]
         if len(calls) != 1 or not isinstance(final, AIMessage) or final.tool_calls:
             raise AppError(
-                "invalid_agent_result",
-                "The agent did not complete schema lookup.",
-                502,
-                False,
+                "invalid_agent_result", "The agent did not complete schema lookup.", 502
             )
         answer = final.text
         if not answer.strip() or len(answer) > 12000:
             raise AppError(
-                "invalid_agent_result",
-                "The model returned no usable answer.",
-                502,
-                False,
+                "invalid_agent_result", "The model returned no usable answer.", 502
             )
-        execution.remaining()
+        remaining()
         logger.info("schema_lookup tool_calls=1 tables=%d", len(calls[0].tables))
         return answer
