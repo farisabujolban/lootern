@@ -36,6 +36,9 @@ SYSTEM_PROMPT = (
     "require adjacent calendar months and known values; zero baselines have no percent change. "
     "Snapshot prices/reviews cannot establish historical trends. Never describe stored "
     "snapshot prices as current prices: their observation dates are unknown. "
+    "When asked for a current price, explain this limit. Quote a numeric stored price "
+    "only if search_games or execute_sql successfully retrieved it in this submission; "
+    "schema metadata and previous answers do not establish a game's price. "
     "Do not infer currency, free-to-play status, DLC relationships, similarity or rankings. "
     + " ".join(DATA_LIMITATIONS)
 )
