@@ -124,6 +124,66 @@ The stateless compatibility variant still accepts only `message` and omitted
 or empty `history`. Deployment enablement remains separate from implementation. Cross-chat preferences and durable archives remain
 outside scope.
 
+### Table attachments
+
+`ChatResponse.tables` is optional and defaults to an empty list. Completed turns
+and snapshots include these display attachments. Each attachment has a stable ID,
+an optional title, ordered columns (`key`, `label`, `format`), scalar-valued row
+objects, and `metadata.query_truncated`. Keys are unique; labels may repeat.
+Formats are limited to `text`, `number`, and `boolean`. Numeric JSON values remain
+numeric, booleans display as Yes/No, and null displays as Unknown. Dates and exact
+decimal strings retain the existing database-tool serialization unchanged; the
+renderer does not coerce numeric strings, infer currency, round, or apply locale
+and timezone conversions. Numbers outside JavaScript's safe numeric range are
+rejected to avoid silently changing values in the browser.
+
+[ResultRegistry](../../apps/api/app/table_attachments.py) belongs to one request's
+`ToolBudget`. Successful search and SQL dispatch retain a validated copy of the
+already-returned scalar data. SQL columns use positional keys (`c0`, `c1`, ...)
+so duplicate aliases retain their original values and ordering. The helper
+`retain_table_result` returns the request-scoped result ID. `ResultRegistry.attach`
+accepts that ID and selected `TableColumn` definitions, rejects foreign or unknown
+IDs and invalid or repeated keys, and copies values in selection order. It never
+runs SQL. IDs remain stable across repeated selections and conversation replay.
+Result IDs and registry contents are not sent to the model or checkpointed.
+
+For this initial implementation, the server selects all columns from each
+successful search/SQL result and publishes attachments after the analytical loop
+returns a valid answer. There is no `display_table` agent tool, prompt change,
+structured model response, or durable result store. Schema-only answers remain
+text-only. An invalid or oversized attachment prevents publication; failed runs
+publish neither text nor tables.
+
+Limits are eight tables per response, 32 columns per table, 50 rows per table,
+and 64 KiB of compact UTF-8 JSON across attachments. The request registry also
+honors lower configured tool-call, row, and byte limits. Oversized results are
+rejected rather than silently trimming attachment cells. Existing tool row/byte
+truncation is carried in `query_truncated`; explicit SQL limits still mean the
+query itself selected a subset. Conversation display trimming includes attachment
+bytes under the existing per-conversation display limit. The existing checkpoint
+capacity, turn count, expiry, reset, and atomic publication rules still apply.
+Only display attachments survive completion, with no additional raw result copy.
+
+The reusable [DataTable](../../apps/web/src/components/chat/data-table.tsx)
+uses shadcn Table components and pinned TanStack Table v8.21.3, following the
+[shadcn data table guide](https://ui.shadcn.com/docs/components/base/data-table)
+with the [v8 sorting API](https://tanstack.com/table/v8/docs/guide/sorting).
+It sorts actual numeric cells numerically and paginates the supplied rows in
+pages of ten. It has no fetch callback. Its notice distinguishes server query
+truncation from local pagination. Column buttons, `aria-sort`, native table
+headers, named pagination controls, and a focusable horizontal scroll region
+support keyboard and narrow-screen use. Database strings render as React text.
+
+The `tables` mode in [browser_server.py](../../tests/browser_server.py) supplies
+explanatory text, duplicate labels, numeric values, nulls, an HTML-like string,
+and an empty second table through the real response contract. It is a test-only
+service, excluded from the production application. The maintained
+[browser test](../../apps/web/tests/browser/tables.spec.ts) exercises refresh,
+sorting, pagination, keyboard controls, narrow layout, and axe without a provider
+or catalog. Unit tests cover malformed contracts, result ownership, source-value
+fidelity, size limits, failures, and conversation retention. These checks make no
+claim about live-model behavior.
+
 ### Checkpoint compatibility and repository evidence
 
 Inspection on October 28, 2026 used clean revision `fcab97c`. Relevant sources

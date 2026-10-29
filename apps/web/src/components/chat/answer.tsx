@@ -1,4 +1,5 @@
 import Markdown from 'react-markdown'
+import { DataTable } from '@/components/chat/data-table'
 import remarkGfm from 'remark-gfm'
 import type { ChatResponse } from '@/api'
 import { ToolActivity } from '@/components/chat/tool-activity'
@@ -57,6 +58,9 @@ export function Answer({
                     </Markdown>
                 </BubbleContent>
             </Bubble>
+            {(result.tables ?? []).map((table) => (
+                <DataTable key={table.id} attachment={table} />
+            ))}
             {result.limitations
                 .filter((item) => !isGeneralDataLimitation(item))
                 .map((item) => (

@@ -4,6 +4,8 @@ type ChatRequest =
     operations['chat']['requestBody']['content']['application/json']
 export type ChatResponse =
     operations['chat']['responses'][200]['content']['application/json']
+export type TableAttachment = NonNullable<ChatResponse['tables']>[number]
+
 type ApiError =
     operations['chat']['responses'][429]['content']['application/json']
 
@@ -242,6 +244,7 @@ function parseChatResponse(body: unknown): ChatResponse {
         answer: readString(body.answer),
         limitations: readStringArray(body.limitations),
         tool_calls: readToolActivity(body.tool_calls),
+        tables: readTables(body.tables),
     }
 }
 
@@ -269,4 +272,107 @@ function readBoolean(value: unknown): boolean {
     if (typeof value !== 'boolean')
         throw new Error('The server returned an unexpected response.')
     return value
+}
+
+function readTables(value: unknown): TableAttachment[] {
+    if (value === undefined) return []
+    const invalid = () =>
+        new Error('The server returned an unexpected table attachment.')
+    if (
+        !Array.isArray(value) ||
+        value.length > 8 ||
+        new TextEncoder().encode(JSON.stringify(value)).length > 65536
+    )
+        throw invalid()
+    const ids = new Set<string>()
+    return value.map((item: unknown): TableAttachment => {
+        if (
+            !isRecord(item) ||
+            typeof item.id !== 'string' ||
+            !item.id.length ||
+            item.id.length > 100 ||
+            ids.has(item.id) ||
+            !Array.isArray(item.columns) ||
+            item.columns.length < 1 ||
+            item.columns.length > 32 ||
+            !Array.isArray(item.rows) ||
+            item.rows.length > 50 ||
+            !isRecord(item.metadata) ||
+            typeof item.metadata.query_truncated !== 'boolean' ||
+            (item.title !== undefined &&
+                item.title !== null &&
+                (typeof item.title !== 'string' ||
+                    !item.title.length ||
+                    item.title.length > 200))
+        )
+            throw invalid()
+        ids.add(item.id)
+        const keys = new Set<string>()
+        const columns = item.columns.map(
+            (column: unknown): TableAttachment['columns'][number] => {
+                if (
+                    !isRecord(column) ||
+                    typeof column.key !== 'string' ||
+                    !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(column.key) ||
+                    keys.has(column.key) ||
+                    typeof column.label !== 'string' ||
+                    !column.label.length ||
+                    column.label.length > 200 ||
+                    (column.format !== undefined &&
+                        column.format !== 'text' &&
+                        column.format !== 'number' &&
+                        column.format !== 'boolean') ||
+                    Object.keys(column).some(
+                        (key) => !['key', 'label', 'format'].includes(key),
+                    )
+                )
+                    throw invalid()
+                keys.add(column.key)
+                return {
+                    key: column.key,
+                    label: column.label,
+                    format: column.format ?? 'text',
+                }
+            },
+        )
+        const rows = item.rows.map((row: unknown) => {
+            if (
+                !isRecord(row) ||
+                Object.keys(row).length !== keys.size ||
+                Object.keys(row).some((key) => !keys.has(key))
+            )
+                throw invalid()
+            return Object.fromEntries<string | number | boolean | null>(
+                columns.map((column) => {
+                    const cell = row[column.key]
+                    if (
+                        cell !== null &&
+                        typeof cell !== 'string' &&
+                        typeof cell !== 'boolean' &&
+                        (typeof cell !== 'number' ||
+                            !Number.isFinite(cell) ||
+                            (Number.isInteger(cell) &&
+                                !Number.isSafeInteger(cell)))
+                    )
+                        throw invalid()
+                    if (
+                        cell !== null &&
+                        ((column.format === 'number' &&
+                            typeof cell !== 'number') ||
+                            (column.format === 'boolean' &&
+                                typeof cell !== 'boolean'))
+                    )
+                        throw invalid()
+                    return [column.key, cell]
+                }),
+            )
+        })
+        return {
+            id: item.id,
+            title: item.title,
+            columns,
+            rows,
+            metadata: { query_truncated: item.metadata.query_truncated },
+        }
+    })
 }

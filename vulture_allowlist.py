@@ -50,6 +50,9 @@ _ = (
     dynamic.bounded_query,
     dynamic.row_width,
     dynamic.row_count,
+    # Pydantic invokes attachment validators during response/checkpoint validation.
+    dynamic.bounded_tables,
+    dynamic.validate_table_shape,
     dynamic.history,
     dynamic.data_type,
     dynamic.nullable,

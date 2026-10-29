@@ -5,16 +5,23 @@ from dataclasses import dataclass, field
 
 from .contracts import AppError
 from .settings import Settings
+from .table_attachments import ResultRegistry
 
 
 @dataclass
 class ToolBudget:
     settings: Settings
     deadline: float = field(init=False)
+    results: ResultRegistry = field(init=False)
     calls: int = 0
     schema_succeeded: bool = False
 
     def __post_init__(self) -> None:
+        self.results = ResultRegistry(
+            max_results=self.settings.agent_tool_calls,
+            max_rows=self.settings.tool_max_rows,
+            max_bytes=self.settings.tool_max_bytes,
+        )
         self.deadline = time.monotonic() + self.settings.agent_timeout_seconds
 
     def remaining(self) -> float:

@@ -7,9 +7,11 @@ from typing import Literal
 
 import uvicorn
 from app.admission import AdmissionSettings
-from app.contracts import AppError
+from app.agent import ChatService
+from app.contracts import AppError, ToolActivity
 from app.factory import create_app
 from app.security import GrammarAssets, application_page
+from app.table_attachments import ResultRegistry, TableAttachment, TableColumn
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
@@ -26,7 +28,7 @@ class BrowserAdmissionSettings(AdmissionSettings):
 
 class Scenario(BaseModel):
     memory: bool = False
-    mode: Literal["success", "pending", "error-once", "long"] = "success"
+    mode: Literal["success", "pending", "error-once", "long", "tables"] = "success"
 
 
 class SyntheticService:
@@ -42,6 +44,44 @@ class SyntheticService:
         if self.mode == "error-once" and len(self.calls) == 1:
             raise AppError("agent_unavailable", "Synthetic service unavailable.", 502)
         return LONG_ANSWER if self.mode == "long" else ANSWER
+
+
+class SyntheticTableService(ChatService):
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def answer_with_activity(
+        self,
+        message: str,
+        history: list[tuple[str, str]] | None = None,
+        *,
+        attachments: list[TableAttachment] | None = None,
+    ) -> tuple[str, list[str], list[ToolActivity]]:
+        self.calls.append(message)
+        registry = ResultRegistry(max_results=8, max_rows=50, max_bytes=65536)
+        columns = [
+            TableColumn(key="name", label="Stored game name"),
+            TableColumn(key="score", label="Value", format="number"),
+            TableColumn(key="known", label="Value", format="boolean"),
+        ]
+        rows: list[dict[str, str | int | float | bool | None]] = [
+            {
+                "name": '<img src=x onerror="alert(1)">' if i == 0 else f"Game {i}",
+                "score": score,
+                "known": None if i == 0 else i % 2 == 0,
+            }
+            for i, score in enumerate([100, 2, 10, 4, 5, 6, 7, 8, 9, 1, 3, 11])
+        ]
+        full = registry.retain(columns, rows, truncated=True)
+        empty = registry.retain(columns, [], truncated=False)
+        if attachments is not None:
+            attachments.extend(
+                [
+                    registry.attach(full, columns, title="Stored query rows"),
+                    registry.attach(empty, columns, title="Empty query rows"),
+                ]
+            )
+        return "These supplied results include numeric values and unknowns.", [], []
 
 
 def fixture_app(dist: Path) -> FastAPI:
@@ -61,7 +101,11 @@ def fixture_app(dist: Path) -> FastAPI:
         for identifier, entry in list(app.state.conversations.entries.items()):
             await app.state.conversations.remove(identifier, entry)
         app.state.memory_enabled = scenario.memory
-        app.state.service = SyntheticService(scenario.mode)
+        app.state.service = (
+            SyntheticTableService()
+            if scenario.mode == "tables"
+            else SyntheticService(scenario.mode)
+        )
         app.state.admission.clients.clear()
         return {"reset": True}
 

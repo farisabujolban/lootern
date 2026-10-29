@@ -36,7 +36,7 @@ export const test = base.extend<{ externalRequests: string[] }>({
 
 export async function scenario(
     request: APIRequestContext,
-    mode: 'success' | 'pending' | 'error-once' | 'long',
+    mode: 'success' | 'pending' | 'error-once' | 'long' | 'tables',
 ) {
     const response = await request.post('/__fixture/reset', { data: { mode } })
     expect(response.ok()).toBe(true)
