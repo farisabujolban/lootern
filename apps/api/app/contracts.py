@@ -2,6 +2,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .table_attachments import TableAttachment, validate_table_bytes
+
 LIMITATION = (
     "Schema inspection only; game data and catalog completeness are not checked."
 )
@@ -86,6 +88,18 @@ class ChatResponse(BaseModel):
     answer: str = Field(min_length=1, max_length=12000)
     limitations: list[str]
     tool_calls: list[ToolActivity] = Field(default_factory=list, max_length=8)
+
+    tables: list[TableAttachment] = Field(default_factory=list, max_length=8)
+
+    @field_validator("tables")
+    @classmethod
+    def bounded_tables(cls, value: list[TableAttachment]) -> list[TableAttachment]:
+        # Revalidate nested mutable models at the final publication boundary.
+        tables = [TableAttachment.model_validate(table.model_dump()) for table in value]
+        if len({table.id for table in tables}) != len(tables):
+            raise ValueError("Attachment IDs must be unique.")
+        validate_table_bytes(tables)
+        return tables
 
 
 class ConversationTurn(ChatResponse):

@@ -90,6 +90,8 @@ export interface components {
             revision?: number | null
             /** Submission Id */
             submission_id?: string | null
+            /** Tables */
+            tables?: components['schemas']['TableAttachment'][]
             /** Tool Calls */
             tool_calls?: components['schemas']['ToolActivity'][]
         }
@@ -168,6 +170,8 @@ export interface components {
             revision: number
             /** Submission Id */
             submission_id: string
+            /** Tables */
+            tables?: components['schemas']['TableAttachment'][]
             /** Tool Calls */
             tool_calls?: components['schemas']['ToolActivity'][]
         }
@@ -191,6 +195,38 @@ export interface components {
             /** Message */
             message: string
             submission_id?: never
+        }
+        /** TableAttachment */
+        TableAttachment: {
+            /** Columns */
+            columns: components['schemas']['TableColumn'][]
+            /** Id */
+            id: string
+            metadata: components['schemas']['TableMetadata']
+            /** Rows */
+            rows: {
+                [key: string]: string | number | boolean | null
+            }[]
+            /** Title */
+            title?: string | null
+        }
+        /** TableColumn */
+        TableColumn: {
+            /**
+             * Format
+             * @default text
+             * @enum {string}
+             */
+            format?: 'text' | 'number' | 'boolean'
+            /** Key */
+            key: string
+            /** Label */
+            label: string
+        }
+        /** TableMetadata */
+        TableMetadata: {
+            /** Query Truncated */
+            query_truncated: boolean
         }
         /** ToolActivity */
         ToolActivity: {

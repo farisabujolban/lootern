@@ -21,6 +21,7 @@ from .analytical_agent import analytical_answer
 from .contracts import LIMITATION, AppError, SchemaResult, ToolActivity
 from .query_tools import DATA_LIMITATIONS
 from .settings import Settings
+from .table_attachments import TableAttachment
 from .tools import get_database_schema
 
 logger = logging.getLogger(__name__)
@@ -80,7 +81,11 @@ class ChatService:
         return answer, limitations
 
     async def answer_with_activity(
-        self, message: str, history: list[tuple[str, str]] | None = None
+        self,
+        message: str,
+        history: list[tuple[str, str]] | None = None,
+        *,
+        attachments: list[TableAttachment] | None = None,
     ) -> tuple[str, list[str], list[ToolActivity]]:
         activity: list[ToolActivity] = []
         if self.settings.analytical_tools:
@@ -93,6 +98,7 @@ class ChatService:
                     history=history,
                     limitations=limitations,
                     activity=activity,
+                    attachments=attachments,
                 )
                 return answer, limitations, activity
             except AppError:

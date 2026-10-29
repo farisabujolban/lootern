@@ -18,6 +18,7 @@ from langchain_core.messages import (
 from .contracts import AppError, ToolActivity
 from .query_tools import DATA_LIMITATIONS, dispatch, tool_message_content
 from .settings import Settings
+from .table_attachments import TableAttachment
 from .tool_activity import describe_tool_activity
 from .tool_contracts import TOOL_INPUTS
 from .tool_limits import ToolBudget
@@ -113,6 +114,7 @@ async def analytical_answer(
     history: list[tuple[str, str]] | None = None,
     limitations: list[str] | None = None,
     activity: list[ToolActivity] | None = None,
+    attachments: list[TableAttachment] | None = None,
 ) -> str:
     tool_activity = activity if activity is not None else []
     budget = ToolBudget(settings)
@@ -191,7 +193,9 @@ async def analytical_answer(
         )
 
     try:
-        return await asyncio.wait_for(run(), budget.remaining())
+        answer = await asyncio.wait_for(run(), budget.remaining())
+        publish_tables(budget, attachments)
+        return answer
     except asyncio.TimeoutError as exc:
         raise AppError(
             "execution_limit", "The execution deadline was reached.", 504, False
@@ -204,3 +208,17 @@ def history_messages(history: list[tuple[str, str]] | None) -> list[BaseMessage]
         for question, answer in history or []
         for item in (HumanMessage(question), AIMessage(answer))
     ]
+
+
+def publish_tables(
+    budget: ToolBudget, attachments: list[TableAttachment] | None
+) -> None:
+    if attachments is None:
+        return
+    try:
+        tables = budget.results.attachments()
+    except ValueError as exc:
+        raise AppError(
+            "result_too_large", "Table attachments exceed response limits.", 502, False
+        ) from exc
+    attachments.extend(tables)

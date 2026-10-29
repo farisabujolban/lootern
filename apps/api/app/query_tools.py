@@ -7,7 +7,7 @@ import os
 import sys
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import uuid4
 
 from psycopg import adapters
@@ -18,6 +18,7 @@ from .contracts import AppError
 from .database import read_session
 from .settings import ROOT, Settings
 from .sql_access import verify_sql_access
+from .table_attachments import TableColumn
 from .tool_contracts import (
     TOOL_INPUTS,
     Cell,
@@ -290,6 +291,7 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
             return result
 
         result = await asyncio.wait_for(run(), budget.remaining())
+        retain_table_result(result, budget)
         output = serialized(result)
         budget.schema_succeeded = budget.schema_succeeded or (
             name == "get_database_schema" and output["ok"]
@@ -319,3 +321,42 @@ def require_schema(budget: ToolBudget) -> None:
             422,
             False,
         )
+
+
+def display_format(values: list[Cell]) -> Literal["text", "number", "boolean"]:
+    known = [value for value in values if value is not None]
+    if known and all(type(value) in (int, float) for value in known):
+        return "number"
+    if known and all(type(value) is bool for value in known):
+        return "boolean"
+    return "text"
+
+
+def retain_table_result(result: ToolResult, budget: ToolBudget) -> str | None:
+    if not isinstance(result, Success) or not isinstance(
+        result.data, (SqlData, SearchData)
+    ):
+        return None
+    data = result.data
+    if isinstance(data, SqlData):
+        keys = [f"c{index}" for index in range(len(data.columns))]
+        rows = [dict(zip(keys, row, strict=True)) for row in data.rows]
+        labels = [column.name for column in data.columns]
+    else:
+        keys = list(Game.model_fields)
+        rows = [game.model_dump(mode="json") for game in data.games]
+        labels = [key.replace("_", " ").capitalize() for key in keys]
+    try:
+        columns = [
+            TableColumn(
+                key=key,
+                label=label or key,
+                format=display_format([row[key] for row in rows]),
+            )
+            for key, label in zip(keys, labels, strict=True)
+        ]
+        return budget.results.retain(columns, rows, truncated=result.metadata.truncated)
+    except ValueError as exc:
+        raise AppError(
+            "result_too_large", "The table result exceeds display limits.", 422, False
+        ) from exc

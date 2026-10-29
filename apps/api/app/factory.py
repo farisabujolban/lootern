@@ -37,6 +37,7 @@ from .security import (
     register_documentation,
 )
 from .settings import ROOT, Settings
+from .table_attachments import TableAttachment
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
 logging.getLogger("app").setLevel(logging.INFO)
@@ -350,9 +351,10 @@ def register_chat_routes(
                     False,
                 )
             activity: list[ToolActivity] = []
+            tables: list[TableAttachment] = []
             if isinstance(service, ChatService):
                 answer, limitations, activity = await service.answer_with_activity(
-                    message, history=history
+                    message, history=history, attachments=tables
                 )
             else:
                 answer, limitations = await service.answer(message), [LIMITATION]
@@ -361,6 +363,7 @@ def register_chat_routes(
                 answer=answer,
                 limitations=limitations,
                 tool_calls=activity,
+                tables=tables,
             )
 
         if isinstance(body, ConversationChatRequest):

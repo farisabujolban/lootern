@@ -806,3 +806,23 @@ async def test_reader_connections_are_released_after_rejection_and_truncation(
             (database.reader_user,),
         ).fetchone()
         assert row == (0,)
+
+
+async def test_table_attachments_match_returned_database_values(
+    catalog: Settings,
+) -> None:
+    budget = ToolBudget(catalog)
+    output = await dispatch(
+        "execute_sql",
+        {
+            "query": "SELECT price, price, windows, release_date, title FROM public.game ORDER BY appid"
+        },
+        budget,
+    )
+    assert output["ok"]
+    table = budget.results.attachments()[0]
+    assert [list(row.values()) for row in table.rows] == output["data"]["rows"]
+    assert [column.label for column in table.columns] == [
+        column["name"] for column in output["data"]["columns"]
+    ]
+    assert table.metadata.query_truncated == output["metadata"]["truncated"]
