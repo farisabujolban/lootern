@@ -33,6 +33,15 @@ const saved = {
 }
 const fetchMock = vi.fn<typeof fetch>()
 
+function chatBody(body: unknown) {
+    if (typeof body !== 'string') throw new Error('Missing body')
+    return JSON.parse(body) as {
+        submission_id: string
+        message: string
+        expected_revision: number
+    }
+}
+
 function edit(text: string) {
     const input = screen.getByRole('textbox', { name: 'Your question' })
     const view = EditorView.findFromDOM(input)!
@@ -107,6 +116,83 @@ test('a lost response retries the same submission and reconciles one completed b
     expect(submissions[1]).toBe(submissions[0])
     expect(screen.getAllByText('Which table?')).toHaveLength(1)
     expect(screen.getAllByRole('article', { name: 'Answer' })).toHaveLength(1)
+})
+
+test('a successful POST survives a rate-limited snapshot refresh without resubmission', async () => {
+    let finishRefresh!: (response: Response) => void
+    const refresh = new Promise<Response>((resolve) => {
+        finishRefresh = resolve
+    })
+    fetchMock.mockResolvedValueOnce(
+        Response.json({ ...empty, capability: handle.capability }),
+    )
+    fetchMock.mockImplementationOnce(async (_path, options) => {
+        const body = chatBody(options?.body)
+        return await Promise.resolve(
+            Response.json({ ...result, submission_id: body.submission_id }),
+        )
+    })
+    fetchMock.mockReturnValueOnce(refresh)
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByRole('button', { name: 'Reset chat' })
+    edit('Which table?')
+    await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('GET')
+    expect(screen.getByText('Remembered table.')).toBeVisible()
+    await act(async () => {
+        finishRefresh(
+            Response.json(
+                {
+                    request_id: 'refresh',
+                    error: {
+                        code: 'rate_limited',
+                        message: 'Too many requests.',
+                        retryable: true,
+                    },
+                },
+                { status: 429 },
+            ),
+        )
+        await refresh
+    })
+    await waitFor(() => expect(screen.getByRole('alert')).toBeVisible())
+    expect(screen.getByText('Remembered table.')).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent(/refresh/i)
+    expect(screen.getAllByText('Which table?')).toHaveLength(1)
+    expect(screen.getAllByRole('article', { name: 'Answer' })).toHaveLength(1)
+    expect(
+        EditorView.findFromDOM(
+            screen.getByRole('textbox', { name: 'Your question' }),
+        )!.state.doc.toString(),
+    ).toBe('')
+    expect(screen.getByRole('button', { name: 'Ask Lootern' })).toBeDisabled()
+    expect(sessionStorage.getItem('lootern-conversation')).toContain('secret')
+
+    fetchMock.mockImplementationOnce(async (_path, options) => {
+        const body = chatBody(options?.body)
+        return await Promise.resolve(
+            Response.json({
+                ...result,
+                submission_id: body.submission_id,
+                revision: 2,
+                answer: 'The same table.',
+            }),
+        )
+    })
+    fetchMock.mockRejectedValueOnce(new TypeError('Refresh unavailable'))
+    edit('And its columns?')
+    await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+    await screen.findByText('The same table.')
+    const firstBody = chatBody(fetchMock.mock.calls[1]?.[1]?.body)
+    const nextBody = chatBody(fetchMock.mock.calls[3]?.[1]?.body)
+    expect(nextBody).toMatchObject({
+        message: 'And its columns?',
+        expected_revision: 1,
+    })
+    expect(nextBody.submission_id).not.toBe(firstBody.submission_id)
+    expect(screen.getAllByRole('article', { name: 'Answer' })).toHaveLength(2)
 })
 
 test.each(['conversation_capacity', 'configuration_unavailable'])(

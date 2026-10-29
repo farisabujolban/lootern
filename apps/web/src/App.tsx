@@ -233,24 +233,41 @@ export default function App() {
                 handle,
                 submission.current,
             )
+            setTurns((previous) => {
+                const completed = [
+                    ...previous.filter((turn) => turn.id !== question.id),
+                    {
+                        ...question,
+                        sentAt: result.question_at ?? question.sentAt,
+                        result,
+                        answeredAt:
+                            result.answer_at ?? new Date().toISOString(),
+                    },
+                ]
+                return handle
+                    ? completed.filter(
+                          (turn) =>
+                              (turn.result.revision ?? 0) >=
+                              (result.retained_from_revision ?? 0),
+                      )
+                    : completed.slice(-10)
+            })
             if (handle) {
-                const snapshot = await getConversation(handle)
-                restore(snapshot)
-            } else {
-                setTurns((previous) =>
-                    [
-                        ...previous,
-                        {
-                            ...question,
-                            result,
-                            answeredAt: new Date().toISOString(),
-                        },
-                    ].slice(-10),
-                )
+                setRevision(result.revision!)
+                setTruncated(result.context_truncated!)
             }
             submission.current = undefined
             setActiveQuestion(null)
             setMessage('')
+            if (handle) {
+                try {
+                    restore(await getConversation(handle))
+                } catch {
+                    setError(
+                        'Your answer was saved, but the chat refresh failed. You can continue asking questions.',
+                    )
+                }
+            }
         } catch (failure) {
             if (failure instanceof RequestError) {
                 if (
