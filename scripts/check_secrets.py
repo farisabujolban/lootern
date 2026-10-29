@@ -14,7 +14,6 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "8.30.0"
-BINARY = ROOT / ".tools" / "gitleaks"
 CONFIG = ROOT / ".gitleaks.toml"
 LEAK_STATUS = 42
 # SHA-256 values from the upstream v8.30.0 release checksums, pinned here.
@@ -48,6 +47,42 @@ def run(
     )
 
 
+def isolated_git_environment() -> dict[str, str]:
+    """Select disposable repositories or tool metadata without hook overrides."""
+    return {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+
+
+def installation_path() -> Path:
+    # Discover metadata from this script's checkout, never a hook's alternate index
+    # or repository. Only binary discovery is isolated; real scans inherit GIT_*.
+    result = run(
+        "git",
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-common-dir",
+        env=isolated_git_environment(),
+    )
+    if result.returncode:
+        raise RuntimeError("Cannot locate Git metadata for the Gitleaks installation")
+    target = (platform.system(), platform.machine())
+    if target not in ARCHIVES:
+        raise RuntimeError(f"No pinned Gitleaks archive for {target}")
+    archive, _ = ARCHIVES[target]
+    return (
+        Path(result.stdout.strip())
+        / "tools"
+        / "gitleaks"
+        / VERSION
+        / archive
+        / "gitleaks"
+    )
+
+
+BINARY = installation_path()
+
+
 def install() -> None:
     target = (platform.system(), platform.machine())
     if target not in ARCHIVES:
@@ -71,19 +106,29 @@ def install() -> None:
             raise RuntimeError("Gitleaks archive has no binary")
         with source:
             binary = source.read()
-    BINARY.parent.mkdir(exist_ok=True)
-    BINARY.write_bytes(binary)
-    BINARY.chmod(0o755)
-    require_version()
-    print(f"Installed Gitleaks {VERSION} in .tools/gitleaks")
+    BINARY.parent.mkdir(parents=True, exist_ok=True)
+    # Publish only a validated executable. Concurrent scans see a complete binary,
+    # and a failed install leaves any previous installation intact.
+    with TemporaryDirectory(prefix=".gitleaks-", dir=BINARY.parent) as temp:
+        candidate = Path(temp) / "gitleaks"
+        candidate.write_bytes(binary)
+        candidate.chmod(0o755)
+        require_version(candidate)
+        candidate.replace(BINARY)
+    print(f"Installed Gitleaks {VERSION} at {BINARY}")
 
 
-def require_version() -> None:
-    if not BINARY.is_file():
-        raise RuntimeError("Run pnpm secrets:install before scanning")
-    result = run(str(BINARY), "version")
+def require_version(binary: Path | None = None) -> None:
+    binary = BINARY if binary is None else binary
+    message = f"Expected Gitleaks {VERSION} at {BINARY}; run pnpm secrets:install"
+    if not binary.is_file():
+        raise RuntimeError(message)
+    try:
+        result = run(str(binary), "version")
+    except OSError as error:
+        raise RuntimeError(message) from error
     if result.returncode or result.stdout.strip() != VERSION:
-        raise RuntimeError(f"Expected Gitleaks {VERSION}; run pnpm secrets:install")
+        raise RuntimeError(message)
 
 
 def scan(
@@ -114,9 +159,7 @@ def scan(
 def verify() -> None:
     """Check staged detection, redaction, and a secret deleted from current files."""
     # Only disposable repositories must ignore the parent hook's Git settings.
-    environment = {
-        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
-    }
+    environment = isolated_git_environment()
     with TemporaryDirectory(prefix="lootern-secrets-") as temp:
         repo = Path(temp)
         run_git = partial(run, "git", cwd=repo, env=environment)

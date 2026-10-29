@@ -642,6 +642,12 @@ secrets redacted. Commitizen checks conventional messages, for example
 `test`, `refactor`, `ci`, and `chore`; the previous CanCrops-specific `tests`,
 `types`, and `nit` aliases are not used.
 
+Linked Git worktrees share the pinned scanner installation. Run
+`pnpm secrets:install` once from any worktree after adopting the shared layout;
+old checkout-local `.tools/gitleaks` copies are no longer used. Each worktree
+still needs its own locked uv and pnpm dependencies. See
+[security checks](#security-checks) for the installation path and scan boundaries.
+
 The pre-push hook runs `pnpm verify:push` on every push, including documentation,
 test, script, and configuration changes. The suite stops at the first failure:
 
@@ -660,7 +666,7 @@ Tracked text files use LF endings through `.gitattributes`, including generated 
 
 Docker must be running. Install the pinned scanner with `pnpm secrets:install`,
 use a full Git checkout, and provide network access for the dependency audits.
-Hooks reuse installed uv, pnpm, and repository-local Gitleaks tools. The runner
+Hooks reuse installed uv, pnpm, and the shared pinned Gitleaks binary. The runner
 disables automatic uv syncing, including inside Turborepo tasks; prepare
 locked dependencies with the commands above. Docker builds perform their own
 locked installs and may download missing base images or dependencies. The suite
@@ -785,7 +791,7 @@ maintainers review runner and tool/browser upgrades. See
 
 ## Security checks
 
-After the locked uv and pnpm installs, install Gitleaks once per checkout and
+After the locked uv and pnpm installs, install Gitleaks once per Git repository and
 run these checks individually from the repository root:
 
 ```sh
@@ -795,19 +801,42 @@ pnpm secrets:verify
 pnpm secrets:history
 pnpm audit:python
 pnpm audit:javascript
-# After changing audit or push enforcement:
-uv run --locked pytest tests/test_javascript_audit.py tests/test_push_checks.py
+# After changing scanner, audit, or push enforcement:
+uv run --locked pytest tests/test_security_checks.py tests/test_secrets_worktrees.py tests/test_javascript_audit.py tests/test_push_checks.py
 ```
 
 Gitleaks 8.30.0 uses the upstream default rules through `.gitleaks.toml`.
 The installer supports macOS and Linux on x64 and ARM64 and verifies the
-release archive against a committed SHA-256 value before writing its binary
-to the ignored `.tools/` directory.
+release archive against a committed SHA-256 value and validates the executable's
+version before atomically installing it at
+`<git-common-dir>/tools/gitleaks/8.30.0/<release-platform>/gitleaks`.
+Git supplies the absolute common directory with
+`git rev-parse --path-format=absolute --git-common-dir`. For an ordinary clone
+this is `.git/`; linked worktrees resolve the same directory. Release platforms
+are `darwin_x64`, `darwin_arm64`, `linux_x64`, and `linux_arm64`. Different pinned
+versions and platforms have separate installations inside Git metadata.
+
+Discovery uses only that shared path. It never searches `PATH`, checkout-local
+`.tools/gitleaks`, or sibling checkouts. To migrate an existing local installation,
+run `pnpm secrets:install` explicitly from any worktree with the updated script.
+Old binaries remain untouched and may be removed manually. Scans never download
+or migrate tools. Missing, non-executable, or wrong-version binaries stop the
+scan with the expected path and setup command. A separate clone needs its own
+explicit install, since cloning does not copy tools inside Git metadata.
+
+Sharing the executable does not change the scan target. The invoking checkout's
+files and `.gitleaks.toml` remain in use, and real scans preserve the Git hook's
+environment, including `GIT_INDEX_FILE`. Only installation discovery and
+disposable verification repositories ignore caller `GIT_*` variables.
 Every scan requires this pinned version and redacts secret values. The staged
 command is also the shared pre-commit hook. The verification command creates a
 disposable Git repository, detects a synthetic token in staged changes, then
 deletes it from the current files and verifies detection in history. It also
 checks clean inputs and redaction without tracking the synthetic token.
+The worktree regression tests use disposable real Git repositories. Offline
+tests probe binary selection and index/configuration boundaries; integration
+tests require the explicit scanner installation and verify actual detection,
+redaction, sibling isolation, and hook environment handling.
 
 The history command scans all locally available refs and rejects shallow
 checkouts. Install the scanner explicitly before pushing and use a full Git

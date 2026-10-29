@@ -5,6 +5,7 @@ import io
 import os
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -207,6 +208,48 @@ def test_installer_rejects_checksum_mismatch_before_replacing_binary(
     with pytest.raises(RuntimeError, match="checksum mismatch"):
         check_secrets.install()
     assert binary.read_bytes() == b"original binary"
+
+
+@pytest.mark.parametrize("version", [check_secrets.VERSION, "0.0.0"])
+def test_installer_validates_version_before_publishing(monkeypatch, tmp_path, version):
+    binary = tmp_path / "tools" / "gitleaks" / "version" / "platform" / "gitleaks"
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b"previous installation")
+    executable = f"#!{sys.executable}\nprint({version!r})\n".encode()
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as bundle:
+        member = tarfile.TarInfo("gitleaks")
+        member.size = len(executable)
+        bundle.addfile(member, io.BytesIO(executable))
+    data = archive.getvalue()
+    monkeypatch.setattr(check_secrets, "BINARY", binary)
+    monkeypatch.setattr(check_secrets.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(check_secrets.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(
+        check_secrets,
+        "ARCHIVES",
+        {("Linux", "x86_64"): ("linux_x64", hashlib.sha256(data).hexdigest())},
+    )
+    download = Mock(side_effect=lambda *args, **kwargs: io.BytesIO(data))
+    monkeypatch.setattr(check_secrets.urllib.request, "urlopen", download)
+
+    if version == check_secrets.VERSION:
+        # The installer must create the entire versioned directory tree.
+        binary.unlink()
+        binary.parent.rmdir()
+        check_secrets.install()
+        assert binary.read_bytes() == executable
+        assert binary.stat().st_mode & 0o111
+    else:
+        with pytest.raises(RuntimeError, match="Expected Gitleaks"):
+            check_secrets.install()
+        assert binary.read_bytes() == b"previous installation"
+    assert list(binary.parent.iterdir()) == [binary]
+    download.assert_called_once_with(
+        f"https://github.com/gitleaks/gitleaks/releases/download/v{check_secrets.VERSION}/"
+        f"gitleaks_{check_secrets.VERSION}_linux_x64.tar.gz",
+        timeout=60,
+    )
 
 
 @pytest.mark.parametrize("status", [0, 1, 2])
