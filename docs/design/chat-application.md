@@ -155,9 +155,18 @@ text-only. An invalid or oversized attachment prevents publication; failed runs
 publish neither text nor tables.
 
 Limits are eight tables per response, 32 columns per table, 50 rows per table,
-and 64 KiB of compact UTF-8 JSON across attachments. The request registry also
-honors lower configured tool-call, row, and byte limits. Oversized results are
-rejected rather than silently trimming attachment cells. Existing tool row/byte
+and 64 KiB of compact UTF-8 JSON across the complete attachments array, including
+its brackets and separators. Byte accounting uses ECMAScript number and string
+serialization, with no ASCII escaping of Unicode. The backend uses
+[RFC 8785](https://www.rfc-editor.org/rfc/rfc8785.html)
+through `rfc8785.dumps`; the frontend measures `JSON.stringify` with `TextEncoder`.
+Object key ordering does not affect size. Python's `json.dumps` must not be used
+for this limit because values such as `1e-6`, `1.0`, and negative zero have
+different representations. The wire response and checkpoint encoding can differ;
+this limit applies to the agreed encoding of the attachment values.
+
+The request registry also honors lower configured tool-call, row, and byte limits.
+Oversized results are rejected rather than silently trimming attachment cells. Existing tool row/byte
 truncation is carried in `query_truncated`; explicit SQL limits still mean the
 query itself selected a subset. Conversation display trimming includes attachment
 bytes under the existing per-conversation display limit. The existing checkpoint

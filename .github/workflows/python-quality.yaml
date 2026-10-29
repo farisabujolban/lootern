@@ -30,6 +30,9 @@ jobs:
         with:
           version: "0.12.23"
           enable-cache: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version-file: .node-version
       - name: Install locked Python dependencies
         run: uv sync --locked
       - name: Ruff lint and formatting

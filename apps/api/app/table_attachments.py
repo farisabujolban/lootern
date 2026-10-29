@@ -5,6 +5,7 @@ import json
 from typing import Literal
 from uuid import uuid4
 
+import rfc8785
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_TABLE_BYTES = 65536
@@ -62,14 +63,9 @@ class TableAttachment(BaseModel):
 def validate_table_bytes(
     tables: list[TableAttachment], limit: int = MAX_TABLE_BYTES
 ) -> None:
-    size = len(
-        json.dumps(
-            [table.model_dump(mode="json") for table in tables],
-            ensure_ascii=False,
-            separators=(",", ":"),
-            allow_nan=False,
-        ).encode("utf-8")
-    )
+    # RFC 8785 uses the same number/string encoding as JSON.stringify. Key
+    # sorting does not affect length. Python json.dumps differs at e.g. 1e-6.
+    size = len(rfc8785.dumps([table.model_dump(mode="json") for table in tables]))
     if size > limit:
         raise ValueError("Table attachments exceed the serialized byte limit.")
 

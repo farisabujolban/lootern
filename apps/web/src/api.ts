@@ -274,6 +274,8 @@ function readBoolean(value: unknown): boolean {
     return value
 }
 
+// Count compact UTF-8 JSON with ECMAScript number/string serialization.
+// The server uses RFC 8785, whose key ordering does not change the byte count.
 function readTables(value: unknown): TableAttachment[] {
     if (value === undefined) return []
     const invalid = () =>
