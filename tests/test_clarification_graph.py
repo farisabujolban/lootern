@@ -10,6 +10,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from app import factory
+from app.admission import AdmissionSettings
 from app.agent import ChatService
 from app.analytical_agent import AnalyticalState, AnalyticalTurn, prepare_context
 from app.clarification import CancelClarification, QuestionAnswer, SubmitClarification
@@ -23,6 +25,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import RunnableConfig
 from pydantic import Field
+from starlette.requests import Request
 
 from tests.fakes import SchemaModel
 from tests.test_analytical_agent import config as analytical_config
@@ -192,6 +195,124 @@ async def respond(client, identifier, body):
     return await client.post(
         f"/api/conversations/{identifier}/clarification/answers", json=body.model_dump()
     )
+
+
+@pytest.mark.parametrize("max_runs", [1, 3])
+async def test_concurrent_answer_replays_before_continuation_starts(
+    tools, monkeypatch, max_runs
+):
+    model = GraphModel(
+        script=[
+            ask(),
+            AIMessage(content="", tool_calls=[call("get_database_schema")]),
+            AIMessage(content="Done."),
+        ]
+    )
+    app, store, identifier, client = await session(
+        model, admission_settings=AdmissionSettings(max_runs=max_runs, requests=100)
+    )
+    entered, release = asyncio.Event(), asyncio.Event()
+    connected = factory.connected
+
+    async def delayed_connected(request, work):
+        entered.set()
+        try:
+            await release.wait()
+            return await connected(request, work)
+        finally:
+            if not release.is_set():
+                work.close()
+
+    owner = None
+    try:
+        first = await send(client, identifier)
+        body = answers(identifier, first.json()["snapshot"])
+        monkeypatch.setattr(factory, "connected", delayed_connected)
+        owner = asyncio.create_task(respond(client, identifier, body))
+        await asyncio.wait_for(entered.wait(), 5)
+        duplicate = await asyncio.wait_for(respond(client, identifier, body), 5)
+        assert duplicate.status_code == 200, duplicate.text
+        snapshot = duplicate.json()["snapshot"]
+        assert snapshot["attempt"]["status"] == "running"
+        assert snapshot["revision"] == body.expected_revision + 1
+        assert snapshot["turns"] == []
+        assert model.calls == 1 and app.state.admission.active_runs == 1
+        release.set()
+        completed = await asyncio.wait_for(owner, 5)
+        assert completed.status_code == 200, completed.text
+        final = completed.json()["snapshot"]
+        assert final["attempt"]["status"] == "completed"
+        assert final["revision"] == body.expected_revision + 2
+        assert len(final["turns"]) == 1 and model.calls == 3
+        replay = await respond(client, identifier, body)
+        assert replay.status_code == 200 and replay.json()["snapshot"] == final
+        assert not store.entries[identifier].busy
+        assert not store.tasks and app.state.admission.active_runs == 0
+    finally:
+        release.set()
+        if owner:
+            await asyncio.gather(owner, return_exceptions=True)
+        await client.aclose()
+        await store.close()
+
+
+async def test_continuation_reservation_survives_disconnect_watcher_cleanup(
+    tools, monkeypatch
+):
+    model = GraphModel(
+        script=[
+            ask(),
+            ask(),
+            AIMessage(content="", tool_calls=[call("get_database_schema")]),
+            AIMessage(content="Done."),
+        ]
+    )
+    app, store, identifier, client = await session(model)
+    watching, cleaning, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def is_disconnected(request):
+        watching.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+
+    owner = None
+    try:
+        first = await send(client, identifier)
+        body = answers(identifier, first.json()["snapshot"])
+        monkeypatch.setattr(Request, "is_disconnected", is_disconnected)
+        owner = asyncio.create_task(respond(client, identifier, body))
+        await asyncio.wait_for(cleaning.wait(), 5)
+        entry = store.entries[identifier]
+        assert not owner.done() and watching.is_set()
+        assert entry.attempt.view.status == "awaiting_clarification"
+        assert entry.busy and app.state.admission.active_runs == 1
+        next_body = answers(
+            identifier, store.snapshot(identifier, entry).model_dump(mode="json")
+        )
+        accepted = await asyncio.wait_for(respond(client, identifier, next_body), 5)
+        assert accepted.status_code == 200, accepted.text
+        assert accepted.json()["snapshot"]["attempt"]["status"] == "running"
+        duplicate = await respond(client, identifier, next_body)
+        assert duplicate.status_code == 200, duplicate.text
+        assert model.calls == 2 and app.state.admission.active_runs == 1
+        release.set()
+        assert (await asyncio.wait_for(owner, 5)).status_code == 200
+        assert not entry.busy and app.state.admission.active_runs == 0
+        completed = await respond(client, identifier, next_body)
+        assert completed.status_code == 200, completed.text
+        assert completed.json()["snapshot"]["attempt"]["status"] == "completed"
+        assert model.calls == 4 and len(entry.turns) == 1
+        assert not entry.busy and not store.tasks
+        assert app.state.admission.active_runs == 0
+    finally:
+        release.set()
+        if owner:
+            await asyncio.gather(owner, return_exceptions=True)
+        await client.aclose()
+        await store.close()
 
 
 async def test_mixed_batch_replay_pairing_tables_and_atomic_publication(tools):
