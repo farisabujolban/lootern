@@ -56,6 +56,40 @@ export interface paths {
         patch?: never
         trace?: never
     }
+    '/api/conversations/{identifier}/clarification/answers': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        get?: never
+        put?: never
+        /** Answer Clarification */
+        post: operations['answerClarification']
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
+    '/api/conversations/{identifier}/clarification/cancel': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        get?: never
+        put?: never
+        /** Cancel Clarification */
+        post: operations['cancelClarification']
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -67,6 +101,42 @@ export interface components {
             error: components['schemas']['ErrorDetail']
             /** Request Id */
             request_id: string
+        }
+        /** AttemptView */
+        AttemptView: {
+            /** Attempt Id */
+            attempt_id: string
+            clarification?: components['schemas']['PendingClarification'] | null
+            /** Error Code */
+            error_code?: string | null
+            /** Message */
+            message: string
+            /** Request Id */
+            request_id: string
+            /**
+             * Status
+             * @enum {string}
+             */
+            status:
+                | 'running'
+                | 'awaiting_clarification'
+                | 'completed'
+                | 'cancelled'
+                | 'expired'
+                | 'failed'
+            /** Submission Id */
+            submission_id: string
+        }
+        /** CancelClarification */
+        CancelClarification: {
+            /** Clarification Id */
+            clarification_id: string
+            /** Conversation Id */
+            conversation_id: string
+            /** Expected Revision */
+            expected_revision: number
+            /** Submission Id */
+            submission_id: string
         }
         /** ChatResponse */
         ChatResponse: {
@@ -95,6 +165,64 @@ export interface components {
             /** Tool Calls */
             tool_calls?: components['schemas']['ToolActivity'][]
         }
+        /** Choice */
+        Choice: {
+            /** Id */
+            id: string
+            /** Label */
+            label: string
+        }
+        /** ClarificationQuestion */
+        ClarificationQuestion: {
+            /**
+             * Allow Skip
+             * @default false
+             */
+            allow_skip?: boolean
+            /** Choices */
+            choices?: components['schemas']['Choice'][]
+            /** Id */
+            id: string
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: 'single_choice' | 'multiple_choice' | 'freeform'
+            /**
+             * Max Freeform Chars
+             * @default 1000
+             */
+            max_freeform_chars?: number
+            /**
+             * Max Selections
+             * @default 1
+             */
+            max_selections?: number
+            /**
+             * Min Selections
+             * @default 1
+             */
+            min_selections?: number
+            /** Prompt */
+            prompt: string
+            /**
+             * Required
+             * @default true
+             */
+            required?: boolean
+        }
+        /** ClarificationResponse */
+        ClarificationResponse: {
+            /** Conversation Id */
+            conversation_id: string
+            /** Request Id */
+            request_id: string
+            /** Revision */
+            revision: number
+            snapshot: components['schemas']['ConversationSnapshot']
+            /** Submission Id */
+            submission_id: string
+        }
         /**
          * ConversationChatRequest
          * @example {
@@ -116,6 +244,7 @@ export interface components {
         }
         /** ConversationCreated */
         ConversationCreated: {
+            attempt?: components['schemas']['AttemptView'] | null
             /** Capability */
             capability: string
             /** Context Truncated */
@@ -124,6 +253,8 @@ export interface components {
             conversation_id: string
             /** Expires At */
             expires_at: string
+            /** Outcomes */
+            outcomes?: components['schemas']['SubmissionOutcome'][]
             /** Retained From Revision */
             retained_from_revision: number
             /** Revision */
@@ -133,12 +264,15 @@ export interface components {
         }
         /** ConversationSnapshot */
         ConversationSnapshot: {
+            attempt?: components['schemas']['AttemptView'] | null
             /** Context Truncated */
             context_truncated: boolean
             /** Conversation Id */
             conversation_id: string
             /** Expires At */
             expires_at: string
+            /** Outcomes */
+            outcomes?: components['schemas']['SubmissionOutcome'][]
             /** Retained From Revision */
             retained_from_revision: number
             /** Revision */
@@ -191,6 +325,31 @@ export interface components {
             /** Retryable */
             retryable: boolean
         }
+        /** PendingClarification */
+        PendingClarification: {
+            /** Expires At */
+            expires_at: string
+            /** Id */
+            id: string
+            /** Questions */
+            questions: components['schemas']['ClarificationQuestion'][]
+            /** Round */
+            round: number
+        }
+        /** QuestionAnswer */
+        QuestionAnswer: {
+            /** Choice Ids */
+            choice_ids?: string[]
+            /** Question Id */
+            question_id: string
+            /**
+             * Skipped
+             * @default false
+             */
+            skipped?: boolean
+            /** Text */
+            text?: string | null
+        }
         /** StatelessChatRequest */
         StatelessChatRequest: {
             conversation_id?: never
@@ -200,6 +359,46 @@ export interface components {
             /** Message */
             message: string
             submission_id?: never
+        }
+        /** SubmissionOutcome */
+        SubmissionOutcome: {
+            /** Accepted Revision */
+            accepted_revision: number
+            /** Attempt Id */
+            attempt_id: string
+            /**
+             * Operation
+             * @enum {string}
+             */
+            operation: 'answer' | 'cancel'
+            /** Original Submission Id */
+            original_submission_id: string
+            /**
+             * Status
+             * @enum {string}
+             */
+            status:
+                | 'running'
+                | 'awaiting_clarification'
+                | 'completed'
+                | 'cancelled'
+                | 'expired'
+                | 'failed'
+            /** Submission Id */
+            submission_id: string
+        }
+        /** SubmitClarification */
+        SubmitClarification: {
+            /** Answers */
+            answers: components['schemas']['QuestionAnswer'][]
+            /** Clarification Id */
+            clarification_id: string
+            /** Conversation Id */
+            conversation_id: string
+            /** Expected Revision */
+            expected_revision: number
+            /** Submission Id */
+            submission_id: string
         }
         /** TableAttachment */
         TableAttachment: {
@@ -291,7 +490,9 @@ export interface operations {
                     [name: string]: unknown
                 }
                 content: {
-                    'application/json': components['schemas']['ChatResponse']
+                    'application/json':
+                        | components['schemas']['ChatResponse']
+                        | components['schemas']['ClarificationResponse']
                 }
             }
             /** @description Not Found */
@@ -547,6 +748,172 @@ export interface operations {
                     [name: string]: unknown
                 }
                 content?: never
+            }
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+        }
+    }
+    answerClarification: {
+        parameters: {
+            query?: never
+            header?: {
+                /** @description Bearer capability returned only when creating this conversation. */
+                Authorization?: string | null
+            }
+            path: {
+                identifier: string
+            }
+            cookie?: never
+        }
+        requestBody: {
+            content: {
+                'application/json': components['schemas']['SubmitClarification']
+            }
+        }
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ClarificationResponse']
+                }
+            }
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+        }
+    }
+    cancelClarification: {
+        parameters: {
+            query?: never
+            header?: {
+                /** @description Bearer capability returned only when creating this conversation. */
+                Authorization?: string | null
+            }
+            path: {
+                identifier: string
+            }
+            cookie?: never
+        }
+        requestBody: {
+            content: {
+                'application/json': components['schemas']['CancelClarification']
+            }
+        }
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ClarificationResponse']
+                }
             }
             /** @description Not Found */
             404: {

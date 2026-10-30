@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import hmac
+import json
 import logging
 import secrets
 import time
@@ -12,15 +13,35 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from threading import RLock
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import ChannelVersions, Checkpoint, CheckpointMetadata
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
+from pydantic import Field
 
-from .contracts import AppError, ChatResponse, ConversationSnapshot, ConversationTurn
+from .clarification import (
+    AttemptStatus,
+    AttemptView,
+    CancelClarification,
+    ClarificationPause,
+    Continuation,
+    PendingClarification,
+    QuestionAnswer,
+    StrictModel,
+    SubmissionOutcome,
+    SubmitClarification,
+    validate_answers,
+)
+from .contracts import (
+    AppError,
+    ChatResponse,
+    ClarificationResponse,
+    ConversationSnapshot,
+    ConversationTurn,
+)
 from .model_execution import ExecutionDeadline
 
 logger = logging.getLogger(__name__)
@@ -120,13 +141,45 @@ class MemoryLimits:
     display_bytes: int = 256 * 1024
     checkpoint_bytes: int = 32 * 1024 * 1024
     sweep_seconds: float = 60
+    waiting_seconds: float = 600
+    max_rounds: int = 3
+    attempt_bytes: int = 64 * 1024
+    outcome_seconds: float = 1800
+    max_outcomes: int = 32
 
 
 DEFAULT_LIMITS = MemoryLimits()
 
 
+class Attempt(StrictModel):
+    """Private, serializable pending-attempt contract for a future graph adapter."""
+
+    view: AttemptView
+    original_revision: int = Field(ge=0)
+    question_at: str
+    continuation: Continuation = Field(default_factory=Continuation)
+    accepted_answers: dict[str, list[QuestionAnswer]] = Field(
+        default_factory=dict, max_length=3
+    )
+    rounds: int = Field(default=0, ge=0, le=3)
+    waiting_until: float | None = None
+    # A lease fences publication even if a cancelled runner suppresses cancellation.
+    lease: str = Field(default_factory=lambda: str(uuid4()))
+
+
+@dataclass
+class Receipt:
+    fingerprint: str
+    outcome: SubmissionOutcome
+    created: float
+
+
+ACTIVE = {"running", "awaiting_clarification"}
+
+
 @dataclass
 class Entry:
+    identifier: str
     digest: bytes
     created: float
     touched: float
@@ -135,6 +188,8 @@ class Entry:
     thread: str | None = None
     turns: list[ConversationTurn] = field(default_factory=list)
     busy: bool = False
+    attempt: Attempt | None = None
+    receipts: dict[str, Receipt] = field(default_factory=dict)
     latest: tuple[str, str, int, ChatResponse] | None = None
     failures: dict[str, tuple[str, int, str, str, int, bool, str, int | None]] = field(
         default_factory=dict
@@ -145,9 +200,12 @@ class TurnState(TypedDict):
     turns: list[dict[str, Any]]
     message: str
     response: dict[str, Any]
+    pause: dict[str, Any]
 
 
-TurnRunner = Callable[[str, list[tuple[str, str]]], Awaitable[ChatResponse]]
+TurnRunner = Callable[
+    [str, list[tuple[str, str]]], Awaitable[ChatResponse | ClarificationPause]
+]
 
 
 class Conversations:
@@ -194,12 +252,18 @@ class Conversations:
         for thread in list(self.cleanup_backlog):
             await self._delete_thread(thread)
         for identifier, entry in list(self.entries.items()):
+            self.expire_pending(entry)
+            self.prune_receipts(entry)
             if not entry.busy and self.expired(entry):
                 await self.remove(identifier, entry)
 
     async def remove(self, identifier: str, entry: Entry) -> None:
         # Invalidate before cleanup, retaining failed deletion in the backlog.
-        self.entries.pop(identifier, None)
+        if self.entries.get(identifier) is entry:
+            self.entries.pop(identifier, None)
+        if entry.attempt and entry.attempt.view.status in ACTIVE:
+            self.finish(entry, "cancelled")
+        entry.receipts.clear()
         if entry.thread:
             await self._delete_thread(entry.thread)
         self.observe()
@@ -220,7 +284,9 @@ class Conversations:
             raise capacity()
         identifier, capability = str(uuid4()), secrets.token_urlsafe(32)
         now = self.clock()
-        entry = Entry(hashlib.sha256(capability.encode()).digest(), now, now)
+        entry = Entry(
+            identifier, hashlib.sha256(capability.encode()).digest(), now, now
+        )
         self.entries[identifier] = entry
         self.observe()
         return {
@@ -244,9 +310,12 @@ class Conversations:
             if not entry.busy:
                 await self.remove(identifier, entry)
             raise unavailable()
+        self.expire_pending(entry)
         return entry
 
     def snapshot(self, identifier: str, entry: Entry) -> ConversationSnapshot:
+        self.expire_pending(entry)
+        self.prune_receipts(entry)
         expires = entry.created_at + timedelta(
             seconds=min(
                 entry.touched - entry.created + self.limits.idle_seconds,
@@ -259,14 +328,16 @@ class Conversations:
             revision=entry.revision,
             expires_at=expires.isoformat(),
             turns=entry.turns,
-            context_truncated=first > 1,
+            attempt=entry.attempt.view.model_copy(deep=True) if entry.attempt else None,
+            outcomes=[receipt.outcome for receipt in entry.receipts.values()],
+            context_truncated=any(t.context_truncated for t in entry.turns),
             retained_from_revision=first,
         )
 
     def trim(self, turns: list[ConversationTurn]) -> list[ConversationTurn]:
         turns = list(turns)
         while turns:
-            turns[-1].context_truncated = turns[0].revision > 1
+            turns[-1].context_truncated = any(t.context_truncated for t in turns)
             turns[-1].retained_from_revision = turns[0].revision
             display_size = (
                 sum(len(t.model_dump_json().encode()) for t in turns) + len(turns) + 1
@@ -279,11 +350,36 @@ class Conversations:
             ):
                 return turns
             turns.pop(0)
+            if turns:
+                turns[-1].context_truncated = True
         return turns
+
+    def replay_pending(
+        self, entry: Entry, submission: str, message: str, revision: int
+    ) -> ClarificationResponse | None:
+        self.expire_pending(entry)
+        if entry.attempt and entry.attempt.view.submission_id == submission:
+            attempt = entry.attempt
+            if (message, revision) != (attempt.view.message, attempt.original_revision):
+                raise AppError(
+                    "submission_conflict", "Submission identity was reused.", 409, False
+                )
+            if attempt.view.status in ACTIVE and attempt.rounds:
+                return self.lifecycle_response_for_entry(
+                    entry, submission, attempt.view.request_id
+                )
+        if submission in entry.receipts:
+            raise AppError(
+                "submission_conflict", "Submission identity was reused.", 409, False
+            )
+        return None
 
     def reserve(
         self, entry: Entry, submission: str, message: str, revision: int
-    ) -> ChatResponse | None:
+    ) -> ChatResponse | ClarificationResponse | None:
+        pending = self.replay_pending(entry, submission, message, revision)
+        if pending is not None:
+            return pending
         if entry.latest and entry.latest[0] == submission:
             _, old_message, old_revision, response = entry.latest
             if (message, revision) != (old_message, old_revision):
@@ -312,7 +408,112 @@ class Conversations:
             error.request_id = request_id
             raise error
         if entry.busy:
-            raise AppError("conversation_busy", "This conversation is busy.", 409)
+            raise AppError(
+                "conversation_busy",
+                "This conversation is busy. Refresh its snapshot.",
+                409,
+            )
+        if entry.attempt and entry.attempt.view.status in ACTIVE:
+            raise AppError(
+                "clarification_pending",
+                "Answer or cancel the pending clarification before submitting.",
+                409,
+            )
+        self.check_revision(entry, revision)
+        if len(entry.failures) >= 16 or self.cleanup_backlog or self.closed:
+            raise capacity()
+        entry.busy = True
+        entry.attempt = Attempt(
+            view=AttemptView(
+                attempt_id=str(uuid4()),
+                submission_id=submission,
+                request_id="reserved",
+                status="running",
+                message=message,
+            ),
+            original_revision=revision,
+            question_at=datetime.now(timezone.utc).isoformat(),
+        )
+        return None
+
+    def transition(self, entry: Entry, status: AttemptStatus) -> None:
+        attempt = entry.attempt
+        if attempt:
+            attempt.view.status = status
+            for receipt in entry.receipts.values():
+                if receipt.outcome.attempt_id == attempt.view.attempt_id:
+                    receipt.outcome.status = status
+            try:
+                logger.info(
+                    "conversation_transition request_id=%s state=%s revision=%d round=%d",
+                    attempt.view.request_id,
+                    status,
+                    entry.revision,
+                    attempt.rounds,
+                    extra={
+                        "event": "conversation_transition",
+                        "request_id": attempt.view.request_id,
+                        "state": status,
+                        "revision": entry.revision,
+                        "round": attempt.rounds,
+                    },
+                )
+            except Exception:
+                return  # Logging must not change an accepted transition.
+
+    def finish(
+        self, entry: Entry, status: AttemptStatus, code: str | None = None
+    ) -> None:
+        attempt = entry.attempt
+        if not attempt or attempt.view.status not in ACTIVE:
+            return
+        # Legacy turns keep their original completion/failure revision semantics.
+        if attempt.rounds or status in {"cancelled", "expired"}:
+            entry.revision += 1
+        attempt.lease = str(uuid4())
+        attempt.view.clarification = None
+        attempt.view.error_code = code
+        attempt.continuation = Continuation()
+        attempt.accepted_answers.clear()
+        attempt.waiting_until = None
+        self.transition(entry, status)
+
+    def expire_pending(self, entry: Entry) -> None:
+        attempt = entry.attempt
+        if (
+            attempt
+            and attempt.view.status == "awaiting_clarification"
+            and attempt.waiting_until is not None
+            and self.clock() >= attempt.waiting_until
+        ):
+            self.finish(entry, "expired", "clarification_expired")
+
+    def prune_receipts(self, entry: Entry) -> None:
+        for identifier, receipt in list(entry.receipts.items()):
+            active = (
+                entry.attempt
+                and entry.attempt.view.status in ACTIVE
+                and receipt.outcome.attempt_id == entry.attempt.view.attempt_id
+            )
+            if (
+                not active
+                and self.clock() - receipt.created >= self.limits.outcome_seconds
+            ):
+                del entry.receipts[identifier]
+
+    def lifecycle_response_for_entry(
+        self, entry: Entry, submission: str, request_id: str
+    ) -> ClarificationResponse:
+        identifier = entry.identifier
+        return ClarificationResponse(
+            request_id=request_id,
+            conversation_id=identifier,
+            submission_id=submission,
+            revision=entry.revision,
+            snapshot=self.snapshot(identifier, entry),
+        )
+
+    def check_revision(self, entry: Entry, revision: int) -> None:
         if revision != entry.revision:
             error = AppError(
                 "revision_conflict",
@@ -322,10 +523,249 @@ class Conversations:
             )
             error.current_revision = entry.revision
             raise error
-        if len(entry.failures) >= 16 or self.cleanup_backlog or self.closed:
+
+    def check_control_entry(self, entry: Entry, identifier: str) -> None:
+        if (
+            identifier != entry.identifier
+            or self.entries.get(entry.identifier) is not entry
+        ):
+            raise AppError(
+                "clarification_conflict",
+                "Request conversation does not match.",
+                409,
+                False,
+            )
+
+    def control(
+        self,
+        entry: Entry,
+        body: SubmitClarification | CancelClarification,
+        request_id: str,
+    ) -> ClarificationResponse:
+        """An atomic, no-await compare/validate/accept operation on the API event loop."""
+        self.check_control_entry(entry, body.conversation_id)
+        self.expire_pending(entry)
+        self.prune_receipts(entry)
+        operation: Literal["answer", "cancel"] = (
+            "answer" if isinstance(body, SubmitClarification) else "cancel"
+        )
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                {"operation": operation, **body.model_dump(mode="json")},
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest()
+        receipt = entry.receipts.get(body.submission_id)
+        if receipt:
+            if receipt.fingerprint != fingerprint:
+                raise AppError(
+                    "submission_conflict", "Submission identity was reused.", 409, False
+                )
+            return self.lifecycle_response_for_entry(
+                entry, body.submission_id, request_id
+            )
+        if (
+            (entry.latest and entry.latest[0] == body.submission_id)
+            or body.submission_id in entry.failures
+            or (
+                entry.attempt and entry.attempt.view.submission_id == body.submission_id
+            )
+        ):
+            raise AppError(
+                "submission_conflict", "Submission identity was reused.", 409, False
+            )
+        self.check_revision(entry, body.expected_revision)
+        attempt = entry.attempt
+        pending = attempt.view.clarification if attempt else None
+        if (
+            not attempt
+            or not pending
+            or pending.id != body.clarification_id
+            or attempt.view.status not in ACTIVE
+        ):
+            raise AppError(
+                "clarification_conflict",
+                "Refresh the conversation; this clarification is no longer pending.",
+                409,
+                False,
+            )
+        if isinstance(body, SubmitClarification):
+            if attempt.view.status != "awaiting_clarification":
+                raise AppError(
+                    "clarification_conflict",
+                    "Answers were already accepted. Refresh the conversation.",
+                    409,
+                    False,
+                )
+            try:
+                validate_answers(pending, body.answers)
+                candidate = attempt.model_copy(deep=True)
+                candidate.accepted_answers[pending.id] = body.answers
+                self.check_attempt_size(candidate)
+            except ValueError as exc:
+                raise AppError(
+                    "invalid_clarification_answers", str(exc), 422, False
+                ) from None
+        if (
+            self.closed
+            or self.cleanup_backlog
+            or len(entry.receipts) >= min(32, self.limits.max_outcomes)
+        ):
             raise capacity()
+        if isinstance(body, SubmitClarification):
+            attempt.accepted_answers[pending.id] = [
+                a.model_copy(deep=True) for a in body.answers
+            ]
+            attempt.waiting_until = None
+            attempt.lease = str(uuid4())
+            entry.revision += 1
+            self.transition(entry, "running")
+        else:
+            self.finish(entry, "cancelled")
+        entry.receipts[body.submission_id] = Receipt(
+            fingerprint,
+            SubmissionOutcome(
+                submission_id=body.submission_id,
+                original_submission_id=attempt.view.submission_id,
+                attempt_id=attempt.view.attempt_id,
+                operation=operation,
+                accepted_revision=entry.revision,
+                status=attempt.view.status,
+            ),
+            self.clock(),
+        )
+        return self.lifecycle_response_for_entry(entry, body.submission_id, request_id)
+
+    def check_attempt_size(self, attempt: Attempt) -> None:
+        if len(attempt.model_dump_json().encode()) > self.limits.attempt_bytes:
+            raise ValueError("Pending attempt exceeds the retained data limit.")
+
+    def suspend(self, entry: Entry, pause: ClarificationPause, elapsed: float) -> None:
+        attempt = entry.attempt
+        if attempt is None:
+            raise AppError(
+                "attempt_invalidated", "Attempt is no longer available.", 409, False
+            )
+        pause = ClarificationPause.model_validate(pause.model_dump())
+        if attempt.rounds >= min(3, self.limits.max_rounds):
+            raise AppError(
+                "clarification_limit", "Clarification round limit reached.", 422, False
+            )
+        # The current wrapper always deletes its transient graph thread on pause.
+        # A later checkpoint adapter must register ownership and cleanup before enabling this.
+        if pause.continuation.checkpoint_reference is not None:
+            raise AppError(
+                "invalid_continuation",
+                "Checkpoint continuation is not enabled.",
+                422,
+                False,
+            )
+        old_budget = attempt.continuation.budgets
+        budget = pause.continuation.budgets
+        if any(
+            getattr(budget, key) > getattr(old_budget, key)
+            for key in ("active_seconds", "model_calls", "tool_calls", "work_units")
+        ):
+            raise AppError(
+                "invalid_continuation",
+                "Continuation cannot increase a budget.",
+                422,
+                False,
+            )
+        budget.model_calls = min(budget.model_calls, old_budget.model_calls - 10)
+        budget.tool_calls = min(budget.tool_calls, old_budget.tool_calls - 8)
+        budget.work_units = min(budget.work_units, old_budget.work_units - 1)
+        budget.active_seconds = max(
+            0, min(budget.active_seconds, old_budget.active_seconds - elapsed)
+        )
+        if (
+            budget.active_seconds <= 0
+            or budget.work_units <= 0
+            or budget.model_calls < 10
+            or budget.tool_calls < 8
+        ):
+            raise AppError(
+                "clarification_limit", "Execution work limit reached.", 422, False
+            )
+        pending = PendingClarification(
+            id=str(uuid4()),
+            questions=pause.questions,
+            round=attempt.rounds + 1,
+            expires_at=(
+                entry.created_at
+                + timedelta(
+                    seconds=self.clock() - entry.created + self.limits.waiting_seconds
+                )
+            ).isoformat(),
+        )
+        candidate = deepcopy(attempt)
+        candidate.view.clarification = pending
+        candidate.continuation = pause.continuation
+        candidate.rounds += 1
+        candidate.waiting_until = self.clock() + self.limits.waiting_seconds
+        try:
+            self.check_attempt_size(candidate)
+        except ValueError:
+            raise capacity() from None
+        attempt.view.clarification = pending
+        attempt.continuation = pause.continuation
+        attempt.rounds += 1
+        attempt.waiting_until = self.clock() + self.limits.waiting_seconds
+        entry.revision += 1
+        self.transition(entry, "awaiting_clarification")
+
+    async def continue_attempt(
+        self,
+        identifier: str,
+        entry: Entry,
+        request_id: str,
+        runner: Callable[
+            [Attempt, list[tuple[str, str]]],
+            Awaitable[ChatResponse | ClarificationPause],
+        ],
+        *,
+        deadline: ExecutionDeadline | None = None,
+    ) -> ChatResponse | ClarificationResponse:
+        """Internal dispatcher seam. Caller supplies a fresh execution slot/resources.
+
+        No runner or request is retained. Acceptance alone never starts a background task.
+        """
+        attempt = entry.attempt
+        if (
+            not attempt
+            or attempt.view.status != "running"
+            or not attempt.accepted_answers
+            or entry.busy
+            or self.entries.get(identifier) is not entry
+        ):
+            raise AppError(
+                "conversation_busy",
+                "This attempt cannot be continued. Refresh its snapshot.",
+                409,
+            )
         entry.busy = True
-        return None
+        private = deepcopy(attempt)
+
+        async def run(
+            _message: str, history: list[tuple[str, str]]
+        ) -> ChatResponse | ClarificationPause:
+            return await runner(private, history)
+
+        try:
+            return await self.execute(
+                identifier,
+                entry,
+                attempt.view.submission_id,
+                attempt.view.message,
+                attempt.original_revision,
+                request_id,
+                run,
+                deadline=deadline,
+            )
+        finally:
+            entry.busy = False
 
     def remember_failure(
         self,
@@ -336,6 +776,11 @@ class Conversations:
         error: AppError,
         request_id: str,
     ) -> None:
+        if not entry.attempt or entry.attempt.view.status not in ACTIVE:
+            return
+        if entry.attempt.view.request_id == "reserved":
+            entry.attempt.view.request_id = request_id
+        self.finish(entry, "failed", error.code)
         # Keep only safe scalar data. Exception tracebacks can retain entire tool runs.
         entry.failures[submission] = (
             message,
@@ -356,6 +801,83 @@ class Conversations:
             len(self.cleanup_backlog),
         )
 
+    async def validate_execution(
+        self, identifier: str, entry: Entry, attempt: Attempt, lease: str
+    ) -> None:
+        if (
+            self.closed
+            or self.entries.get(identifier) is not entry
+            or entry.attempt is not attempt
+            or attempt.lease != lease
+            or attempt.view.status != "running"
+        ):
+            raise AppError(
+                "attempt_invalidated",
+                "This attempt was invalidated. Refresh the conversation.",
+                409,
+                False,
+            )
+        if self.clock() - entry.created >= self.limits.lifetime_seconds:
+            await self.remove(identifier, entry)
+            raise unavailable()
+
+    def publish_completed(
+        self,
+        entry: Entry,
+        attempt: Attempt,
+        thread: str,
+        values: dict[str, Any],
+        deadline: ExecutionDeadline,
+        submission: str,
+        message: str,
+        revision: int,
+    ) -> tuple[ChatResponse, str | None]:
+        if not values.get("response"):
+            raise AppError("invalid_agent_result", "The turn did not complete.", 502)
+        completed = ConversationTurn.model_validate(values["response"])
+        response = ChatResponse.model_validate(completed.model_dump())
+        retained_turns = [ConversationTurn.model_validate(t) for t in values["turns"]]
+        previous_thread = entry.thread
+        deadline.remaining()
+        entry.thread = thread
+        entry.turns = retained_turns
+        entry.revision += 1
+        entry.touched = self.clock()
+        entry.latest = (submission, message, revision, response)
+        # Completion revision was already advanced at the existing publication boundary.
+        attempt.view.clarification = None
+        attempt.continuation = Continuation()
+        attempt.accepted_answers.clear()
+        self.transition(entry, "completed")
+        entry.failures.clear()
+        return response, previous_thread
+
+    def begin_execution(
+        self, entry: Entry, request_id: str, deadline: ExecutionDeadline, started: float
+    ) -> Attempt:
+        attempt = entry.attempt
+        if attempt is None or attempt.view.status != "running":
+            raise AppError(
+                "clarification_conflict", "Attempt is no longer running.", 409, False
+            )
+        if attempt.view.request_id == "reserved":
+            attempt.view.request_id = request_id
+            self.transition(entry, "running")
+        if attempt.continuation.budgets.work_units <= 0:
+            raise AppError(
+                "clarification_limit", "Execution work limit reached.", 422, False
+            )
+        deadline.expires_at = min(
+            deadline.expires_at, started + attempt.continuation.budgets.active_seconds
+        )
+        return attempt
+
+    def check_graph_finished(
+        self, pending: Sequence[Any], interrupts: Sequence[Any]
+    ) -> None:
+        if pending or interrupts:
+            raise AppError("invalid_agent_result", "The turn did not complete.", 502)
+
     async def execute(
         self,
         identifier: str,
@@ -367,24 +889,29 @@ class Conversations:
         runner: TurnRunner,
         *,
         deadline: ExecutionDeadline | None = None,
-    ) -> ChatResponse:
+    ) -> ChatResponse | ClarificationResponse:
         """Run a reserved turn; the caller releases it after request cleanup."""
         deadline = deadline or ExecutionDeadline()
+        started = time.monotonic()
+        attempt = self.begin_execution(entry, request_id, deadline, started)
+        lease = attempt.lease
         thread = str(uuid4())
         task = asyncio.current_task()
         if task:
             self.tasks.add(task)
         published = False
-        question_at = datetime.now(timezone.utc).isoformat()
+        question_at = attempt.question_at
 
         async def turn(state: TurnState) -> dict[str, Any]:
             prior = [(t["message"], t["answer"]) for t in state["turns"]]
             result = await runner(state["message"], prior)
+            if isinstance(result, ClarificationPause):
+                return {"pause": result.model_dump(mode="json"), "response": {}}
             completed = ConversationTurn(
                 **result.model_dump(exclude_none=True),
                 conversation_id=identifier,
                 submission_id=submission,
-                revision=revision + 1,
+                revision=entry.revision + 1,
                 message=message,
                 question_at=question_at,
                 answer_at=datetime.now(timezone.utc).isoformat(),
@@ -392,12 +919,13 @@ class Conversations:
             retained = self.trim([*entry.turns, completed])
             if not retained:
                 raise capacity()
-            completed.context_truncated = retained[0].revision > 1
+            completed.context_truncated = retained[-1].context_truncated
             completed.retained_from_revision = retained[0].revision
             return {
                 "message": "",
                 "turns": [t.model_dump(mode="json") for t in retained],
                 "response": completed.model_dump(mode="json"),
+                "pause": {},
             }
 
         token = self._turn.set(turn)
@@ -410,37 +938,32 @@ class Conversations:
                         "turns": [t.model_dump(mode="json") for t in entry.turns],
                         "message": message,
                         "response": {},
+                        "pause": {},
                     },
                     config,
                     durability="sync",
                 )
             )
             state = await deadline.wait(lambda: compiled.aget_state(config))
-            if state.next or state.interrupts or not state.values.get("response"):
-                raise AppError(
-                    "invalid_agent_result", "The turn did not complete.", 502
+            await self.validate_execution(identifier, entry, attempt, lease)
+            self.check_graph_finished(state.next, state.interrupts)
+            if state.values.get("pause"):
+                self.suspend(
+                    entry,
+                    ClarificationPause.model_validate(state.values["pause"]),
+                    time.monotonic() - started,
                 )
-            completed = ConversationTurn.model_validate(state.values["response"])
-            response = ChatResponse.model_validate(completed.model_dump())
-            if (
-                self.closed
-                or self.clock() - entry.created >= self.limits.lifetime_seconds
-                or self.entries.get(identifier) is not entry
-            ):
-                await self.remove(identifier, entry)
-                raise unavailable()
-            retained_turns = [
-                ConversationTurn.model_validate(t) for t in state.values["turns"]
-            ]
-            previous_thread = entry.thread
-            touched = self.clock()
-            deadline.remaining()
-            entry.thread = thread
-            entry.turns = retained_turns
-            entry.revision += 1
-            entry.touched = touched
-            entry.latest = (submission, message, revision, response)
-            entry.failures.clear()
+                return self.lifecycle_response_for_entry(entry, submission, request_id)
+            response, previous_thread = self.publish_completed(
+                entry,
+                attempt,
+                thread,
+                state.values,
+                deadline,
+                submission,
+                message,
+                revision,
+            )
             published = True
             await self.cleanup_previous(previous_thread)
             return response

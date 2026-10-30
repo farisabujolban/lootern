@@ -282,3 +282,27 @@ test('a busy reset preserves the transcript and capability', async () => {
     expect(screen.getByText('Remembered table.')).toBeVisible()
     expect(sessionStorage.getItem('lootern-conversation')).toContain('secret')
 })
+
+test('refresh accepts lifecycle revision gaps between completed turns', async () => {
+    sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+    fetchMock.mockResolvedValue(
+        Response.json({
+            ...saved,
+            revision: 5,
+            turns: [
+                ...saved.turns,
+                {
+                    ...result,
+                    submission_id: 'resumed-submission',
+                    revision: 4,
+                    message: 'Compare those tables.',
+                    answer: 'The completed comparison.',
+                },
+            ],
+        }),
+    )
+    render(<App />)
+    expect(await screen.findByText('The completed comparison.')).toBeVisible()
+    expect(screen.getByText('Remembered table.')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})

@@ -17,6 +17,8 @@ _ = (
     dynamic.create_conversation,
     dynamic.get_conversation,
     dynamic.delete_conversation,
+    dynamic.answer_clarification,
+    dynamic.cancel_clarification,
     # LangGraph dispatches these saver overrides through its checkpoint protocol.
     dynamic.put,
     dynamic.put_writes,
@@ -29,6 +31,16 @@ _ = (
     # Pydantic reads configuration, serializes fields, and calls validators by name.
     # contracts.py defines the API/schema fields; settings.py defines the source hook.
     dynamic.model_config,
+    # Pydantic validates and serializes the clarification/continuation contracts.
+    dynamic.prompt,
+    dynamic.coherent,
+    dynamic.round,
+    dynamic.unique_questions,
+    dynamic.progress,
+    dynamic.pending_attachment_references,
+    dynamic.bounded,
+    dynamic.error_code,
+    dynamic.original_submission_id,
     # Tool contracts use Pydantic validators/serialization and dynamic filter families.
     dynamic.meaning,
     dynamic.ok,
