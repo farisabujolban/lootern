@@ -28,3 +28,26 @@ acceptChatRequest({
 
 // @ts-expect-error Explicit null conversation fields are not a stateless request.
 acceptChatRequest({ message: 'Hello', conversation_id: null })
+
+type ApiError =
+    operations['chat']['responses'][502]['content']['application/json']
+declare function acceptApiError(error: ApiError['error']): void
+
+acceptApiError({
+    code: 'agent_unavailable',
+    message: 'Unavailable.',
+    retryable: false,
+})
+acceptApiError({
+    code: 'provider_unavailable',
+    message: 'Unavailable.',
+    retryable: true,
+    provider_status: 500,
+})
+acceptApiError({
+    code: 'provider_unavailable',
+    message: 'Unavailable.',
+    retryable: true,
+    // @ts-expect-error Provider statuses must be numeric.
+    provider_status: '500',
+})
