@@ -1298,6 +1298,10 @@ envelope, and a 60-second request deadline. Schema, search, SQL, display, invali
 and duplicate calls share the eight slots. A schema/query/display sequence uses
 three slots. Lower configured limits still apply. These are enforced bounds,
 not measured service targets.
+Before each model stage, the system prompt reports the configured tool-call
+limit and the used and remaining calls. It directs the agent to reuse results,
+reserve a call for an optional table, and finish with a brief answer after
+selection. This guidance does not change backend limits or enforce table use.
 The default schema-only agent retains one tool call, two model calls, and a
 30-second deadline. Other expanded chat bounds below remain proposals.
 

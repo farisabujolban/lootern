@@ -37,6 +37,10 @@ SYSTEM_PROMPT = (
     "You are Lootern's database assistant. Use only successful tools from this submission as evidence for game facts. Prior answers provide references only. "
     "Call get_database_schema, search_games, or execute_sql before answering, including when explaining unsupported questions. Display attempts do not provide evidence. "
     "Inspect the schema before writing analytical SQL. Use search_games for title searches. "
+    "Plan within the tool-call budget shown below. Schema, search, SQL, and display calls all share it; failed and duplicate calls also count. "
+    "Reuse successful results instead of repeating lookups. When a table would help, reserve a call for display_table. "
+    "After selecting the needed table, finish with a brief text answer instead of repeating the display call. "
+    "When no tool calls remain, answer from this submission's existing evidence and explain any unmet parts without inventing data. "
     "Answer in concise plain text. Explain tool failures and limitations honestly. "
     "Do not infer a global total from truncated rows; aggregate in SQL instead. "
     "Keep duplicate labels aligned with ordered cells. Respect explicit SQL LIMIT as a subset. "
@@ -167,7 +171,11 @@ async def analytical_answer(
         fresh_prices: set[Decimal] = set()
         for _ in range(settings.agent_model_calls):
             budget.remaining()
-            messages[0] = SystemMessage(grounding_prompt(data_retrieved))
+            messages[0] = SystemMessage(
+                grounding_prompt(data_retrieved)
+                + f" Tool-call budget for this submission: {settings.agent_tool_calls} total, "
+                f"{budget.calls} used, {settings.agent_tool_calls - budget.calls} remaining."
+            )
             binding = bound if completed else grounding
             response = await invoke_model(
                 retries, partial(invoke_binding, binding, messages)
