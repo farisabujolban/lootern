@@ -19,7 +19,7 @@ export function ClarificationCard({
 }) {
     const [answers, setAnswers] = useState<Answer[]>(initialAnswers)
     const [item, setItem] = useState(pending.questions[0].id)
-    const [errors, setErrors] = useState<Record<string, string>>({})
+    const [errors, setErrors] = useState(() => new Map<string, string>())
     const form = useRef<HTMLFormElement>(null)
     useEffect(() => {
         form.current
@@ -33,11 +33,15 @@ export function ClarificationCard({
             ...(answer ? [answer] : []),
         ]
         setAnswers(next)
-        setErrors((previous) => ({ ...previous, [id]: '' }))
+        setErrors((previous) => {
+            const next = new Map(previous)
+            next.delete(id)
+            return next
+        })
         onDraft(next)
     }
     function validate() {
-        const found = Object.fromEntries(
+        const found = new Map<string, string>(
             pending.questions.flatMap((q) => {
                 const error = answerError(
                     q,
@@ -47,7 +51,7 @@ export function ClarificationCard({
             }),
         )
         setErrors(found)
-        const first = pending.questions.find((q) => found[q.id])
+        const first = pending.questions.find((q) => found.has(q.id))
         if (first) {
             setItem(first.id)
             requestAnimationFrame(() =>
@@ -109,7 +113,7 @@ export function ClarificationCard({
                             name={q.id}
                             required={q.required}
                             multiple={q.kind === 'multiple_choice'}
-                            invalid={Boolean(errors[q.id])}
+                            invalid={errors.has(q.id)}
                             className="min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             onStatusChange={(status) => {
                                 if (status === 'skipped')
@@ -203,7 +207,7 @@ export function ClarificationCard({
                                 )}
                             </Q.Choices>
                             <Q.Error className="mt-2 text-sm text-destructive">
-                                {errors[q.id] ||
+                                {errors.get(q.id) ||
                                     'Choose an answer to continue.'}
                             </Q.Error>
                         </Q.Item>
@@ -230,10 +234,9 @@ export function ClarificationCard({
                             )
                             if (error) {
                                 event.preventDefault()
-                                setErrors((errors) => ({
-                                    ...errors,
-                                    [item]: error,
-                                }))
+                                setErrors((errors) =>
+                                    new Map(errors).set(item, error),
+                                )
                             }
                         }}
                     />
