@@ -1319,10 +1319,12 @@ deadline during retrieval as well. Meter calls before argument validation and
 dispatch, including each call in a parallel batch; reserve slots atomically so
 concurrency cannot exceed the budget. A framework recursion setting alone does
 not define the application's tool budget. Stop new calls at exhaustion and
-return the defined non-retryable `execution_limit` response. Keep provider retries
-disabled, verify configured timeouts, and bound model-only loops as well as tool
-calls. The analytical path caps model calls at ten; the default schema-only path
-keeps its two-call flow. Limits must trigger resource cleanup. PostgreSQL's
+return the defined non-retryable `execution_limit` response. Keep SDK retries
+disabled; application-managed retries follow the
+[model execution policy](#transient-model-failures) and share the
+request deadline. Verify configured timeouts and bound model-only loops as well
+as tool calls. The analytical path caps logical model stages at ten; the default
+schema-only path keeps its two-stage flow. Limits must trigger resource cleanup. PostgreSQL's
 [statement timeout](https://www.postgresql.org/docs/current/runtime-config-client.html)
 bounds database execution independently of browser behavior.
 

@@ -454,7 +454,7 @@ false and restart to restore the default agent without changing database data.
 | Setting | Default and hard maximum |
 | --- | --- |
 | `AGENT_TOOL_CALLS` | 8 shared across schema, search, SQL, display, invalid, and duplicate calls |
-| `AGENT_MODEL_CALLS` | 10, with provider retries disabled |
+| `AGENT_MODEL_CALLS` | 10 logical model stages; application-managed retries share a separate allowance of two per request, with SDK retries disabled |
 | `AGENT_TIMEOUT_SECONDS` | 60 seconds for the whole request |
 | `TOOL_STATEMENT_TIMEOUT_SECONDS` | 5 seconds, capped by the remaining deadline |
 | `TOOL_MAX_ROWS` | 50 complete data rows |

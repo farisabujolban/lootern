@@ -462,7 +462,7 @@ def test_http_staged_failure_keeps_prior_snapshot_and_cleans_attempt(monkeypatch
             if kind == "deadline":
                 budget.deadline = 0
             if kind == "timeout":
-                await asyncio.sleep(0.2)
+                await asyncio.Event().wait()
             if kind == "checkpoint":
                 app.state.conversations.saver.max_bytes = (
                     app.state.conversations.saver.stored_bytes + 100
@@ -565,7 +565,8 @@ def inject_failure(monkeypatch, kind, service, script):
     if kind == "model_limit":
         service.settings = config(agent_model_calls=2)
     if kind == "timeout":
-        service.settings = config(agent_timeout_seconds=0.05)
+        # Admit the initial model stages before blocking on a staged display.
+        service.settings = config(agent_timeout_seconds=2)
     if kind == "response":
 
         def invalid_activity(*args):
