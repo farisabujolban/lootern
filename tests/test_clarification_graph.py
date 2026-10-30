@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import shutil
+import subprocess
+from pathlib import Path
 from typing import Any, TypedDict, cast
 from uuid import uuid4
 
@@ -22,7 +25,12 @@ from langchain_core.runnables import RunnableConfig
 from pydantic import Field
 
 from tests.fakes import SchemaModel
-from tests.test_analytical_agent import config
+from tests.test_analytical_agent import config as analytical_config
+
+
+def config(*, clarification_enabled=True, **values):
+    # Lifecycle coverage must explicitly opt in despite the deployment default.
+    return analytical_config(clarification_enabled=clarification_enabled, **values)
 
 
 class InterruptFixtureState(TypedDict, total=False):
@@ -45,9 +53,11 @@ def ask():
 class GraphModel(SchemaModel):
     script: list = Field(default_factory=list)
     transcripts: list = Field(default_factory=list)
+    tool_names: list = Field(default_factory=list)
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.transcripts.append(list(messages))
+        self.tool_names.append([tool["function"]["name"] for tool in kwargs["tools"]])
         self.calls += 1
         step = self.script[min(self.calls - 1, len(self.script) - 1)]
         if isinstance(step, Exception):
@@ -138,9 +148,13 @@ def tools(monkeypatch):
     return counts
 
 
-async def session(model, **kwargs):
+async def session(model, *, clarification_enabled=True, **kwargs):
     app = create_app(
-        service=ChatService(config(), model=model), memory_enabled=True, **kwargs
+        service=ChatService(
+            config(clarification_enabled=clarification_enabled), model=model
+        ),
+        memory_enabled=True,
+        **kwargs,
     )
     store = app.state.conversations
     created = await store.create()
@@ -714,7 +728,10 @@ async def test_real_sql_and_attachment_are_not_replayed_after_interrupt(
     )
     app, store, identifier, client = await session(model)
     app.state.service = ChatService(
-        database.model_copy(update={"analytical_tools": True}), model=model
+        database.model_copy(
+            update={"analytical_tools": True, "clarification_enabled": True}
+        ),
+        model=model,
     )
     try:
         first = await send(client, identifier)
@@ -785,3 +802,252 @@ async def test_binding_failure_is_inside_the_execution_cleanup_boundary(monkeypa
     finally:
         await client.aclose()
         await store.close()
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_rollout_with_real_http_shapes_and_current_web_parser(tools, enabled):
+    model = GraphModel(
+        script=[
+            AIMessage(content="", tool_calls=[call("search_games")]),
+            "mixed",
+            AIMessage(content="Done with stated assumptions."),
+            AIMessage(content="", tool_calls=[call("get_database_schema")]),
+            AIMessage(content="Here is the explanation."),
+        ]
+    )
+    _app, store, identifier, client = await session(
+        model, clarification_enabled=enabled
+    )
+    try:
+        response = await send(client, identifier)
+        assert response.status_code == 200, response.text
+        snapshot = await client.get(f"/api/conversations/{identifier}")
+        entry = store.entries[identifier]
+        for names in model.tool_names:
+            assert ("ask_clarification" in names) == enabled
+            assert {
+                "get_database_schema",
+                "search_games",
+                "execute_sql",
+                "display_table",
+            } <= set(names)
+        if enabled:
+            assert (
+                response.json()["snapshot"]["attempt"]["status"]
+                == "awaiting_clarification"
+            )
+            assert not entry.turns and entry.pending_thread
+        else:
+            # The production graph executes search, display, the rejected call,
+            # and the queued schema call before publishing one completed turn.
+            assert response.json()["answer"] == "Done with stated assumptions."
+            assert response.json()["tables"][0]["rows"] == [{"title": "Fixture"}]
+            assert entry.attempt.view.status == "completed"
+            assert entry.attempt.view.clarification is None
+            assert not entry.pending_thread and not entry.attempt.accepted_answers
+            assert tools == {"schema": 1, "query": 1, "attachment": 1}
+            rejected = next(
+                m
+                for m in model.transcripts[-1]
+                if isinstance(m, ToolMessage) and m.tool_call_id == "clarify"
+            )
+            result = json.loads(rejected.text)
+            assert not result["ok"] and result["error"]["code"] == "invalid_arguments"
+            assert "disabled" in result["error"]["message"]
+            assert "Ask for clarification" not in model.transcripts[-1][0].text
+
+        node = shutil.which("node")
+        assert node is not None, "Client contract regression requires Node.js >=22.19"
+        parsed = subprocess.run(  # noqa: S603
+            [
+                node,
+                "--experimental-strip-types",
+                "apps/web/tests/clarification-contract.mjs",
+            ],
+            cwd=Path(__file__).resolve().parents[1],
+            input=json.dumps(
+                {
+                    "response": response.json(),
+                    "snapshot": snapshot.json(),
+                    "handle": {"conversation_id": identifier, "capability": "fixture"},
+                    "pending": json.loads(response.request.content),
+                }
+            ),
+            text=True,
+            capture_output=True,
+            check=True,
+            timeout=15,
+        )
+        browser = json.loads(parsed.stdout)
+        if enabled:
+            # Reproduce the reported mismatch without implementing questionnaire UI.
+            assert browser["chat"] == {
+                "error": "The server returned an unexpected response."
+            }
+            assert "attempt" not in browser["snapshot"]
+        else:
+            assert browser["chat"]["answer"] == response.json()["answer"]
+            assert browser["chat"]["tables"] == response.json()["tables"]
+            assert (
+                browser["snapshot"]["turns"][0]["tables"]
+                == snapshot.json()["turns"][0]["tables"]
+            )
+            # Memory and the graph remain available for ordinary follow-ups.
+            followup = await send(client, identifier, "Explain that result", revision=1)
+            assert followup.status_code == 200 and followup.json()["revision"] == 2
+            assert any(
+                isinstance(m, HumanMessage) and m.text == "Compare games on my platform"
+                for m in model.transcripts[-1]
+            )
+    finally:
+        await client.aclose()
+        await store.close()
+
+
+@pytest.mark.parametrize("limit", ["model", "tool"])
+async def test_disabled_forced_calls_still_consume_budgets(tools, limit):
+    model = GraphModel(script=[ask()])
+    app, store, identifier, client = await session(model, clarification_enabled=False)
+    app.state.service = ChatService(
+        config(
+            clarification_enabled=False,
+            **{"agent_model_calls" if limit == "model" else "agent_tool_calls": 2},
+        ),
+        model=model,
+    )
+    try:
+        response = await send(client, identifier)
+        assert response.status_code == 502
+        assert response.json()["error"]["code"] == "execution_limit"
+        assert model.calls == (2 if limit == "model" else 3)
+        entry = store.entries[identifier]
+        assert entry.attempt.view.status == "failed" and entry.attempt.rounds == 0
+        assert entry.attempt.view.clarification is None and not entry.pending_thread
+        assert (
+            not store.saver.storage and not store.saver.writes and not store.saver.blobs
+        )
+    finally:
+        await client.aclose()
+        await store.close()
+
+
+@pytest.mark.parametrize("operation", ["answer", "cancel"])
+async def test_disabling_gate_keeps_pending_controls_and_blocks_later_rounds(
+    tools, operation
+):
+    model = GraphModel(script=["two_interrupts", AIMessage(content="Done.")])
+    app, store, identifier, client = await session(model)
+    try:
+        first = await send(client, identifier)
+        body = answers(identifier, first.json()["snapshot"])
+        # Settings are immutable and deployment changes normally restart the
+        # process. Replace the service to check an existing in-memory attempt too.
+        app.state.service = ChatService(
+            config(clarification_enabled=False), model=model
+        )
+        if operation == "cancel":
+            response = await client.post(
+                f"/api/conversations/{identifier}/clarification/cancel",
+                json=body.model_dump(exclude={"answers"}),
+            )
+        else:
+            response = await respond(client, identifier, body)
+            assert (
+                response.json()["snapshot"]["turns"][0]["message"]
+                == "Compare games on my platform"
+            )
+            results = [
+                json.loads(m.text)
+                for m in model.transcripts[-1]
+                if isinstance(m, ToolMessage)
+            ]
+            assert results[1]["data"]["source"] == "user_clarification"
+            assert results[1]["data"]["answers"][0]["text"] == "Linux"
+            assert results[3]["error"]["code"] == "invalid_arguments"
+            assert "ask_clarification" not in model.tool_names[-1]
+        assert response.status_code == 200, response.text
+        expected = "completed" if operation == "answer" else "cancelled"
+        assert response.json()["snapshot"]["attempt"]["status"] == expected
+        entry = store.entries[identifier]
+        assert entry.attempt.rounds == 1 and not entry.pending_thread
+        calls = model.calls
+        duplicate = await (
+            respond(client, identifier, body)
+            if operation == "answer"
+            else client.post(
+                f"/api/conversations/{identifier}/clarification/cancel",
+                json=body.model_dump(exclude={"answers"}),
+            )
+        )
+        assert duplicate.json()["snapshot"] == response.json()["snapshot"]
+        assert model.calls == calls
+        assert set(store.saver.storage) == (
+            {entry.thread} if operation == "answer" else set()
+        )
+    finally:
+        await client.aclose()
+        await store.close()
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_stateless_clarification_is_recoverable_with_either_rollout_value(
+    tools, enabled
+):
+    model = GraphModel(
+        script=[
+            ask(),
+            AIMessage(content="", tool_calls=[call("get_database_schema")]),
+            AIMessage(content="Done."),
+        ]
+    )
+    app = create_app(
+        service=ChatService(config(clarification_enabled=enabled), model=model)
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/chat", json={"message": "Analyze games", "history": []}
+        )
+    assert response.status_code == 200 and response.json()["answer"] == "Done."
+    result = json.loads(
+        next(m.text for m in model.transcripts[-1] if isinstance(m, ToolMessage))
+    )
+    assert result["error"]["code"] == "invalid_arguments"
+    assert ("server-owned conversation" if enabled else "disabled") in result["error"][
+        "message"
+    ]
+    assert (
+        not app.state.conversations.entries
+        and not app.state.conversations.saver.storage
+    )
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_schema_only_conversations_ignore_clarification_rollout(
+    monkeypatch, enabled
+):
+    async def schema(_settings):
+        return SchemaResult(tables=[])
+
+    monkeypatch.setattr("app.agent.get_database_schema", schema)
+    app = create_app(
+        service=ChatService(
+            config(clarification_enabled=enabled).model_copy(
+                update={"analytical_tools": False}
+            ),
+            model=SchemaModel(),
+        ),
+        memory_enabled=True,
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        created = (await client.post("/api/conversations", json={})).json()
+        client.headers["Authorization"] = "Bearer " + created["capability"]
+        response = await send(client, created["conversation_id"], "Describe the schema")
+        assert response.status_code == 200, response.text
+        assert response.json()["answer"].startswith("Available tables:")
+        assert response.json()["revision"] == 1
+        assert not response.json()["tables"]
+    await app.state.conversations.close()

@@ -123,6 +123,9 @@ class Settings(BaseSettings):
     analytical_tools: bool = Field(
         default=False, validation_alias="LOOTERN_ANALYTICAL_TOOLS"
     )
+    clarification_enabled: bool = Field(
+        default=False, validation_alias="LOOTERN_CLARIFICATION_ENABLED"
+    )
     agent_tool_calls: int = Field(
         default=8, ge=1, le=8, validation_alias="AGENT_TOOL_CALLS"
     )

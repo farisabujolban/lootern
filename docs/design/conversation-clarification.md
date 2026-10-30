@@ -1,6 +1,8 @@
 # Conversation clarification lifecycle
 
-The analytical agent exposes `ask_clarification` in server-owned conversations.
+With `LOOTERN_CLARIFICATION_ENABLED=true`, the analytical agent exposes
+`ask_clarification` in server-owned conversations. The server rollout setting
+defaults to `false`, including the application example and Compose deployment.
 It pauses a logical request with a real LangGraph interrupt and continues the
 unfinished model/tool transcript after validated answers arrive. The application
 still owns access, admission, lifecycle transitions, and atomic publication of
@@ -11,6 +13,41 @@ The [chat design](chat-application.md#chat-contract-and-conversation-state) owns
 shared HTTP, access, admission, and completed-response rules.
 [ADR 014](../decisions/014-server-owned-conversation-checkpoints.md) remains the
 process-local storage decision. This document owns clarification and replay.
+
+## Server rollout and client compatibility
+
+Keep `LOOTERN_CLARIFICATION_ENABLED=false` with the bundled web client. Its
+`sendMessage` parser accepts completed answers only, and its snapshot parser
+discards pending-attempt metadata. A valid clarification response therefore
+produces "The server returned an unexpected response." without controls to
+answer or cancel. Explicit enablement currently requires a client that handles
+the clarification response, snapshot recovery, answer submission, and cancellation
+contracts. No client capability negotiation or questionnaire UI is added.
+
+The immutable server setting uses the same Pydantic boolean parsing and source
+precedence as the existing analytical-tools and conversation-memory settings.
+It is independent of those settings and does not require them at startup.
+Enabling clarification has no effect on the schema-only agent. Stateless
+analytical requests still cannot pause, even with this setting enabled.
+
+`AnalyticalTurn` filters `ask_clarification` from model bindings when disabled
+and replaces its request-clarification guidance with stated-assumption guidance.
+The shared `execute_tool` node also checks the setting after reserving a tool
+slot, before argument validation or questionnaire creation. A forced call returns
+the existing recoverable `invalid_arguments` envelope. It creates no pending
+payload and consumes the normal work/tool budget. The model may continue within
+the existing limits. This check applies to initial runs, queued calls, and every
+later resumed round. Ordinary analytical work still uses the same graph, tools,
+conversation memory, and atomic text/table publication.
+
+The setting gates new clarification requests, not lifecycle controls. Reads,
+validated answers, replay handling, cancellation, expiration, reset, and cleanup
+remain available for existing pending attempts. If an in-memory pending attempt
+is continued with a disabled setting, its already accepted answer can finish the
+original call, but any later clarification call receives the recoverable error.
+The server does not automatically cancel pending work when the setting changes.
+Normal configuration changes require restart, which loses all process-local
+conversations and pending attempts under the existing storage contract.
 
 ## Analytical graph and replay boundaries
 
@@ -251,6 +288,11 @@ bounds/idempotence, exact pending payloads, original-request continuation,
 ordered mixed batches and repeated interrupts, answer rejection/duplicates,
 non-replayed model/query/attachment work, shared retries and other budgets,
 admission retry, private tables, memory limits, and late-publication fencing.
+Its lifecycle fixtures explicitly enable clarification. Rollout regressions also
+exercise disabled bindings, forced calls, budgets, pending controls after disabling,
+and stateless requests. Real HTTP bodies pass through the current client parser
+in `apps/web/tests/clarification-contract.mjs`, covering the reported mismatch
+and completed table responses without duplicating parser logic.
 Its PostgreSQL integration case exercises real restricted SQL before a pause
 and verifies that resume does not run the query again. Existing lifecycle,
 conversation, model execution, SQL/tool, and attachment suites cover the shared

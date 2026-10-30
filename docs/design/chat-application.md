@@ -51,7 +51,7 @@ and formatting, including class lists in `cn()` and `cva()`.
 
 The schema-only agent remains the default. `LOOTERN_ANALYTICAL_TOOLS=true`
 selects implemented typed schema/search/SQL tools, optional `display_table`
-presentation, and the bounded LangChain loop.
+presentation, and the bounded analytical LangGraph.
 Analytical SQL additionally checks effective access on every new connection.
 Durable conversation archives and the March loader remain future work.
 The app runs in one FastAPI/React image under ADR 010. Root Alembic revisions
@@ -132,7 +132,14 @@ and cancellation, state revisions, and snapshot recovery. The
 [clarification lifecycle contract](conversation-clarification.md) owns these
 transitions, analytical graph boundaries, interrupt/resume, continuation data,
 limits, and restart behavior. The analytical agent can request clarification in
-server-owned conversations. No questionnaire UI is included. The application
+server-owned conversations only with `LOOTERN_CLARIFICATION_ENABLED=true`.
+This server rollout gate defaults to `false` in application settings and Compose.
+The bundled web client handles completed answers only; explicit enablement
+requires a client that implements the clarification contract. The shared graph
+omits the tool and rejects forced calls with recoverable errors while disabled,
+including later rounds. Existing pending controls and cleanup remain available;
+the [rollout contract](conversation-clarification.md#server-rollout-and-client-compatibility)
+defines their behavior. No questionnaire UI is included. The application
 continues to own atomic completed text/table publication.
 
 ### Table attachments
@@ -659,7 +666,7 @@ fresh lookup, two model calls, and 30 seconds. Verify follow-ups call the schema
 tool again, even when the prior answer already describes it.
 
 In [analytical_agent.py](../../apps/api/app/analytical_agent.py), accept bounded
-prior pairs but retain the manual loop and sequential batch dispatch. Reset
+prior pairs through the analytical graph with sequential batch dispatch. Reset
 `completed`, the model-call loop count, deadline, activity, limitations, and
 `ToolBudget` for every new submission. Preserve invalid-call reservation,
 rejected-call metering, forced first tool call, SQL validation, effective-role

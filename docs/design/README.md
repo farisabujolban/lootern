@@ -81,6 +81,12 @@ SQL call requires validation and effective-permission checks. The schema-only
 agent remains the default. The driver,
 framework, and maintenance choices in earlier ADRs are unchanged.
 
+Analytical conversations use the new graph even while clarification is disabled.
+`LOOTERN_CLARIFICATION_ENABLED` defaults to `false` in application settings and
+Compose because the bundled web client cannot handle pending questionnaires.
+The [clarification rollout contract](conversation-clarification.md#server-rollout-and-client-compatibility)
+defines explicit enablement, enforcement, and existing pending-attempt behavior.
+
 ADR 014 replaces the browser-managed-history proposal with server-owned,
 restart-ephemeral checkpoints. The [conversation design](chat-application.md#chat-contract-and-conversation-state)
 specifies both agent paths, access, retention, retries, and rollout. Current

@@ -39,7 +39,6 @@ class ScriptedModel(SchemaModel):
             "search_games",
             "execute_sql",
             "display_table",
-            "ask_clarification",
         }
         # A provider may answer unsupported questions immediately unless a tool
         # is required. Simulate both provider behaviors with the same script.

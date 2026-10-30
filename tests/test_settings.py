@@ -21,6 +21,7 @@ ENVIRONMENT_NAMES = (
     "POSTGRES_DB",
     "POSTGRES_USER",
     "LOOTERN_READER_USER",
+    "LOOTERN_CLARIFICATION_ENABLED",
 )
 
 
@@ -93,6 +94,40 @@ def test_constructor_uses_default_model() -> None:
         owner_password=SecretStr("owner"), reader_password=SecretStr("reader")
     )
     assert settings.model == DEFAULT_MODEL
+
+
+def test_clarification_rollout_defaults_are_disabled() -> None:
+    root = Path(__file__).resolve().parents[1]
+    assert not Settings(reader_password=SecretStr("reader")).clarification_enabled
+    assert "LOOTERN_CLARIFICATION_ENABLED=false" in (root / ".env.example").read_text()
+    assert (
+        "LOOTERN_CLARIFICATION_ENABLED: ${LOOTERN_CLARIFICATION_ENABLED:-false}"
+        in (root / "compose.yaml").read_text()
+    )
+
+
+@pytest.mark.parametrize("value", ["true", "1", "yes", "false", "0", "no"])
+def test_clarification_rollout_uses_boolean_settings_conventions(
+    monkeypatch: pytest.MonkeyPatch, isolated_settings: Path, value: str
+) -> None:
+    (isolated_settings / ".env").write_text(
+        "LOOTERN_READER_PASSWORD=reader\nLOOTERN_CLARIFICATION_ENABLED=true\n"
+    )
+    assert Settings.load().clarification_enabled
+    monkeypatch.setenv("LOOTERN_CLARIFICATION_ENABLED", value)
+    assert Settings.load().clarification_enabled == (value in {"true", "1", "yes"})
+    assert not Settings(clarification_enabled=False).clarification_enabled
+
+
+@pytest.mark.parametrize("value", ["", "enabled", "invalid-secret"])
+def test_invalid_clarification_rollout_values_fail_without_exposing_input(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("LOOTERN_READER_PASSWORD", "reader")
+    monkeypatch.setenv("LOOTERN_CLARIFICATION_ENABLED", value)
+    with pytest.raises(ValueError, match="LOOTERN_CLARIFICATION_ENABLED") as caught:
+        Settings.load()
+    assert "invalid-secret" not in str(caught.value)
 
 
 @pytest.mark.parametrize(
