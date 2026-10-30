@@ -28,7 +28,7 @@ from .tool_contracts import TOOL_INPUTS
 from .tool_limits import ToolBudget
 
 DESCRIPTIONS = {
-    "display_table": "Present selected columns from a successful search/SQL result in this submission. Use its result_id and column keys; never supply rows, labels, or formats. Optional title has 1 to 200 characters.",
+    "display_table": "Use this tool when presenting retrieved game records as a table, including comparisons, supported rankings, and lists where columns help the reader. Use it instead of writing a Markdown, HTML, or ASCII table in the answer. Select columns from a successful search/SQL result in this submission using its result_id and column keys; never supply rows, labels, or formats. Optional title has 1 to 200 characters. Text-only answers do not require this tool.",
     "get_database_schema": "Inspect complete approved tables, keys and analytical meanings. No arguments.",
     "search_games": "Search loaded games by literal title substring and structured filters. Keywords and category names have at most 200 characters; each list has at most 100 values. Lists OR within each family; families AND together.",
     "execute_sql": "Execute one read-only analytical SELECT within SQL policy v1, at most 16384 UTF-8 bytes. Use explicitly public-qualified physical tables. Supports joins, nonrecursive CTEs, aggregates, simple arithmetic and comparisons. No writes, recursive CTEs, windows, custom functions or system catalogs. Decimal cells are exact strings; dates are ISO strings.",
@@ -50,7 +50,9 @@ SYSTEM_PROMPT = (
     "schema metadata and previous answers do not establish a game's price. "
     "Do not infer currency, free-to-play status, DLC relationships, similarity or rankings. "
     "Use display_table for comparisons, supported rankings, or multiple records when columns help the reader. "
-    "Tables are optional. Use the result ID and column keys from a successful tool result in this submission. "
+    "When presenting retrieved game records as a table, call display_table using the result ID and selected column keys from a successful tool result in this submission. "
+    "Do not reproduce those records as a Markdown, HTML, or ASCII table in the answer. Write a brief explanation alongside the displayed table. "
+    "Text-only answers remain appropriate when a table would not help. "
     "Do not copy rows into tool arguments. Include a concise text answer and explain truncation or missing values. "
     + " ".join(DATA_LIMITATIONS)
 )

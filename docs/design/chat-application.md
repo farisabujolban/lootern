@@ -151,7 +151,12 @@ annotation. Dispatch validates the final envelope before retaining the result;
 if later envelope validation fails, it removes the retained entry.
 
 The internal `display_table(result_id, column_keys, title?)` tool selects an
-optional table. Its strict Pydantic model rejects extra fields, wrong types,
+optional table. The prompt directs the agent to use this tool when presenting
+retrieved game records as a table, with a brief text explanation, instead of
+writing a Markdown, HTML, or ASCII table in its answer. Text-only answers remain
+appropriate when a table would not help. This is prompt guidance; final answers
+are not scanned or rewritten to enforce it.
+Its strict Pydantic model rejects extra fields, wrong types,
 empty/repeated/invalid keys, more than 32 keys, and supplied blank titles. Titles
 have 1 to 200 characters; other title text is preserved exactly. Rows, SQL,
 labels, formats, ownership, and attachment IDs are not accepted arguments.
