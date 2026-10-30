@@ -162,6 +162,74 @@ async def test_idle_expiration_before_continuation_never_starts_runner(idle_elap
     assert not store.saver.storage and not store.saver.writes and not store.saver.blobs
 
 
+@pytest.mark.parametrize("blocker", ["closed", "cleanup_failure"])
+async def test_continuation_admission_rejection_preserves_accepted_attempt(
+    monkeypatch, blocker
+):
+    store, identifier, entry = await pending()
+    request = body(identifier, entry)
+    store.control(entry, request, "accepted")
+    real_delete = store.saver.adelete_thread
+
+    if blocker == "closed":
+        store.closed = True
+    else:
+        other_id, other_entry = await start(store)
+        await submit(store, other_id, other_entry)
+
+        async def failed_delete(thread):
+            raise RuntimeError("Synthetic cleanup failure")
+
+        monkeypatch.setattr(store.saver, "adelete_thread", failed_delete)
+        with pytest.raises(RuntimeError, match="Synthetic cleanup failure"):
+            await store.remove(other_id, other_entry)
+        assert store.cleanup_backlog
+
+    snapshot = store.snapshot(identifier, entry).model_dump()
+    attempt = entry.attempt.model_dump()
+    touched, thread = entry.touched, entry.thread
+    checkpoint_bytes = store.saver.stored_bytes
+    checkpoint_keys = (
+        set(store.saver.storage),
+        set(store.saver.writes),
+        set(store.saver.blobs),
+    )
+    backlog = set(store.cleanup_backlog)
+    started = False
+
+    async def runner(attempt, history):
+        nonlocal started
+        started = True
+        return await complete(attempt, history)
+
+    for _ in range(2):
+        with pytest.raises(AppError) as blocked:
+            await store.continue_attempt(identifier, entry, "blocked", runner)
+        assert blocked.value.code == "conversation_capacity"
+        assert not started and not entry.busy and not store.tasks
+        assert store.entries[identifier] is entry
+        assert store.snapshot(identifier, entry).model_dump() == snapshot
+        assert entry.attempt.model_dump() == attempt
+        assert (entry.touched, entry.thread) == (touched, thread)
+        assert store.saver.stored_bytes == checkpoint_bytes
+        assert (
+            set(store.saver.storage),
+            set(store.saver.writes),
+            set(store.saver.blobs),
+        ) == checkpoint_keys
+        assert store.cleanup_backlog == backlog
+
+    store.closed = False
+    monkeypatch.setattr(store.saver, "adelete_thread", real_delete)
+    await store.collect()
+    assert not store.cleanup_backlog
+    result = await store.continue_attempt(identifier, entry, "retry", runner)
+    assert started and result.revision == snapshot["revision"] + 1
+    assert entry.attempt.view.status == "completed"
+    assert entry.receipts[request.submission_id].outcome.status == "completed"
+    await store.close()
+
+
 @pytest.mark.parametrize(
     "answers",
     [

@@ -158,6 +158,11 @@ retains neither the runner nor its request context after return. Callers own
 fresh execution admission and teardown. It does not rerun the original message
 as a new logical submission.
 
+Continuation dispatch also rejects closed admission or a checkpoint cleanup
+backlog with `conversation_capacity` before reserving execution or starting the
+runner. Rejection preserves the accepted answers, revision, and completed
+history so the attempt can be retried when admission is available.
+
 This step deletes the transient wrapper thread after suspension, including
 input checkpoints, versions, writes, and blobs. Existing committed threads stay
 unchanged. `checkpoint_reference` must be null until the next step registers

@@ -748,6 +748,8 @@ class Conversations:
         if self.expired(entry):
             await self.remove(identifier, entry)
             raise unavailable()
+        if self.closed or self.cleanup_backlog:
+            raise capacity()
         entry.busy = True
         private = deepcopy(attempt)
 
