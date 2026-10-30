@@ -18,7 +18,7 @@ from langchain_core.messages import (
 from langchain_core.runnables import Runnable
 
 from .contracts import AppError, ToolActivity
-from .model_execution import ModelRetries, invoke_model, joined
+from .model_execution import ExecutionDeadline, ModelRetries, invoke_model, joined
 from .query_tools import DATA_LIMITATIONS, dispatch, tool_message_content
 from .settings import Settings
 from .table_attachments import TableAttachment
@@ -126,9 +126,10 @@ async def analytical_answer(
     limitations: list[str] | None = None,
     activity: list[ToolActivity] | None = None,
     attachments: list[TableAttachment] | None = None,
+    deadline: ExecutionDeadline | None = None,
 ) -> str:
     tool_activity = activity if activity is not None else []
-    budget = ToolBudget(settings)
+    budget = ToolBudget(settings, execution=deadline)
     retries = ModelRetries(
         budget.remaining,
         AppError("execution_limit", "The execution deadline was reached.", 504, False),

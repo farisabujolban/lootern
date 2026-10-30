@@ -21,7 +21,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from .contracts import AppError, ChatResponse, ConversationSnapshot, ConversationTurn
-from .model_execution import joined
+from .model_execution import ExecutionDeadline
 
 logger = logging.getLogger(__name__)
 
@@ -355,8 +355,11 @@ class Conversations:
         revision: int,
         request_id: str,
         runner: TurnRunner,
+        *,
+        deadline: ExecutionDeadline | None = None,
     ) -> ChatResponse:
         """Run a reserved turn; the caller releases it after request cleanup."""
+        deadline = deadline or ExecutionDeadline()
         thread = str(uuid4())
         task = asyncio.current_task()
         if task:
@@ -391,17 +394,18 @@ class Conversations:
         compiled = self.graph
         config: RunnableConfig = {"configurable": {"thread_id": thread}}
         try:
-            await joined(
-                compiled.ainvoke(
+            await deadline.wait(
+                lambda: compiled.ainvoke(
                     {
                         "turns": [t.model_dump(mode="json") for t in entry.turns],
                         "message": message,
                         "response": {},
                     },
                     config,
+                    durability="sync",
                 )
             )
-            state = await joined(compiled.aget_state(config))
+            state = await deadline.wait(lambda: compiled.aget_state(config))
             if state.next or state.interrupts or not state.values.get("response"):
                 raise AppError(
                     "invalid_agent_result", "The turn did not complete.", 502
@@ -419,10 +423,12 @@ class Conversations:
                 ConversationTurn.model_validate(t) for t in state.values["turns"]
             ]
             previous_thread = entry.thread
+            touched = self.clock()
+            deadline.remaining()
             entry.thread = thread
             entry.turns = retained_turns
             entry.revision += 1
-            entry.touched = self.clock()
+            entry.touched = touched
             entry.latest = (submission, message, revision, response)
             entry.failures.clear()
             published = True

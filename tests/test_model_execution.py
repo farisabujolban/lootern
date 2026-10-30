@@ -10,7 +10,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from app.agent import ChatService
-from app.contracts import AppError, SchemaResult, Table
+from app.contracts import AppError, ChatResponse, ConversationTurn, SchemaResult, Table
 from app.conversations import Conversations
 from app.factory import create_app
 from app.model_execution import ModelRetries, classify, invoke_model, public_error
@@ -66,9 +66,9 @@ def clock(monkeypatch):
     clock = FakeTime()
     # Replace module references, leaving the event loop's real clock untouched.
     fake_time = SimpleNamespace(monotonic=clock.monotonic)
-    monkeypatch.setattr("app.agent.time", fake_time, raising=False)
     monkeypatch.setattr("app.tool_limits.time", fake_time)
     monkeypatch.setattr("app.model_execution.sleep", clock.sleep)
+    monkeypatch.setattr("app.model_execution.time", fake_time, raising=False)
     monkeypatch.setattr(
         "app.model_execution.random.SystemRandom.uniform", lambda self, low, high: high
     )
@@ -543,3 +543,253 @@ async def test_installed_sdk_sends_one_http_request_per_attempt(clock, caplog):
         await model.async_client.aclose()
         assert model.client is not None
         model.client.close()
+
+
+def deadline_service(monkeypatch, path):
+    async def schema(settings):
+        return SchemaResult(tables=[Table(name="game", columns=[], constraints=[])])
+
+    async def retrieve(*args, **kwargs):
+        return source()
+
+    monkeypatch.setattr("app.agent.get_database_schema", schema)
+    monkeypatch.setattr("app.query_tools.get_database_schema", schema)
+    monkeypatch.setattr("app.query_tools.retrieve", retrieve)
+    script = [tool_call("get_database_schema", {})]
+    if path == "analytical":
+        script.append(tool_call("execute_sql", {"query": "SELECT 1"}))
+    script.append(AIMessage(content="Grounded answer"))
+    model = AsyncModel(script=script * 3)
+    return ChatService(
+        config().model_copy(update={"analytical_tools": path == "analytical"}),
+        model=model,
+    ), model
+
+
+def delay_publication(patch, store, expire, phase):
+    if phase == "checkpoint_write":
+        real_put = store.saver.aput
+
+        async def late_put(config, checkpoint, *args):
+            result = await real_put(config, checkpoint, *args)
+            if checkpoint["channel_values"].get("response"):
+                expire()
+            return result
+
+        patch.setattr(store.saver, "aput", late_put)
+    elif phase == "checkpoint_read":
+        real_read = store.graph.aget_state
+
+        async def late_read(config):
+            state = await real_read(config)
+            expire()
+            return state
+
+        patch.setattr(store.graph, "aget_state", late_read)
+    else:
+        real_validate = ConversationTurn.model_validate
+        response_validated = []
+        real_response = ChatResponse.model_validate
+
+        def validate_response(value, *args, **kwargs):
+            response = real_response(value, *args, **kwargs)
+            response_validated.append(True)
+            return response
+
+        def late_validate(value, *args, **kwargs):
+            turn = real_validate(value, *args, **kwargs)
+            if response_validated and turn.revision == 2:
+                expire()
+            return turn
+
+        patch.setattr(ChatResponse, "model_validate", validate_response)
+        patch.setattr(ConversationTurn, "model_validate", late_validate)
+
+
+@pytest.mark.parametrize("path", ["schema", "analytical"])
+@pytest.mark.parametrize("phase", ["checkpoint_write", "checkpoint_read", "validation"])
+def test_conversation_deadline_covers_checkpoints_and_final_validation(
+    monkeypatch, clock, path, phase
+):
+    service, model = deadline_service(monkeypatch, path)
+    app = create_app(
+        service=service,
+        memory_enabled=True,
+    )
+    store = app.state.conversations
+    with TestClient(app) as client:
+        created = client.post("/api/conversations", json={}).json()
+        identifier = created["conversation_id"]
+        headers = {"Authorization": "Bearer " + created["capability"]}
+        payload = {
+            "message": "Data",
+            "conversation_id": identifier,
+            "submission_id": str(uuid4()),
+            "expected_revision": 0,
+        }
+        first = client.post("/api/chat", json=payload, headers=headers)
+        assert first.status_code == 200
+        entry = store.entries[identifier]
+        original = entry.thread
+        snapshot = store.snapshot(identifier, entry).model_dump()
+        touched = entry.touched
+        failed_payload = {
+            **payload,
+            "submission_id": str(uuid4()),
+            "expected_revision": 1,
+        }
+
+        with monkeypatch.context() as patch:
+
+            def expire():
+                clock.now += 60 if path == "analytical" else 30
+
+            delay_publication(patch, store, expire, phase)
+
+            failed = client.post("/api/chat", json=failed_payload, headers=headers)
+
+        assert failed.status_code == 504, failed.text
+        assert failed.json()["error"]["code"] == (
+            "execution_limit" if path == "analytical" else "request_timeout"
+        )
+        assert "answer" not in failed.json() and "tables" not in failed.json()
+        assert store.snapshot(identifier, entry).model_dump() == snapshot
+        assert entry.thread == original and entry.touched == touched and not entry.busy
+        assert app.state.admission.active_runs == 0
+        assert set(store.saver.storage) == {original}
+        assert all(key[0] == original for key in store.saver.writes)
+        assert all(key[0] == original for key in store.saver.blobs)
+        calls = model.calls
+        replay = client.post("/api/chat", json=failed_payload, headers=headers)
+        assert replay.status_code == 504 and replay.json() == failed.json()
+        committed_replay = client.post("/api/chat", json=payload, headers=headers)
+        assert committed_replay.json() == first.json() and model.calls == calls
+        retry = client.post(
+            "/api/chat",
+            json={**failed_payload, "submission_id": str(uuid4())},
+            headers=headers,
+        )
+        assert retry.status_code == 200 and retry.json()["revision"] == 2
+
+
+async def checkpoint_cancellation(entered, cleaning, release):
+    entered.set()
+    try:
+        await release.wait()
+    except asyncio.CancelledError:
+        cleaning.set()
+        await release.wait()
+
+
+@pytest.mark.parametrize("path", ["schema", "analytical"])
+@pytest.mark.parametrize("phase", ["checkpoint_write", "checkpoint_read"])
+async def test_checkpoint_timeout_joins_work_before_releasing_reservations(
+    monkeypatch, clock, path, phase
+):
+    service, model = deadline_service(monkeypatch, path)
+    app = create_app(service=service, memory_enabled=True)
+    store = app.state.conversations
+    entered, cleaning, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    waits = []
+    real_wait_for = asyncio.wait_for
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        created = (await client.post("/api/conversations", json={})).json()
+        identifier = created["conversation_id"]
+        headers = {"Authorization": "Bearer " + created["capability"]}
+        payload = {
+            "message": "Data",
+            "conversation_id": identifier,
+            "submission_id": str(uuid4()),
+            "expected_revision": 0,
+        }
+        first = await client.post("/api/chat", json=payload, headers=headers)
+        assert first.status_code == 200
+        entry = store.entries[identifier]
+        original = entry.thread
+        failed_payload = {
+            **payload,
+            "submission_id": str(uuid4()),
+            "expected_revision": 1,
+        }
+        wait_index = 1 if phase == "checkpoint_write" else 2
+
+        async def expire_wait(work, timeout):
+            waits.append(timeout)
+            if len(waits) != wait_index:
+                return await real_wait_for(work, timeout)
+            # Start the real joined work before delivering a deterministic timeout.
+            task = asyncio.ensure_future(work)
+            await entered.wait()
+            clock.now += timeout
+            return await real_wait_for(task, timeout=0)
+
+        real_put = store.saver.aput
+        real_read = store.graph.aget_state
+        real_invoke = store.graph.ainvoke
+
+        async def cancelled_graph(*args, **kwargs):
+            try:
+                return await real_invoke(*args, **kwargs)
+            except asyncio.CancelledError:
+                cleaning.set()
+                raise
+
+        async def late_put(config, checkpoint, *args):
+            if checkpoint["channel_values"].get("response"):
+                await checkpoint_cancellation(entered, cleaning, release)
+            return await real_put(config, checkpoint, *args)
+
+        async def late_read(config):
+            state = await real_read(config)
+            await checkpoint_cancellation(entered, cleaning, release)
+            return state
+
+        with monkeypatch.context() as patch:
+            # Advance time only once after the answer's model work.
+            real_answer = service.answer_with_activity
+
+            async def delayed_answer(*args, **kwargs):
+                result = await real_answer(*args, **kwargs)
+                clock.now += 7
+                return result
+
+            patch.setattr(service, "answer_with_activity", delayed_answer)
+            patch.setattr(store.graph, "ainvoke", cancelled_graph)
+            patch.setattr("app.model_execution.wait_for", expire_wait)
+            patch.setattr(
+                store.saver if phase == "checkpoint_write" else store.graph,
+                "aput" if phase == "checkpoint_write" else "aget_state",
+                late_put if phase == "checkpoint_write" else late_read,
+            )
+            pending = asyncio.create_task(
+                client.post("/api/chat", json=failed_payload, headers=headers)
+            )
+            try:
+                await real_wait_for(cleaning.wait(), 5)
+                done, _ = await asyncio.wait({pending}, timeout=0.05)
+                assert pending not in done, "Checkpoint work still owns the reservation"
+                assert entry.busy
+                assert app.state.admission.active_runs == 1
+                assert entry.revision == 1 and entry.thread == original
+                total = 30 if path == "schema" else 60
+                assert waits == ([total] if wait_index == 1 else [total, total - 7])
+                release.set()
+                failed = await real_wait_for(pending, 5)
+            finally:
+                release.set()
+                await asyncio.gather(pending, return_exceptions=True)
+        assert failed.status_code == 504
+        assert "answer" not in failed.json() and "tables" not in failed.json()
+        assert not entry.busy and app.state.admission.active_runs == 0
+        assert entry.revision == 1 and entry.thread == original
+        assert set(store.saver.storage) == {original}
+        assert all(key[0] == original for key in store.saver.writes)
+        assert all(key[0] == original for key in store.saver.blobs)
+        calls = model.calls
+        replay = await client.post("/api/chat", json=failed_payload, headers=headers)
+        assert replay.status_code == 504 and replay.json() == failed.json()
+        assert model.calls == calls
+    await store.close()

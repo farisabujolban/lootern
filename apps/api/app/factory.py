@@ -30,6 +30,7 @@ from .contracts import (
     ToolActivity,
 )
 from .conversations import DEFAULT_LIMITS, Conversations, MemoryLimits
+from .model_execution import ExecutionDeadline
 from .security import (
     SECURITY_HEADERS,
     GrammarAssets,
@@ -341,6 +342,11 @@ def register_chat_routes(
         authorization: CapabilityHeader = None,
     ) -> ChatResponse:
         service = cast(AnswerService | None, request.app.state.service)
+        deadline = (
+            service.execution_deadline()
+            if isinstance(service, ChatService)
+            else ExecutionDeadline()
+        )
 
         async def run(message: str, history: list[tuple[str, str]]) -> ChatResponse:
             if service is None:
@@ -354,17 +360,19 @@ def register_chat_routes(
             tables: list[TableAttachment] = []
             if isinstance(service, ChatService):
                 answer, limitations, activity = await service.answer_with_activity(
-                    message, history=history, attachments=tables
+                    message, history=history, attachments=tables, deadline=deadline
                 )
             else:
                 answer, limitations = await service.answer(message), [LIMITATION]
-            return ChatResponse(
+            result = ChatResponse(
                 request_id=request.state.request_id,
                 answer=answer,
                 limitations=limitations,
                 tool_calls=activity,
                 tables=tables,
             )
+            deadline.remaining()
+            return result
 
         if isinstance(body, ConversationChatRequest):
             require_memory(app)
@@ -385,6 +393,7 @@ def register_chat_routes(
                                 body.expected_revision,
                                 request.state.request_id,
                                 run,
+                                deadline=deadline,
                             ),
                         )
                 except AppError as error:
@@ -409,7 +418,7 @@ def register_chat_routes(
             response.headers["X-Request-ID"] = result.request_id
             return result
         with admission.run_slot():
-            return await run(body.message, [])
+            return await deadline.wait(lambda: run(body.message, []))
 
 
 def register_conversation_routes(app: FastAPI, conversations: Conversations) -> None:

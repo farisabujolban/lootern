@@ -89,7 +89,7 @@ def test_cross_language_boundary_and_committed_snapshot(number, count, offset):
 
     class Service(ChatService):
         async def answer_with_activity(
-            self, message, history=None, *, attachments=None
+            self, message, history=None, *, attachments=None, deadline=None
         ):
             assert attachments is not None
             attachments.extend(validated)

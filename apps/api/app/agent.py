@@ -1,8 +1,6 @@
 import asyncio
 import logging
-import time
 from collections.abc import Awaitable, Callable
-from functools import partial
 from typing import Any
 
 from langchain.agents import create_agent
@@ -17,24 +15,25 @@ from langchain.agents.middleware import (
 from langchain.tools import tool
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.runnables.config import set_config_context
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from .analytical_agent import analytical_answer
 from .contracts import LIMITATION, AppError, SchemaResult, ToolActivity
-from .model_execution import Failure, ModelRetries, invoke_model, joined, public_error
+from .model_execution import (
+    ExecutionDeadline,
+    Failure,
+    ModelRetries,
+    invoke_model,
+    joined,
+    public_error,
+)
 from .query_tools import DATA_LIMITATIONS
 from .settings import Settings
 from .table_attachments import TableAttachment
 from .tools import get_database_schema
 
 logger = logging.getLogger(__name__)
-
-
-def schema_remaining(deadline: float) -> float:
-    seconds = deadline - time.monotonic()
-    if seconds <= 0:
-        raise AppError("request_timeout", "The request timed out.", 504)
-    return seconds
 
 
 @wrap_model_call
@@ -82,6 +81,16 @@ class ChatService:
             )
         self.model = model
 
+    def execution_deadline(self) -> ExecutionDeadline:
+        if self.settings.analytical_tools:
+            return ExecutionDeadline(
+                self.settings.agent_timeout_seconds,
+                AppError(
+                    "execution_limit", "The execution deadline was reached.", 504, False
+                ),
+            )
+        return ExecutionDeadline()
+
     async def answer(self, message: str) -> str:
         answer, _limitations = await self.answer_with_limitations(message)
         return answer
@@ -96,7 +105,9 @@ class ChatService:
         history: list[tuple[str, str]] | None = None,
         *,
         attachments: list[TableAttachment] | None = None,
+        deadline: ExecutionDeadline | None = None,
     ) -> tuple[str, list[str], list[ToolActivity]]:
+        deadline = deadline or self.execution_deadline()
         activity: list[ToolActivity] = []
         if self.settings.analytical_tools:
             try:
@@ -109,6 +120,7 @@ class ChatService:
                     limitations=limitations,
                     activity=activity,
                     attachments=attachments,
+                    deadline=deadline,
                 )
                 return answer, limitations, activity
             except AppError:
@@ -116,7 +128,9 @@ class ChatService:
             except Exception as exc:
                 raise public_error(Failure()) from exc
         return (
-            await self.schema_answer(message, activity=activity, history=history),
+            await self.schema_answer(
+                message, activity=activity, history=history, deadline=deadline
+            ),
             [LIMITATION],
             activity,
         )
@@ -127,11 +141,11 @@ class ChatService:
         *,
         activity: list[ToolActivity] | None = None,
         history: list[tuple[str, str]] | None = None,
+        deadline: ExecutionDeadline | None = None,
     ) -> str:
         calls: list[SchemaResult] = []
-        deadline = time.monotonic() + 30
-
-        remaining = partial(schema_remaining, deadline)
+        deadline = deadline or ExecutionDeadline()
+        remaining = deadline.remaining
         retries = ModelRetries(
             remaining, AppError("request_timeout", "The request timed out.", 504)
         )
@@ -197,24 +211,26 @@ class ChatService:
         )
         try:
             timeout = remaining()
-            result = await asyncio.wait_for(
-                agent.ainvoke(
-                    {
-                        "messages": [
-                            *[
-                                {"role": role, "content": content}
-                                for pair in (history or [])
-                                for role, content in zip(
-                                    ("user", "assistant"), pair, strict=True
-                                )
-                            ],
-                            {"role": "user", "content": message},
-                        ]
-                    },
-                    config={"recursion_limit": 24},
-                ),
-                timeout=timeout,
+            invocation = agent.ainvoke(
+                {
+                    "messages": [
+                        *[
+                            {"role": role, "content": content}
+                            for pair in (history or [])
+                            for role, content in zip(
+                                ("user", "assistant"), pair, strict=True
+                            )
+                        ],
+                        {"role": "user", "content": message},
+                    ]
+                },
+                config={"recursion_limit": 24},
             )
+            # Keep the inner agent independent of the wrapper's checkpoint durability.
+            with set_config_context({"recursion_limit": 24}) as context:
+                result = await asyncio.wait_for(
+                    context.run(asyncio.ensure_future, invocation), timeout=timeout
+                )
         except AppError:
             raise
         except asyncio.TimeoutError as exc:

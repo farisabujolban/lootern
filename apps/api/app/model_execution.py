@@ -1,11 +1,12 @@
-"""Retry a failed model call within the agent's existing deadline."""
+"""Request deadlines, cancellation joins, and retries of failed model calls."""
 
 import asyncio
 import math
 import random
-from asyncio import sleep
+import time
+from asyncio import sleep, wait_for
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, TypeVar
 
 import httpx
@@ -28,6 +29,37 @@ MAX_ATTEMPT_SECONDS = 25
 DEADLINE_RESERVE = 0.5
 MIN_RETRY_TIMEOUT = 5
 RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
+
+
+@dataclass
+class ExecutionDeadline:
+    """One monotonic budget through response validation and conversation commit."""
+
+    seconds: float = 30
+    timeout_error: AppError = field(
+        default_factory=lambda: AppError(
+            "request_timeout", "The request timed out.", 504
+        )
+    )
+    expires_at: float = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.expires_at = time.monotonic() + self.seconds
+
+    def remaining(self) -> float:
+        seconds = self.expires_at - time.monotonic()
+        if seconds <= 0:
+            raise self.timeout_error
+        return seconds
+
+    async def wait(self, work: Callable[[], Awaitable[T]]) -> T:
+        timeout = self.remaining()
+        try:
+            result = await wait_for(joined(work()), timeout)
+        except asyncio.TimeoutError as exc:
+            raise self.timeout_error from exc
+        self.remaining()
+        return result
 
 
 @dataclass(frozen=True)
