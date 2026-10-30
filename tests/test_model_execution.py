@@ -10,6 +10,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from app.agent import ChatService
+from app.analytical_agent import AnalyticalTurn
 from app.contracts import AppError, ChatResponse, ConversationTurn, SchemaResult, Table
 from app.conversations import Conversations
 from app.factory import create_app
@@ -959,13 +960,21 @@ async def test_checkpoint_timeout_joins_work_before_releasing_reservations(
 
         async def expire_wait(work, timeout):
             waits.append(timeout)
-            if len(waits) != wait_index:
-                return await real_wait_for(work, timeout)
-            # Start the real joined work before delivering a deterministic timeout.
+            # Graph boundaries differ by path. Trigger at the selected checkpoint
+            # operation, rather than counting unrelated deadline wrappers.
             task = asyncio.ensure_future(work)
-            await entered.wait()
-            clock.now += timeout
-            return await real_wait_for(task, timeout=0)
+            checkpoint_entered = asyncio.create_task(entered.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    {task, checkpoint_entered}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if task in done:
+                    return await task
+                clock.now += timeout
+                return await real_wait_for(task, timeout=0)
+            finally:
+                checkpoint_entered.cancel()
+                await asyncio.gather(checkpoint_entered, return_exceptions=True)
 
         real_put = store.saver.aput
         real_read = store.graph.aget_state
@@ -997,6 +1006,14 @@ async def test_checkpoint_timeout_joins_work_before_releasing_reservations(
                 clock.now += 7
                 return result
 
+            real_validation = AnalyticalTurn.validate_response
+
+            def delayed_validation(self, state):
+                result = real_validation(self, state)
+                clock.now += 7
+                return result
+
+            patch.setattr(AnalyticalTurn, "validate_response", delayed_validation)
             patch.setattr(service, "answer_with_activity", delayed_answer)
             patch.setattr(store.graph, "ainvoke", cancelled_graph)
             patch.setattr("app.model_execution.wait_for", expire_wait)
@@ -1016,7 +1033,12 @@ async def test_checkpoint_timeout_joins_work_before_releasing_reservations(
                 assert app.state.admission.active_runs == 1
                 assert entry.revision == 1 and entry.thread == original
                 total = 30 if path == "schema" else 60
-                assert waits == ([total] if wait_index == 1 else [total, total - 7])
+                assert waits[0] == total
+                assert (
+                    waits == [total]
+                    if wait_index == 1
+                    else waits[1:] == [total - 7] * (len(waits) - 1)
+                )
                 release.set()
                 failed = await real_wait_for(pending, 5)
             finally:

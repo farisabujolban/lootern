@@ -39,6 +39,7 @@ class ScriptedModel(SchemaModel):
             "search_games",
             "execute_sql",
             "display_table",
+            "ask_clarification",
         }
         # A provider may answer unsupported questions immediately unless a tool
         # is required. Simulate both provider behaviors with the same script.
@@ -371,7 +372,7 @@ def test_api_retains_truncation_even_if_model_omits_it(database: Settings) -> No
 
 def test_real_provider_adapter_retains_generated_nested_filter_schema() -> None:
     from app.analytical_agent import DESCRIPTIONS
-    from app.tool_contracts import TOOL_INPUTS
+    from app.tool_contracts import AGENT_INPUTS
     from langchain_google_genai._function_utils import (
         convert_to_genai_function_declarations,
     )
@@ -385,11 +386,11 @@ def test_real_provider_adapter_retains_generated_nested_filter_schema() -> None:
                 "parameters": contract.model_json_schema(),
             },
         }
-        for name, contract in TOOL_INPUTS.items()
+        for name, contract in AGENT_INPUTS.items()
     ]
     converted = convert_to_genai_function_declarations(specs)
     declarations = converted[0].function_declarations
-    assert declarations and [item.name for item in declarations] == list(TOOL_INPUTS)
+    assert declarations and [item.name for item in declarations] == list(AGENT_INPUTS)
     parameters = declarations[1].parameters
     assert parameters and parameters.properties
     filters = parameters.properties["filters"]
@@ -399,6 +400,21 @@ def test_real_provider_adapter_retains_generated_nested_filter_schema() -> None:
         "released_from",
         "sort_by",
     } <= set(filters.properties)
+
+    clarification = declarations[-1].parameters
+    assert declarations[-1].name == "ask_clarification"
+    assert clarification and clarification.properties
+    questions = clarification.properties["questions"]
+    assert questions.items and questions.items.properties
+    assert {"id", "prompt", "kind", "choices", "allow_skip"} <= set(
+        questions.items.properties
+    )
+    choices = questions.items.properties["choices"]
+    assert choices.items and choices.items.properties
+    assert {"id", "label"} <= set(choices.items.properties)
+    # Gemini's converter drops array bounds; the strict backend schema enforces them.
+    raw = AGENT_INPUTS["ask_clarification"].model_json_schema()
+    assert raw["properties"]["questions"]["maxItems"] == 8
 
 
 async def test_sql_requires_successful_schema_in_this_budget(monkeypatch):
