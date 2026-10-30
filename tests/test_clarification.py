@@ -129,6 +129,39 @@ async def test_full_lifecycle_retrieval_response_loss_and_duplicates():
     assert conflict.value.code == "submission_conflict"
 
 
+@pytest.mark.parametrize("idle_elapsed", [1800, 1801])
+async def test_idle_expiration_before_continuation_never_starts_runner(idle_elapsed):
+    now = [0.0]
+    store, identifier, entry = await pending(Conversations(clock=lambda: now[0]))
+    store.control(entry, body(identifier, entry), "accepted")
+    touched = entry.touched
+    turns = list(entry.turns)
+    started = False
+
+    async def runner(attempt, history):
+        nonlocal started
+        started = True
+        return await complete(attempt, history)
+
+    # Do not collect: dispatch must enforce expiration before the next sweep.
+    now[0] = touched + idle_elapsed
+    error = None
+    try:
+        await store.continue_attempt(identifier, entry, "expired", runner)
+    except AppError as exc:
+        error = exc
+
+    assert not started
+    assert error is not None and error.code == "conversation_unavailable"
+    assert identifier not in store.entries
+    assert not entry.busy and not store.tasks
+    assert entry.touched == touched
+    assert entry.turns == turns
+    assert not entry.receipts and not entry.attempt.accepted_answers
+    assert not entry.attempt.continuation.evidence
+    assert not store.saver.storage and not store.saver.writes and not store.saver.blobs
+
+
 @pytest.mark.parametrize(
     "answers",
     [
