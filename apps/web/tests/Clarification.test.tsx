@@ -133,6 +133,75 @@ test('records explicit skips separately from omitted answers and renders HTML-li
     expect(screen.queryByRole('textbox')).toBeNull()
 })
 
+const prototypeQuestionIds = [
+    'constructor',
+    'toString',
+    'hasOwnProperty',
+    'valueOf',
+    '__proto__',
+]
+
+test.each(prototypeQuestionIds)(
+    'submits a valid restored answer for question ID %s',
+    async (id) => {
+        const submit = vi.fn()
+        const user = userEvent.setup()
+        const answers = [{ ...request.answers[2], question_id: id }]
+        render(
+            <ClarificationCard
+                pending={parsePending({
+                    ...pending,
+                    questions: [{ ...pending.questions[2], id }],
+                })}
+                initialAnswers={answers}
+                disabled={false}
+                onSubmit={submit}
+                onDraft={() => {}}
+            />,
+        )
+        await user.click(screen.getByRole('button', { name: 'Submit answers' }))
+        expect(submit).toHaveBeenCalledExactlyOnceWith(answers)
+        expect(screen.queryByRole('alert')).toBeNull()
+    },
+)
+
+test.each(prototypeQuestionIds)(
+    'renders and clears only real validation errors for question ID %s',
+    async (id) => {
+        const submit = vi.fn()
+        const draft = vi.fn()
+        const user = userEvent.setup()
+        render(
+            <ClarificationCard
+                pending={parsePending({
+                    ...pending,
+                    questions: [{ ...pending.questions[2], id }],
+                })}
+                disabled={false}
+                onSubmit={submit}
+                onDraft={draft}
+            />,
+        )
+        const input = screen.getByRole('textbox', { name: 'Any details?' })
+        expect(input).not.toHaveAttribute('aria-invalid', 'true')
+        expect(screen.queryByRole('alert')).toBeNull()
+        await user.click(screen.getByRole('button', { name: 'Submit answers' }))
+        expect(submit).not.toHaveBeenCalled()
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            'Answer this required question.',
+        )
+        expect(input).toHaveAttribute('aria-invalid', 'true')
+        await user.type(input, 'short')
+        expect(input).not.toHaveAttribute('aria-invalid', 'true')
+        expect(screen.queryByRole('alert')).toBeNull()
+        const answers = [{ ...request.answers[2], question_id: id }]
+        expect(draft).toHaveBeenLastCalledWith(answers)
+        await user.click(screen.getByRole('button', { name: 'Submit answers' }))
+        expect(submit).toHaveBeenCalledExactlyOnceWith(answers)
+        expect(screen.queryByRole('alert')).toBeNull()
+    },
+)
+
 test.each([
     [waiting, 'retry'],
     [accepted(), 'dispatch'],
