@@ -24,7 +24,7 @@ from langchain_google_genai.chat_models import (
     GoogleAPIError,
     GoogleAuthenticationError,
 )
-from pydantic import Field
+from pydantic import Field, SecretStr
 
 from tests.fakes import SchemaModel
 from tests.test_analytical_agent import config, tool_call
@@ -405,7 +405,10 @@ async def test_retry_after_is_respected_or_stops_retries(clock, hint, delays):
     assert clock.delays == delays
 
 
-async def test_retry_allowance_is_shared_between_stages_and_isolated_per_request(clock):
+async def test_retry_allowance_is_shared_between_stages_and_isolated_per_request(
+    clock, caplog
+):
+    caplog.set_level(logging.INFO)
     first, second = clock.budget(), clock.budget()
     script = [provider(503), "first", provider(504), "second", provider(503)]
 
@@ -420,6 +423,15 @@ async def test_retry_allowance_is_shared_between_stages_and_isolated_per_request
     with pytest.raises(AppError, match="temporarily busy"):
         await invoke_model(first, invoke)
     assert first.retries == 2 and second.retries == 0 and clock.delays == [2, 2]
+    exhausted = execution_logs(caplog, "model_retry_exhausted")
+    assert len(exhausted) == 1
+    assert exhausted[0].request_id == first.request_id
+    assert (
+        exhausted[0].model_stage,
+        exhausted[0].physical_attempt,
+        exhausted[0].shared_retry_count,
+        exhausted[0].reason,
+    ) == (3, 1, 2, "shared_retry_limit")
 
 
 @pytest.mark.parametrize(
@@ -448,8 +460,9 @@ async def test_insufficient_initial_budget_starts_no_call(clock, remaining):
 
 @pytest.mark.parametrize("oversleep", [False, True])
 async def test_no_retry_without_enough_deadline_for_delay_and_call(
-    clock, monkeypatch, oversleep
+    clock, monkeypatch, oversleep, caplog
 ):
+    caplog.set_level(logging.INFO)
     attempts = []
 
     async def fail(timeout):
@@ -465,6 +478,12 @@ async def test_no_retry_without_enough_deadline_for_delay_and_call(
         await invoke_model(clock.budget(10 if oversleep else 7), fail)
     assert caught.value.code == "provider_deadline_exceeded"
     assert caught.value.retryable and len(attempts) == 1
+    refused = execution_logs(caplog, "model_retry_refused")
+    assert len(refused) == 1
+    assert refused[0].reason == (
+        "remaining_budget_after_backoff" if oversleep else "remaining_budget"
+    )
+    assert refused[0].physical_attempt == 1 and refused[0].shared_retry_count == 0
 
 
 @pytest.mark.parametrize("path", ["analytical", "schema"])
@@ -489,8 +508,9 @@ async def test_late_model_success_after_deadline_is_rejected(monkeypatch, clock,
 @pytest.mark.parametrize("phase", ["model", "tool", "backoff"])
 @pytest.mark.parametrize("path", ["analytical", "schema"])
 async def test_cancellation_joins_work_and_prevents_retry_or_dispatch(
-    monkeypatch, phase, path
+    monkeypatch, phase, path, caplog
 ):
+    caplog.set_level(logging.INFO)
     entered, cleaning, released = asyncio.Event(), asyncio.Event(), asyncio.Event()
     calls = []
 
@@ -542,6 +562,24 @@ async def test_cancellation_joins_work_and_prevents_retry_or_dispatch(
     with pytest.raises(asyncio.CancelledError):
         await task
     assert calls == [True] and model.calls == (0 if phase == "model" else 1)
+    records = execution_logs(caplog)
+    cancelled = execution_logs(caplog, "execution_cancelled")
+    assert len(cancelled) == 1 and cancelled[0].path == path
+    assert len({r.request_id for r in records}) == 1
+    assert not execution_logs(caplog, "execution_deadline_expired")
+    assert not execution_logs(caplog, "model_retry_exhausted")
+    if phase != "tool":
+        stage = execution_logs(caplog, "model_stage_cancelled")
+        assert len(stage) == 1
+        assert (
+            stage[0].model_stage,
+            stage[0].physical_attempt,
+            stage[0].shared_retry_count,
+            stage[0].phase,
+        ) == (1, 1, 0, phase)
+        assert records[-1].event == "execution_cancelled"
+    else:
+        assert not execution_logs(caplog, "model_stage_cancelled")
 
 
 async def test_cancelled_checkpoint_cannot_publish_late_result(monkeypatch):
@@ -755,8 +793,9 @@ def delay_publication(patch, store, expire, phase):
 @pytest.mark.parametrize("path", ["schema", "analytical"])
 @pytest.mark.parametrize("phase", ["checkpoint_write", "checkpoint_read", "validation"])
 def test_conversation_deadline_covers_checkpoints_and_final_validation(
-    monkeypatch, clock, path, phase
+    monkeypatch, clock, path, phase, caplog
 ):
+    caplog.set_level(logging.INFO)
     service, model = deadline_service(monkeypatch, path)
     app = create_app(
         service=service,
@@ -795,6 +834,10 @@ def test_conversation_deadline_covers_checkpoints_and_final_validation(
             failed = client.post("/api/chat", json=failed_payload, headers=headers)
 
         assert failed.status_code == 504, failed.text
+        expired = execution_logs(caplog, "execution_deadline_expired")
+        assert len(expired) == 1
+        assert expired[0].request_id == failed.json()["request_id"]
+        assert expired[0].path == path and expired[0].remaining_budget_ms == 0
         assert "provider_status" not in failed.json()["error"]
         assert failed.json()["error"]["code"] == (
             "execution_limit" if path == "analytical" else "request_timeout"
@@ -831,8 +874,9 @@ async def checkpoint_cancellation(entered, cleaning, release):
 @pytest.mark.parametrize("path", ["schema", "analytical"])
 @pytest.mark.parametrize("phase", ["checkpoint_write", "checkpoint_read"])
 async def test_checkpoint_timeout_joins_work_before_releasing_reservations(
-    monkeypatch, clock, path, phase
+    monkeypatch, clock, path, phase, caplog
 ):
+    caplog.set_level(logging.INFO)
     service, model = deadline_service(monkeypatch, path)
     app = create_app(service=service, memory_enabled=True)
     store = app.state.conversations
@@ -941,3 +985,427 @@ async def test_checkpoint_timeout_joins_work_before_releasing_reservations(
         assert replay.status_code == 504 and replay.json() == failed.json()
         assert model.calls == calls
     await store.close()
+
+
+def execution_logs(caplog, event=None):
+    records = [record for record in caplog.records if hasattr(record, "event")]
+    assert PRIVATE_MARKER not in caplog.text
+    assert PRIVATE_MARKER not in repr([vars(record) for record in records])
+    return records if event is None else [r for r in records if r.event == event]
+
+
+@pytest.mark.parametrize("path", ["schema", "analytical"])
+@pytest.mark.parametrize("stage", [1, 2])
+async def test_execution_log_recovery_fields(monkeypatch, clock, caplog, path, stage):
+    service, _ = deadline_service(monkeypatch, path)
+    script = [tool_call("get_database_schema", {}), AIMessage(content=PRIVATE_MARKER)]
+    script.insert(stage - 1, provider(503))
+    service.model = AsyncModel(script=script)
+    deadline = service.execution_deadline()
+    deadline.request_id = "recovery-request"
+    caplog.set_level(logging.INFO)
+    await service.answer_with_activity(PRIVATE_MARKER, deadline=deadline)
+    records = execution_logs(caplog)
+    assert [r.event for r in records] == (
+        ["model_attempt_started", "model_attempt_succeeded"] * (stage - 1)
+        + [
+            "model_attempt_started",
+            "model_attempt_failed",
+            "model_retry_scheduled",
+            "model_attempt_started",
+            "model_attempt_succeeded",
+        ]
+        + ["model_attempt_started", "model_attempt_succeeded"] * (2 - stage)
+    )
+    assert {r.request_id for r in records} == {"recovery-request"}
+    assert {r.path for r in records} == {path}
+    assert [
+        (r.model_stage, r.physical_attempt, r.shared_retry_count)
+        for r in execution_logs(caplog, "model_attempt_started")
+    ] == (
+        [(1, 1, 0), (1, 2, 1), (2, 1, 1)]
+        if stage == 1
+        else [(1, 1, 0), (2, 1, 0), (2, 2, 1)]
+    )
+    failure = execution_logs(caplog, "model_attempt_failed")[0]
+    retry = execution_logs(caplog, "model_retry_scheduled")[0]
+    assert failure.failure_kind == retry.failure_kind == "provider_http"
+    assert failure.provider_status == retry.provider_status == 503
+    assert retry.backoff_delay_ms == 2000
+    total = 30000 if path == "schema" else 60000
+    before_backoff = 3 if stage == 1 else 5
+    assert [r.remaining_budget_ms for r in records] == (
+        [total] * before_backoff + [total - 2000] * (len(records) - before_backoff)
+    )
+    assert all(r.duration_ms == 0 for r in records)
+    assert all(
+        1 <= r.timeout_seconds <= 25
+        for r in execution_logs(caplog, "model_attempt_started")
+    )
+
+
+@pytest.mark.parametrize("path", ["schema", "analytical"])
+@pytest.mark.parametrize("status", [503, 504])
+def test_execution_log_exhaustion_and_replay(clock, caplog, path, status):
+    service = ChatService(
+        config().model_copy(update={"analytical_tools": path == "analytical"}),
+        model=AsyncModel(script=[provider(status)] * 3),
+    )
+    app = create_app(service=service, memory_enabled=True)
+    caplog.set_level(logging.INFO)
+    with TestClient(app) as client:
+        created = client.post("/api/conversations", json={}).json()
+        headers = {"Authorization": "Bearer " + created["capability"]}
+        payload = {
+            "message": PRIVATE_MARKER,
+            "conversation_id": created["conversation_id"],
+            "submission_id": str(uuid4()),
+            "expected_revision": 0,
+        }
+        first = client.post("/api/chat", json=payload, headers=headers)
+        original_id = first.json()["request_id"]
+        before_replay = len(execution_logs(caplog))
+        replay = client.post("/api/chat", json=payload, headers=headers)
+        assert first.json() == replay.json()
+        records = execution_logs(caplog)
+        assert len(records) == before_replay + 1
+        assert {r.request_id for r in records} == {original_id}
+        replay_log = records[-1]
+        assert (
+            replay_log.event == "execution_replayed" and replay_log.outcome == "failure"
+        )
+        assert replay_log.attempt_id != original_id
+        exhausted = execution_logs(caplog, "model_retry_exhausted")
+        assert len(exhausted) == 1
+        assert (
+            exhausted[0].model_stage,
+            exhausted[0].physical_attempt,
+            exhausted[0].shared_retry_count,
+            exhausted[0].reason,
+        ) == (1, 3, 2, "attempt_limit")
+        assert exhausted[0].provider_status == status
+        assert [
+            r.backoff_delay_ms for r in execution_logs(caplog, "model_retry_scheduled")
+        ] == [2000, 4000]
+        assert [
+            r.remaining_budget_ms
+            for r in execution_logs(caplog, "model_attempt_started")
+        ] == ([30000, 28000, 24000] if path == "schema" else [60000, 58000, 54000])
+        assert created["capability"] not in caplog.text
+        assert created["conversation_id"] not in repr([vars(r) for r in records])
+        assert payload["submission_id"] not in caplog.text
+
+
+@pytest.mark.parametrize("path", ["schema", "analytical"])
+async def test_execution_log_deadline_after_model(monkeypatch, clock, caplog, path):
+    async def late(self, messages, **kwargs):
+        clock.now += 61
+        return ChatResult(
+            generations=[ChatGeneration(message=AIMessage(content=PRIVATE_MARKER))]
+        )
+
+    monkeypatch.setattr(AsyncModel, "_agenerate", late)
+    service = ChatService(
+        config().model_copy(update={"analytical_tools": path == "analytical"}),
+        model=AsyncModel(),
+    )
+    caplog.set_level(logging.INFO)
+    with pytest.raises(AppError):
+        await service.answer(PRIVATE_MARKER)
+    records = execution_logs(caplog)
+    assert len(execution_logs(caplog, "execution_deadline_expired")) == 1
+    assert len(execution_logs(caplog, "model_deadline_expired")) == 1
+    assert not execution_logs(caplog, "model_attempt_succeeded")
+    assert not execution_logs(caplog, "model_retry_scheduled")
+    assert len({r.request_id for r in records}) == 1
+    for record in records[1:]:
+        assert record.remaining_budget_ms == 0
+        assert record.duration_ms == 61000
+
+
+@pytest.mark.parametrize("path", ["schema", "analytical"])
+async def test_execution_log_concurrent_http_requests(monkeypatch, clock, caplog, path):
+    entered = {marker: asyncio.Event() for marker in ("first", "second")}
+    counts = {marker: 0 for marker in entered}
+
+    async def generate(self, messages, **kwargs):
+        marker = next(m.content for m in messages if isinstance(m, HumanMessage))
+        assert isinstance(marker, str)
+        marker = marker.split(":")[0]
+        counts[marker] += 1
+        count = counts[marker]
+        if count == 1:
+            entered[marker].set()
+            await entered["second" if marker == "first" else "first"].wait()
+            raise provider(503 if marker == "first" else 504)
+        result = (
+            tool_call("get_database_schema", {})
+            if count == 2
+            else AIMessage(content="Done")
+        )
+        return ChatResult(generations=[ChatGeneration(message=result)])
+
+    service, _ = deadline_service(monkeypatch, path)
+    monkeypatch.setattr(AsyncModel, "_agenerate", generate)
+    app = create_app(service=service)
+    caplog.set_level(logging.INFO)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        responses = await asyncio.gather(
+            *(
+                client.post(
+                    "/api/chat", json={"message": marker + ":" + PRIVATE_MARKER}
+                )
+                for marker in entered
+            )
+        )
+        assert [r.status_code for r in responses] == [200, 200]
+        ids = [r.json()["request_id"] for r in responses]
+        assert len(set(ids)) == 2
+        for identifier, status in zip(ids, (503, 504), strict=True):
+            records = [r for r in execution_logs(caplog) if r.request_id == identifier]
+            assert [r.event for r in records] == [
+                "model_attempt_started",
+                "model_attempt_failed",
+                "model_retry_scheduled",
+                "model_attempt_started",
+                "model_attempt_succeeded",
+                "model_attempt_started",
+                "model_attempt_succeeded",
+            ]
+            assert [
+                r.provider_status for r in records if hasattr(r, "provider_status")
+            ] == [status, status]
+            assert [
+                (r.model_stage, r.physical_attempt, r.shared_retry_count)
+                for r in records
+                if r.event == "model_attempt_started"
+            ] == [(1, 1, 0), (1, 2, 1), (2, 1, 1)]
+            assert {r.path for r in records} == {path}
+        caplog.clear()
+        following = await client.post(
+            "/api/chat", json={"message": "first:" + PRIVATE_MARKER}
+        )
+        # The fake is already at the final-answer stage; the new request fails grounding.
+        assert following.status_code == 502
+        assert not set(ids) & {r.request_id for r in execution_logs(caplog)}
+
+
+@pytest.mark.parametrize(
+    "status,hint,seconds,reason",
+    [
+        (401, None, 60, "nonretryable"),
+        (503, "bad", 60, "retry_hint"),
+        (503, "3", 60, "backoff_limit"),
+        (503, None, 7, "remaining_budget"),
+    ],
+)
+async def test_execution_log_retry_refusal(
+    clock, caplog, status, hint, seconds, reason
+):
+    caplog.set_level(logging.INFO)
+
+    async def fail(timeout):
+        raise provider(status, hint)
+
+    with pytest.raises(AppError):
+        await invoke_model(clock.budget(seconds), fail)
+    refused = execution_logs(caplog, "model_retry_refused")
+    assert len(refused) == 1
+    assert refused[0].reason == reason and refused[0].provider_status == status
+    assert refused[0].failure_kind == "provider_http"
+    assert not execution_logs(caplog, "model_retry_exhausted")
+
+
+@pytest.mark.parametrize("status", [None, "503", True, 503.0, 399, 600])
+async def test_execution_logs_validate_provider_status(clock, caplog, status):
+    error = APIError(503, {"message": PRIVATE_MARKER})
+    cast(Any, error).code = status
+    caplog.set_level(logging.INFO)
+
+    async def fail(timeout):
+        raise error
+
+    with pytest.raises(AppError):
+        await invoke_model(clock.budget(), fail)
+    failed = execution_logs(caplog, "model_attempt_failed")
+    assert len(failed) == 1
+    assert failed[0].failure_kind == "unknown" and failed[0].provider_status is None
+
+
+async def test_execution_logs_measure_attempt_duration(clock, caplog):
+    caplog.set_level(logging.INFO)
+
+    async def succeed(timeout):
+        clock.now += 0.125
+        return PRIVATE_MARKER
+
+    assert await invoke_model(clock.budget(), succeed) == PRIVATE_MARKER
+    records = execution_logs(caplog)
+    assert [r.duration_ms for r in records] == [0, 125]
+    assert [r.remaining_budget_ms for r in records] == [60000, 59875]
+
+
+async def test_execution_logging_failure_preserves_outcomes(monkeypatch, clock):
+    def broken_logger(*args, **kwargs):
+        raise RuntimeError(PRIVATE_MARKER)
+
+    monkeypatch.setattr("app.model_execution.logger.info", broken_logger)
+    count = 0
+
+    async def recover(timeout):
+        nonlocal count
+        count += 1
+        if count == 1:
+            raise provider(503)
+        return PRIVATE_MARKER
+
+    assert await invoke_model(clock.budget(), recover) == PRIVATE_MARKER
+    assert count == 2 and clock.delays == [2]
+
+    async def fail(timeout):
+        raise provider(504)
+
+    with pytest.raises(AppError) as caught:
+        await invoke_model(clock.budget(), fail)
+    assert caught.value.provider_status == 504
+    entered, joined = asyncio.Event(), asyncio.Event()
+
+    async def pending(timeout):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            joined.set()
+
+    task = asyncio.create_task(invoke_model(clock.budget(), pending))
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert joined.is_set()
+    with pytest.raises(AppError) as caught:
+        await invoke_model(clock.budget(0), recover)
+    assert caught.value.code == "execution_limit" and count == 2
+
+
+@pytest.mark.parametrize("path", ["schema", "analytical"])
+async def test_execution_logs_exclude_sensitive_inputs(
+    monkeypatch, clock, caplog, path
+):
+    markers = {
+        name: "private-" + name + "-marker"
+        for name in (
+            "prompt",
+            "conversation",
+            "schema",
+            "sql",
+            "results",
+            "credential",
+            "provider-payload",
+        )
+    }
+
+    async def schema(settings):
+        return SchemaResult(
+            tables=[Table(name=markers["schema"], columns=[], constraints=[])]
+        )
+
+    async def dispatch(name, arguments, budget):
+        budget.reserve()
+        return {
+            "ok": True,
+            "data": {
+                "tables": [{"name": markers["schema"]}],
+                "rows": [[markers["results"]]],
+            },
+            "metadata": {"limitations": [], "returned_rows": 1, "truncated": False},
+        }
+
+    monkeypatch.setattr("app.agent.get_database_schema", schema)
+    monkeypatch.setattr("app.analytical_agent.dispatch", dispatch)
+    script = [
+        APIError(503, {"message": markers["provider-payload"]}),
+        tool_call("get_database_schema", {}),
+    ]
+    if path == "analytical":
+        script.append(tool_call("execute_sql", {"query": markers["sql"]}))
+    script.append(AIMessage(content=markers["results"]))
+    service = ChatService(
+        config().model_copy(
+            update={
+                "analytical_tools": path == "analytical",
+                "api_key": SecretStr(markers["credential"]),
+            }
+        ),
+        model=AsyncModel(script=script),
+    )
+    caplog.set_level(logging.INFO)
+    await service.answer_with_activity(
+        markers["prompt"], history=[(markers["conversation"], markers["credential"])]
+    )
+    records = execution_logs(caplog)
+    assert records
+    captured = caplog.text + repr([vars(r) for r in caplog.records])
+    assert not any(marker in captured for marker in markers.values())
+
+
+async def test_external_cancellation_remains_cancellation_after_slow_cleanup(
+    monkeypatch, clock, caplog
+):
+    from app.model_execution import ExecutionDeadline
+
+    deadline = ExecutionDeadline()
+    entered = asyncio.Event()
+
+    async def pending():
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            clock.now += 31
+
+    caplog.set_level(logging.INFO)
+    task = asyncio.create_task(deadline.wait(pending))
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    cancelled = execution_logs(caplog, "execution_cancelled")
+    assert len(cancelled) == 1 and cancelled[0].remaining_budget_ms == 0
+    assert cancelled[0].duration_ms == 31000
+    assert not execution_logs(caplog, "execution_deadline_expired")
+
+
+@pytest.mark.parametrize("path", ["schema", "analytical"])
+def test_execution_log_successful_replay_links_original_request(
+    monkeypatch, clock, caplog, path
+):
+    service, model = deadline_service(monkeypatch, path)
+    app = create_app(service=service, memory_enabled=True)
+    caplog.set_level(logging.INFO)
+    with TestClient(app) as client:
+        created = client.post("/api/conversations", json={}).json()
+        headers = {"Authorization": "Bearer " + created["capability"]}
+        payload = {
+            "message": PRIVATE_MARKER,
+            "conversation_id": created["conversation_id"],
+            "submission_id": str(uuid4()),
+            "expected_revision": 0,
+        }
+        first = client.post("/api/chat", json=payload, headers=headers)
+        assert first.status_code == 200
+        calls = model.calls
+        count = len(execution_logs(caplog))
+        replay = client.post("/api/chat", json=payload, headers=headers)
+        assert replay.json() == first.json() and calls == model.calls
+        records = execution_logs(caplog)
+        assert len(records) == count + 1
+        assert {r.request_id for r in records} == {first.json()["request_id"]}
+        assert (
+            records[-1].event == "execution_replayed"
+            and records[-1].outcome == "success"
+        )
+        assert records[-1].attempt_id != records[-1].request_id
+        assert created["capability"] not in caplog.text

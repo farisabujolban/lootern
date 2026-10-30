@@ -533,6 +533,38 @@ Replay of an already committed submission does not execute or check a new deadli
 Cleanup may exceed the execution deadline, and remote cancellation or exactly-once
 provider billing is not guaranteed.
 
+Execution events use the existing Python INFO logger and key/value message format,
+with the same fields also attached to each log record. `model_attempt_started`,
+`model_attempt_succeeded` and `model_attempt_failed` identify the request, chat path,
+one-based logical model stage and physical attempt, and consumed shared retry count.
+Attempt events include elapsed `duration_ms` and `remaining_budget_ms`; start events
+also include the SDK timeout. Failure events use a fixed failure kind and include
+only validated provider HTTP status when available. Local application failures use
+`local` and never include their message or arbitrary error code.
+`model_retry_scheduled` adds `backoff_delay_ms`. `model_retry_exhausted` and
+`model_retry_refused` record fixed reason codes for attempt/shared limits,
+nonretryable failures, unsupported retry hints, backoff limits, or insufficient
+remaining budget. The shared retry count increases only when a retry actually starts.
+
+`model_deadline_expired` records model-budget expiry or insufficient initial call
+budget. `model_stage_cancelled` identifies cancellation during the model or backoff
+phase, after work has joined. Request-level `execution_deadline_expired` and
+`execution_cancelled` also cover tools, checkpoint work, validation and publication;
+these include total execution duration and remaining budget. An outer deadline can
+produce cancellation events during cleanup followed by request expiry. Each request
+terminal event is emitted at most once, even through nested deadline waits.
+Remaining model budget is estimated from existing budget checks without adding
+execution checks; unavailable samples are null. Expiry before the first sample
+records zero remaining budget. Logging-handler failures do not change outcomes.
+
+Correlation and stage/retry counters live on request-owned objects. The HTTP
+request ID is passed through both chat paths and checkpoint work. Replay performs
+no new model execution. `execution_replayed` links the fresh HTTP `attempt_id` to
+the original response `request_id` for both successful and failed submissions.
+Events never include exception text, provider bodies, credentials, capabilities,
+prompts, conversation or schema contents, SQL, query results, or conversation and
+submission identifiers.
+
 Deterministic tests cover first/post-tool recovery in both LangChain paths,
 exhaustion, non-retryable failures, shared retry allowances, retry hints, deadline
 admission and expiry, cancellation cleanup, no repeated tool execution, retained

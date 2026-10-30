@@ -88,6 +88,7 @@ class ChatService:
                 AppError(
                     "execution_limit", "The execution deadline was reached.", 504, False
                 ),
+                path="analytical",
             )
         return ExecutionDeadline()
 
@@ -108,32 +109,33 @@ class ChatService:
         deadline: ExecutionDeadline | None = None,
     ) -> tuple[str, list[str], list[ToolActivity]]:
         deadline = deadline or self.execution_deadline()
-        activity: list[ToolActivity] = []
-        if self.settings.analytical_tools:
-            try:
-                limitations = list(DATA_LIMITATIONS)
-                answer = await analytical_answer(
-                    self.settings,
-                    self.model,
-                    message,
-                    history=history,
-                    limitations=limitations,
-                    activity=activity,
-                    attachments=attachments,
-                    deadline=deadline,
-                )
-                return answer, limitations, activity
-            except AppError:
-                raise
-            except Exception as exc:
-                raise public_error(Failure()) from exc
-        return (
-            await self.schema_answer(
-                message, activity=activity, history=history, deadline=deadline
-            ),
-            [LIMITATION],
-            activity,
-        )
+        with deadline.observe():
+            activity: list[ToolActivity] = []
+            if self.settings.analytical_tools:
+                try:
+                    limitations = list(DATA_LIMITATIONS)
+                    answer = await analytical_answer(
+                        self.settings,
+                        self.model,
+                        message,
+                        history=history,
+                        limitations=limitations,
+                        activity=activity,
+                        attachments=attachments,
+                        deadline=deadline,
+                    )
+                    return answer, limitations, activity
+                except AppError:
+                    raise
+                except Exception as exc:
+                    raise public_error(Failure()) from exc
+            return (
+                await self.schema_answer(
+                    message, activity=activity, history=history, deadline=deadline
+                ),
+                [LIMITATION],
+                activity,
+            )
 
     async def schema_answer(
         self,
@@ -147,7 +149,10 @@ class ChatService:
         deadline = deadline or ExecutionDeadline()
         remaining = deadline.remaining
         retries = ModelRetries(
-            remaining, AppError("request_timeout", "The request timed out.", 504)
+            remaining,
+            AppError("request_timeout", "The request timed out.", 504),
+            request_id=deadline.request_id,
+            path="schema",
         )
 
         @wrap_model_call
@@ -234,6 +239,7 @@ class ChatService:
         except AppError:
             raise
         except asyncio.TimeoutError as exc:
+            deadline.terminal("execution_deadline_expired")
             raise AppError("request_timeout", "The request timed out.", 504) from exc
         except Exception as exc:
             raise public_error(Failure()) from exc

@@ -1,19 +1,40 @@
 """Request deadlines, cancellation joins, and retries of failed model calls."""
 
 import asyncio
+import logging
 import math
 import random
 import time
 from asyncio import sleep, wait_for
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Literal, TypeVar
+from uuid import uuid4
 
 import httpx
 from google.genai.errors import APIError
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 
 from .contracts import AppError
+
+logger = logging.getLogger(__name__)
+LogValue = str | int | float | bool | None
+
+
+def execution_event(event: str, **fields: LogValue) -> None:
+    """Emit only caller-selected safe scalars in the application's key/value format."""
+    try:
+        logger.info(
+            "%s %s",
+            event,
+            " ".join(f"{key}={value}" for key, value in fields.items()),
+            extra={"event": event, **fields},
+        )
+    except Exception:
+        # Observability must not replace an outcome or interrupt cancellation cleanup.
+        return
+
 
 T = TypeVar("T")
 FailureKind = Literal[
@@ -41,14 +62,45 @@ class ExecutionDeadline:
             "request_timeout", "The request timed out.", 504
         )
     )
+    request_id: str = field(default_factory=lambda: str(uuid4()))
+    path: Literal["schema", "analytical"] = "schema"
     expires_at: float = field(init=False)
+    started_at: float = field(init=False)
+    terminal_events: set[str] = field(default_factory=set, init=False)
 
     def __post_init__(self) -> None:
-        self.expires_at = time.monotonic() + self.seconds
+        self.started_at = time.monotonic()
+        self.expires_at = self.started_at + self.seconds
+
+    def terminal(self, event: str) -> None:
+        if event in self.terminal_events:
+            return
+        self.terminal_events.add(event)
+        now = time.monotonic()
+        execution_event(
+            event,
+            request_id=self.request_id,
+            path=self.path,
+            duration_ms=max(0, (now - self.started_at) * 1000),
+            remaining_budget_ms=max(0, (self.expires_at - now) * 1000),
+        )
+
+    @contextmanager
+    def observe(self) -> Iterator[None]:
+        try:
+            yield
+        except asyncio.CancelledError:
+            self.terminal("execution_cancelled")
+            raise
+        except AppError as error:
+            if error.code == self.timeout_error.code and error.status == 504:
+                self.terminal("execution_deadline_expired")
+            raise
 
     def remaining(self) -> float:
         seconds = self.expires_at - time.monotonic()
         if seconds <= 0:
+            self.terminal("execution_deadline_expired")
             raise self.timeout_error
         return seconds
 
@@ -57,7 +109,11 @@ class ExecutionDeadline:
         try:
             result = await wait_for(joined(work()), timeout)
         except asyncio.TimeoutError as exc:
+            self.terminal("execution_deadline_expired")
             raise self.timeout_error from exc
+        except asyncio.CancelledError:
+            self.terminal("execution_cancelled")
+            raise
         self.remaining()
         return result
 
@@ -200,9 +256,68 @@ class ModelRetries:
     timeout_error: AppError
     retries: int = 0
     backoff: float = 0
+    request_id: str = field(default_factory=lambda: str(uuid4()))
+    path: Literal["schema", "analytical"] = "schema"
+    stage: int = 0
+    attempt: int = 0
+    attempt_started: float = 0
+    observed_expires_at: float | None = None
+    phase: Literal["model", "backoff"] = "model"
+
+    def budget_remaining(self) -> float:
+        try:
+            seconds = self.remaining()
+        except AppError:
+            self.observed_expires_at = time.monotonic()
+            raise
+        self.observed_expires_at = time.monotonic() + seconds
+        return seconds
+
+    def event(self, event: str, **fields: LogValue) -> None:
+        now = time.monotonic()
+        execution_event(
+            event,
+            request_id=self.request_id,
+            path=self.path,
+            model_stage=self.stage,
+            physical_attempt=self.attempt,
+            shared_retry_count=self.retries,
+            duration_ms=max(0, (now - self.attempt_started) * 1000),
+            remaining_budget_ms=(
+                max(0, (self.observed_expires_at - now) * 1000)
+                if self.observed_expires_at is not None
+                else None
+            ),
+            **fields,
+        )
+
+    def retry_stop(
+        self, failure: Failure, reason: str, *, exhausted: bool = False
+    ) -> None:
+        self.event(
+            "model_retry_exhausted" if exhausted else "model_retry_refused",
+            failure_kind=failure.kind,
+            provider_status=failure.provider_status,
+            reason=reason,
+        )
+
+    def stopped(self, failure: Failure, attempt: int) -> bool:
+        if not failure.retryable:
+            self.retry_stop(failure, "nonretryable")
+        elif attempt == MAX_STAGE_ATTEMPTS:
+            self.retry_stop(failure, "attempt_limit", exhausted=True)
+        elif self.retries == MAX_RUN_RETRIES:
+            self.retry_stop(failure, "shared_retry_limit", exhausted=True)
+        elif failure.blocked_hint:
+            self.retry_stop(failure, "retry_hint")
+        else:
+            return False
+        return True
 
     def timeout(self) -> int:
-        return math.floor(min(MAX_ATTEMPT_SECONDS, self.remaining() - DEADLINE_RESERVE))
+        return math.floor(
+            min(MAX_ATTEMPT_SECONDS, self.budget_remaining() - DEADLINE_RESERVE)
+        )
 
 
 async def joined(work: Awaitable[T]) -> T:
@@ -220,37 +335,73 @@ async def invoke_model(
     retries: ModelRetries, invoke: Callable[[int], Awaitable[T]]
 ) -> T:
     """Retry only this invocation; the caller retains its transcript and tool work."""
+    retries.stage += 1
+    retries.attempt = 0
+    retries.phase = "model"
+    retries.attempt_started = time.monotonic()
+    try:
+        return await run_model_stage(retries, invoke)
+    except asyncio.CancelledError:
+        retries.event("model_stage_cancelled", phase=retries.phase)
+        raise
+    except AppError as error:
+        if error.code == retries.timeout_error.code and error.status == 504:
+            retries.event("model_deadline_expired")
+        raise
+
+
+async def run_model_stage(
+    retries: ModelRetries, invoke: Callable[[int], Awaitable[T]]
+) -> T:
     for attempt in range(1, MAX_STAGE_ATTEMPTS + 1):
         timeout = retries.timeout()
         if timeout < 1:
             raise retries.timeout_error
+        retries.attempt = attempt
+        retries.phase = "model"
+        retries.attempt_started = time.monotonic()
+        retries.event("model_attempt_started", timeout_seconds=timeout)
         try:
             result = await joined(invoke(timeout))
         except AppError:
+            retries.event("model_attempt_failed", failure_kind="local")
+            retries.event(
+                "model_retry_refused", failure_kind="local", reason="local_error"
+            )
             raise
         except Exception as error:
-            retries.remaining()
+            retries.budget_remaining()
             failure = classify(error)
+            retries.event(
+                "model_attempt_failed",
+                failure_kind=failure.kind,
+                provider_status=failure.provider_status,
+            )
         else:
-            retries.remaining()
+            retries.budget_remaining()
+            retries.event("model_attempt_succeeded")
             return result
-        if (
-            not failure.retryable
-            or attempt == MAX_STAGE_ATTEMPTS
-            or retries.retries == MAX_RUN_RETRIES
-            or failure.blocked_hint
-        ):
+        if retries.stopped(failure, attempt):
             raise public_error(failure) from None
         cap = min(4, 2 * 2 ** (attempt - 1))
         delay = max(random.SystemRandom().uniform(cap / 2, cap), failure.retry_after)
-        if (
-            retries.backoff + delay > MAX_BACKOFF_SECONDS
-            or retries.remaining() < delay + MIN_RETRY_TIMEOUT + DEADLINE_RESERVE
-        ):
+        if retries.backoff + delay > MAX_BACKOFF_SECONDS:
+            retries.retry_stop(failure, "backoff_limit")
+            raise public_error(failure) from None
+        if retries.budget_remaining() < delay + MIN_RETRY_TIMEOUT + DEADLINE_RESERVE:
+            retries.retry_stop(failure, "remaining_budget")
             raise public_error(failure) from None
         retries.backoff += delay
+        retries.phase = "backoff"
+        retries.event(
+            "model_retry_scheduled",
+            failure_kind=failure.kind,
+            provider_status=failure.provider_status,
+            backoff_delay_ms=delay * 1000,
+        )
         await joined(sleep(delay))
         if retries.timeout() < MIN_RETRY_TIMEOUT:
+            retries.retry_stop(failure, "remaining_budget_after_backoff")
             raise public_error(failure) from None
         retries.retries += 1
     raise AssertionError("Unreachable attempt state")

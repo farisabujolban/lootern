@@ -30,7 +30,7 @@ from .contracts import (
     ToolActivity,
 )
 from .conversations import DEFAULT_LIMITS, Conversations, MemoryLimits
-from .model_execution import ExecutionDeadline
+from .model_execution import ExecutionDeadline, execution_event
 from .security import (
     SECURITY_HEADERS,
     GrammarAssets,
@@ -99,8 +99,18 @@ async def lifespan(
 
 def error_response(request: Request, error: AppError) -> JSONResponse:
     logger.info(
-        "request_failed attempt_id=%s code=%s", request.state.request_id, error.code
+        "request_failed attempt_id=%s request_id=%s code=%s",
+        request.state.request_id,
+        error.request_id or request.state.request_id,
+        error.code,
     )
+    if error.request_id is not None:
+        execution_event(
+            "execution_replayed",
+            attempt_id=request.state.request_id,
+            request_id=error.request_id,
+            outcome="failure",
+        )
     body = ApiError(
         current_revision=error.current_revision,
         request_id=error.request_id or request.state.request_id,
@@ -350,6 +360,7 @@ def register_chat_routes(
             if isinstance(service, ChatService)
             else ExecutionDeadline()
         )
+        deadline.request_id = request.state.request_id
 
         async def run(message: str, history: list[tuple[str, str]]) -> ChatResponse:
             if service is None:
@@ -418,6 +429,13 @@ def register_chat_routes(
                 result.request_id != request.state.request_id,
                 result.revision,
             )
+            if result.request_id != request.state.request_id:
+                execution_event(
+                    "execution_replayed",
+                    attempt_id=request.state.request_id,
+                    request_id=result.request_id,
+                    outcome="success",
+                )
             response.headers["X-Request-ID"] = result.request_id
             return result
         with admission.run_slot():

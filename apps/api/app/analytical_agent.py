@@ -6,6 +6,7 @@ import re
 from decimal import Decimal
 from functools import partial
 from typing import Any
+from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import (
@@ -133,6 +134,8 @@ async def analytical_answer(
     retries = ModelRetries(
         budget.remaining,
         AppError("execution_limit", "The execution deadline was reached.", 504, False),
+        request_id=deadline.request_id if deadline is not None else str(uuid4()),
+        path="analytical",
     )
     observed_limitations = limitations if limitations is not None else []
     schemas = [
