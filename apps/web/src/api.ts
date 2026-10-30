@@ -16,10 +16,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export class RequestError extends Error {
     code: string
     retryable: boolean
-    constructor(message: string, code: string, retryable: boolean) {
+    provider_status?: number
+    constructor(
+        message: string,
+        code: string,
+        retryable: boolean,
+        providerStatus?: number,
+    ) {
         super(message)
         this.code = code
         this.retryable = retryable
+        this.provider_status = providerStatus
     }
 }
 
@@ -56,6 +63,7 @@ async function request(
                 'The server could not complete the request.',
             error?.error.code ?? 'unexpected_response',
             error?.error.retryable ?? false,
+            error?.error.provider_status ?? undefined,
         )
     }
     return data
@@ -264,6 +272,12 @@ function parseApiError(body: unknown): ApiError | null {
             code: error.code,
             message: error.message,
             retryable: error.retryable,
+            ...(typeof error.provider_status === 'number' &&
+            Number.isInteger(error.provider_status) &&
+            error.provider_status >= 400 &&
+            error.provider_status <= 599
+                ? { provider_status: error.provider_status }
+                : {}),
         },
     }
 }

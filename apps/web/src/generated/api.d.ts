@@ -183,6 +183,11 @@ export interface components {
             code: string
             /** Message */
             message: string
+            /**
+             * Provider Status
+             * @description Validated provider HTTP error status, distinct from the API response status.
+             */
+            provider_status?: number | null
             /** Retryable */
             retryable: boolean
         }
@@ -315,10 +320,10 @@ export interface operations {
                     'application/json': components['schemas']['ApiError']
                 }
             }
-            /** @description Client rate or concurrent-run limit exhausted. */
+            /** @description Client rate/concurrent-run limit exhausted, or AI provider rate limiting. */
             429: {
                 headers: {
-                    /** @description Optional seconds until rate budget is available; absent for concurrency rejections. */
+                    /** @description Optional seconds until rate budget is available; absent for concurrency and provider rejections. */
                     'Retry-After'?: number
                     [name: string]: unknown
                 }

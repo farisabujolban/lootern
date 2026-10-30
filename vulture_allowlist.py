@@ -84,6 +84,8 @@ _ = (
     dynamic._llm_type,
     dynamic.bind_tools,
     dynamic._generate,
+    # LangChain invokes the async scripted retry model through this override.
+    dynamic._agenerate,
     dynamic.stop,
     dynamic.run_manager,
     # Pytest reads the module-level integration marker in tests/test_integration.py.

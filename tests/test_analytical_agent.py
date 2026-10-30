@@ -163,7 +163,7 @@ def test_api_deadline_exhaustion_remains_non_retryable_504(
             cancelled.append(True)
 
     monkeypatch.setattr("app.analytical_agent.dispatch", slow)
-    settings = config(agent_timeout_seconds=0.05)
+    settings = config(agent_timeout_seconds=1.6)
     model = ScriptedModel(script=[tool_call("get_database_schema", {})])
     with TestClient(create_app(service=ChatService(settings, model=model))) as client:
         response = client.post("/api/chat", json={"message": "Schema"})

@@ -30,6 +30,7 @@ from .contracts import (
     ToolActivity,
 )
 from .conversations import DEFAULT_LIMITS, Conversations, MemoryLimits
+from .model_execution import ExecutionDeadline, execution_event
 from .security import (
     SECURITY_HEADERS,
     GrammarAssets,
@@ -98,13 +99,26 @@ async def lifespan(
 
 def error_response(request: Request, error: AppError) -> JSONResponse:
     logger.info(
-        "request_failed attempt_id=%s code=%s", request.state.request_id, error.code
+        "request_failed attempt_id=%s request_id=%s code=%s",
+        request.state.request_id,
+        error.request_id or request.state.request_id,
+        error.code,
     )
+    if error.request_id is not None:
+        execution_event(
+            "execution_replayed",
+            attempt_id=request.state.request_id,
+            request_id=error.request_id,
+            outcome="failure",
+        )
     body = ApiError(
         current_revision=error.current_revision,
         request_id=error.request_id or request.state.request_id,
         error=ErrorDetail(
-            code=error.code, message=error.message, retryable=error.retryable
+            code=error.code,
+            message=error.message,
+            retryable=error.retryable,
+            provider_status=error.provider_status,
         ),
     )
     # Unexpected errors are rendered outside user middleware by Starlette.
@@ -323,11 +337,11 @@ def register_chat_routes(
             },
             429: {
                 "model": ApiError,
-                "description": "Client rate or concurrent-run limit exhausted.",
+                "description": "Client rate/concurrent-run limit exhausted, or AI provider rate limiting.",
                 "headers": {
                     "Retry-After": {
                         "description": "Optional seconds until rate budget is available; "
-                        "absent for concurrency rejections.",
+                        "absent for concurrency and provider rejections.",
                         "schema": {"type": "integer", "minimum": 1},
                     }
                 },
@@ -341,6 +355,12 @@ def register_chat_routes(
         authorization: CapabilityHeader = None,
     ) -> ChatResponse:
         service = cast(AnswerService | None, request.app.state.service)
+        deadline = (
+            service.execution_deadline()
+            if isinstance(service, ChatService)
+            else ExecutionDeadline()
+        )
+        deadline.request_id = request.state.request_id
 
         async def run(message: str, history: list[tuple[str, str]]) -> ChatResponse:
             if service is None:
@@ -354,17 +374,19 @@ def register_chat_routes(
             tables: list[TableAttachment] = []
             if isinstance(service, ChatService):
                 answer, limitations, activity = await service.answer_with_activity(
-                    message, history=history, attachments=tables
+                    message, history=history, attachments=tables, deadline=deadline
                 )
             else:
                 answer, limitations = await service.answer(message), [LIMITATION]
-            return ChatResponse(
+            result = ChatResponse(
                 request_id=request.state.request_id,
                 answer=answer,
                 limitations=limitations,
                 tool_calls=activity,
                 tables=tables,
             )
+            deadline.remaining()
+            return result
 
         if isinstance(body, ConversationChatRequest):
             require_memory(app)
@@ -385,6 +407,7 @@ def register_chat_routes(
                                 body.expected_revision,
                                 request.state.request_id,
                                 run,
+                                deadline=deadline,
                             ),
                         )
                 except AppError as error:
@@ -406,10 +429,17 @@ def register_chat_routes(
                 result.request_id != request.state.request_id,
                 result.revision,
             )
+            if result.request_id != request.state.request_id:
+                execution_event(
+                    "execution_replayed",
+                    attempt_id=request.state.request_id,
+                    request_id=result.request_id,
+                    outcome="success",
+                )
             response.headers["X-Request-ID"] = result.request_id
             return result
         with admission.run_slot():
-            return await run(body.message, [])
+            return await deadline.wait(lambda: run(body.message, []))
 
 
 def register_conversation_routes(app: FastAPI, conversations: Conversations) -> None:

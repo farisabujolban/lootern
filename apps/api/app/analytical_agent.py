@@ -4,9 +4,11 @@ import asyncio
 import json
 import re
 from decimal import Decimal
+from functools import partial
 from typing import Any
+from uuid import uuid4
 
-from langchain_core.language_models import BaseChatModel
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import (
     AIMessage,
     BaseMessage,
@@ -14,8 +16,10 @@ from langchain_core.messages import (
     SystemMessage,
     ToolMessage,
 )
+from langchain_core.runnables import Runnable
 
 from .contracts import AppError, ToolActivity
+from .model_execution import ExecutionDeadline, ModelRetries, invoke_model, joined
 from .query_tools import DATA_LIMITATIONS, dispatch, tool_message_content
 from .settings import Settings
 from .table_attachments import TableAttachment
@@ -106,6 +110,14 @@ def validate_final(response: AIMessage, completed: int) -> None:
         )
 
 
+async def invoke_binding(
+    binding: Runnable[LanguageModelInput, AIMessage],
+    transcript: list[BaseMessage],
+    timeout: int,
+) -> AIMessage:
+    return await binding.ainvoke(transcript, timeout=timeout, max_retries=0)
+
+
 async def analytical_answer(
     settings: Settings,
     model: BaseChatModel,
@@ -115,9 +127,16 @@ async def analytical_answer(
     limitations: list[str] | None = None,
     activity: list[ToolActivity] | None = None,
     attachments: list[TableAttachment] | None = None,
+    deadline: ExecutionDeadline | None = None,
 ) -> str:
     tool_activity = activity if activity is not None else []
-    budget = ToolBudget(settings)
+    budget = ToolBudget(settings, execution=deadline)
+    retries = ModelRetries(
+        budget.remaining,
+        AppError("execution_limit", "The execution deadline was reached.", 504, False),
+        request_id=deadline.request_id if deadline is not None else str(uuid4()),
+        path="analytical",
+    )
     observed_limitations = limitations if limitations is not None else []
     schemas = [
         {
@@ -143,7 +162,10 @@ async def analytical_answer(
         for _ in range(settings.agent_model_calls):
             budget.remaining()
             messages[0] = SystemMessage(grounding_prompt(data_retrieved))
-            response = await (bound if completed else grounding).ainvoke(messages)
+            binding = bound if completed else grounding
+            response = await invoke_model(
+                retries, partial(invoke_binding, binding, messages)
+            )
             if not isinstance(response, AIMessage):
                 raise AppError(
                     "invalid_agent_result",
@@ -174,7 +196,7 @@ async def analytical_answer(
                     continue
                 return response.text
             for call in response.tool_calls:
-                result = await dispatch(call["name"], call["args"], budget)
+                result = await joined(dispatch(call["name"], call["args"], budget))
                 data_retrieved = data_retrieved or is_game_data(call["name"], result)
                 fresh_prices.update(tool_decimal_values(call["name"], result))
                 tool_activity.append(
@@ -193,7 +215,9 @@ async def analytical_answer(
         )
 
     try:
-        answer = await asyncio.wait_for(run(), budget.remaining())
+        timeout = budget.remaining()
+        answer = await asyncio.wait_for(run(), timeout)
+        budget.remaining()
         publish_tables(budget, attachments)
         return answer
     except asyncio.TimeoutError as exc:
@@ -221,4 +245,5 @@ def publish_tables(
         raise AppError(
             "result_too_large", "Table attachments exceed response limits.", 502, False
         ) from exc
+    budget.remaining()
     attachments.extend(tables)

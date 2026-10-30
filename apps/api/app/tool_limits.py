@@ -1,9 +1,10 @@
 """Request-owned budgets. Reserve calls before validation or concurrent dispatch."""
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 
 from .contracts import AppError
+from .model_execution import ExecutionDeadline
 from .settings import Settings
 from .table_attachments import ResultRegistry
 
@@ -11,18 +12,23 @@ from .table_attachments import ResultRegistry
 @dataclass
 class ToolBudget:
     settings: Settings
+    execution: InitVar[ExecutionDeadline | None] = None
     deadline: float = field(init=False)
     results: ResultRegistry = field(init=False)
     calls: int = 0
     schema_succeeded: bool = False
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, execution: ExecutionDeadline | None) -> None:
         self.results = ResultRegistry(
             max_results=self.settings.agent_tool_calls,
             max_rows=self.settings.tool_max_rows,
             max_bytes=self.settings.tool_max_bytes,
         )
-        self.deadline = time.monotonic() + self.settings.agent_timeout_seconds
+        self.deadline = (
+            execution.expires_at
+            if execution is not None
+            else time.monotonic() + self.settings.agent_timeout_seconds
+        )
 
     def remaining(self) -> float:
         remaining = self.deadline - time.monotonic()

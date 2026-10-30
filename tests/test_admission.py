@@ -38,6 +38,7 @@ def assert_rejection(response: httpx.Response, status: int, code: str) -> None:
     assert response.status_code == status
     assert response.json()["error"]["code"] == code
     assert response.json()["error"]["retryable"] is True
+    assert "provider_status" not in response.json()["error"]
     assert response.json()["request_id"] == response.headers["x-request-id"]
     assert response.headers["cache-control"] == "no-store"
 

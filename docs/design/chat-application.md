@@ -450,8 +450,9 @@ automatically create a new ID. If work is still active return busy; if committed
 replay success. If the server knows it failed, replay that error. A browser
 disconnect requests cancellation where supported, but does not free reservations
 until the actual task ends or cancellation completes. A late provider result
-cannot publish after cancellation. There are no provider automatic retries.
-Manual new attempts may incur another provider charge.
+cannot publish after cancellation. Bounded model-call retries use the same
+submission and retain completed tool work, as specified below. Automatic model
+attempts and manual new submissions may incur additional provider charges.
 
 On timeout, invalid result, tool/provider exception, interruption, cancellation,
 or checkpoint write/capacity failure, leave the committed config and revision
@@ -462,6 +463,114 @@ after publication; deduplication recovers it. Conversely, a checkpoint can exist
 without publication; it is uncommitted and must be discarded. Keep publication
 of config, revision, and outcome in one non-awaiting critical section. A crash
 between these actions loses all RAM by the selected restart semantics.
+
+### Transient model failures
+
+[model_execution.py](../../apps/api/app/model_execution.py) retries only the failed
+model call. A transient Gemini error after schema or query completion previously
+aborted the submission. Recovery now reuses that call's transcript, selected
+binding and tool choice. Completed tools, tool messages, grounding evidence,
+limitations, activity and retained tables stay in the existing agent loop.
+The schema path uses asynchronous model middleware. Neither path retries an
+agent run, submission, graph turn or tool dispatch.
+
+A request shares at most two retries across its model stages. Each stage permits
+at most three physical attempts including its first. Existing logical model and
+tool limits remain unchanged. Backoff uses jitter of 1 to 2 seconds for a stage's
+first retry and 2 to 4 seconds for its second, with at most six seconds of scheduled
+backoff across the request. A finite nonnegative delta-seconds `Retry-After` hint
+increases the delay. Unsupported hints, hints over four seconds and delays that
+exceed the backoff allowance stop retries rather than shorten the provider hint.
+
+The existing schema deadline remains 30 seconds. The analytical path uses
+`ToolBudget.remaining()` and its configured deadline, at most 60 seconds.
+Before each call, pass SDK timeout `floor(min(25, remaining - 0.5))` seconds and
+`max_retries=0`. Start no call below one second; insufficient initial budget
+returns the existing local timeout error. Admit a retry only if its delay
+plus 5.5 seconds fits, then recheck the remaining time after sleeping. If the
+deadline has not expired but a retry cannot fit, return the last safe provider
+error. An expired deadline keeps the path's existing local timeout error.
+The HTTP request creates one monotonic execution deadline and passes it through
+both agent paths, model attempts, tools, backoff, response validation and
+conversation publication. Checkpoint graph execution and checkpoint retrieval
+are bounded by the remaining budget. An HTTPX timeout can trigger a retry,
+while the outer timeout ends the request's work.
+
+Retry trusted Google SDK/integration HTTP errors for 408, 429, 500, 502, 503 and
+504, plus HTTPX connect errors and connect/read/write timeouts. Classification
+follows at most four explicit trusted wrapper causes with cycle protection.
+It reads numeric status and the retry header, never exception text or provider
+bodies. Pool timeouts, unknown exceptions, invalid model output, database/tool
+failures, cancellation and local limits receive no automatic retry.
+
+Public errors keep the existing `code`, `message` and `retryable` fields. Messages
+use fixed text without provider payloads. Optional `error.provider_status` carries
+only an integer HTTP error status from 400 through 599 classified from a trusted
+provider exception. It is distinct from the application's HTTP response status:
+provider 408 returns HTTP 504, 500 returns HTTP 502, and 401 returns HTTP 503.
+Stored failure replay and the frontend's `RequestError` preserve this field.
+Transport errors, unknown exceptions, cancellation and local limits omit it.
+Provider 503 maps to `provider_busy`;
+504 and 408 map to distinct provider timeout codes; 429 maps to
+`provider_rate_limited`, separately from local admission errors. Provider 500/502
+map to `provider_unavailable`. Authentication/configuration failures map to a
+non-retryable 503, other provider request failures to a non-retryable 502, and
+unknown failures to non-retryable `agent_unavailable`. Provider hints never become
+public `Retry-After` headers. The frontend's deliberate manual retry and existing
+failed/successful submission replay rules remain unchanged.
+
+Cancelled model, tool and checkpoint awaits join their work before releasing
+ownership and reject a result even if the callee suppresses cancellation.
+The conversation graph uses synchronous checkpoint durability so checkpoint writes
+finish within graph execution and cancellation joins them before attempt deletion.
+The conversation commit remains a non-awaiting section after checkpoint completion.
+Deadline checks after model output, agent completion, attachment validation and
+final response validation reject late results. A final expiry check immediately
+before the synchronous conversation commit prevents expired turns from publishing
+answers or tables or advancing the revision. Failed attempts preserve the committed
+conversation, discard their private checkpoints and retain safe timeout replay.
+Replay of an already committed submission does not execute or check a new deadline.
+Cleanup may exceed the execution deadline, and remote cancellation or exactly-once
+provider billing is not guaranteed.
+
+Execution events use the existing Python INFO logger and key/value message format,
+with the same fields also attached to each log record. `model_attempt_started`,
+`model_attempt_succeeded` and `model_attempt_failed` identify the request, chat path,
+one-based logical model stage and physical attempt, and consumed shared retry count.
+Attempt events include elapsed `duration_ms` and `remaining_budget_ms`; start events
+also include the SDK timeout. Failure events use a fixed failure kind and include
+only validated provider HTTP status when available. Local application failures use
+`local` and never include their message or arbitrary error code.
+`model_retry_scheduled` adds `backoff_delay_ms`. `model_retry_exhausted` and
+`model_retry_refused` record fixed reason codes for attempt/shared limits,
+nonretryable failures, unsupported retry hints, backoff limits, or insufficient
+remaining budget. The shared retry count increases only when a retry actually starts.
+
+`model_deadline_expired` records model-budget expiry or insufficient initial call
+budget. `model_stage_cancelled` identifies cancellation during the model or backoff
+phase, after work has joined. Request-level `execution_deadline_expired` and
+`execution_cancelled` also cover tools, checkpoint work, validation and publication;
+these include total execution duration and remaining budget. An outer deadline can
+produce cancellation events during cleanup followed by request expiry. Each request
+terminal event is emitted at most once, even through nested deadline waits.
+Remaining model budget is estimated from existing budget checks without adding
+execution checks; unavailable samples are null. Expiry before the first sample
+records zero remaining budget. Logging-handler failures do not change outcomes.
+
+Correlation and stage/retry counters live on request-owned objects. The HTTP
+request ID is passed through both chat paths and checkpoint work. Replay performs
+no new model execution. `execution_replayed` links the fresh HTTP `attempt_id` to
+the original response `request_id` for both successful and failed submissions.
+Events never include exception text, provider bodies, credentials, capabilities,
+prompts, conversation or schema contents, SQL, query results, or conversation and
+submission identifiers.
+
+Deterministic tests cover first/post-tool recovery in both LangChain paths,
+exhaustion, non-retryable failures, shared retry allowances, retry hints, deadline
+admission and expiry, cancellation cleanup, no repeated tool execution, retained
+query tables and conversation replay. A mock HTTP transport checks actual SDK
+request counts and timeout conversion with SDK retries disabled. These tests
+require no live Gemini requests or developer database.
 
 ### Agent lifetimes, bounds, and fresh evidence
 
@@ -786,8 +895,9 @@ immediately or returns 429. A `finally` block releases the slot only after the
 awaited service invocation exits, including success, exceptions, timeouts,
 and cancellation cleanup. ASGI middleware avoids introducing a separate task
 cancellation scope around that invocation. The service's existing 30-second
-agent deadline, 25-second provider timeout, zero provider retries, two model
-calls, and one schema-tool call remain unchanged. A disconnected browser
+agent deadline, 25-second SDK timeout ceiling, zero SDK retries, two logical model
+calls, and one schema-tool call remain unchanged. Bounded application retries
+share that deadline. A disconnected browser
 need not cancel server work immediately; continuing work retains its slot
 until service completion or its deadline. Remote provider cancellation is
 not guaranteed.

@@ -195,6 +195,46 @@ class Service:
         return "Synthetic answer"
 
 
+async def test_disconnect_response_and_replay_omit_provider_status(monkeypatch):
+    entered = asyncio.Event()
+    calls = []
+
+    class Blocking:
+        async def answer(self, message):
+            calls.append(message)
+            entered.set()
+            await asyncio.Event().wait()
+
+    async def disconnected(request):
+        await entered.wait()
+        return True
+
+    monkeypatch.setattr(Request, "is_disconnected", disconnected)
+    app = create_app(service=Blocking(), memory_enabled=True)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        created = (await client.post("/api/conversations", json={})).json()
+        headers = {"Authorization": "Bearer " + created["capability"]}
+        payload = {
+            "message": "Schema",
+            "conversation_id": created["conversation_id"],
+            "submission_id": str(uuid4()),
+            "expected_revision": 0,
+        }
+        first = await client.post("/api/chat", json=payload, headers=headers)
+        replay = await client.post("/api/chat", json=payload, headers=headers)
+        assert first.status_code == replay.status_code == 503
+        assert first.json() == replay.json()
+        assert first.json()["error"] == {
+            "code": "request_cancelled",
+            "message": "The request was cancelled.",
+            "retryable": True,
+        }
+        assert calls == ["Schema"]
+    await app.state.conversations.close()
+
+
 async def test_reservation_survives_successful_disconnect_watcher_cleanup(monkeypatch):
     watching, cleaning, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
 

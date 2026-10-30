@@ -10,6 +10,7 @@ from app.admission import AdmissionSettings
 from app.agent import ChatService
 from app.contracts import AppError, ToolActivity
 from app.factory import create_app
+from app.model_execution import ExecutionDeadline
 from app.security import GrammarAssets, application_page
 from app.table_attachments import ResultRegistry, TableAttachment, TableColumn
 from fastapi import FastAPI, HTTPException
@@ -50,12 +51,16 @@ class SyntheticTableService(ChatService):
     def __init__(self) -> None:
         self.calls: list[str] = []
 
+    def execution_deadline(self) -> ExecutionDeadline:
+        return ExecutionDeadline()
+
     async def answer_with_activity(
         self,
         message: str,
         history: list[tuple[str, str]] | None = None,
         *,
         attachments: list[TableAttachment] | None = None,
+        deadline: ExecutionDeadline | None = None,
     ) -> tuple[str, list[str], list[ToolActivity]]:
         self.calls.append(message)
         registry = ResultRegistry(max_results=8, max_rows=50, max_bytes=65536)
