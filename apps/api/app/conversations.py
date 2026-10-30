@@ -745,6 +745,9 @@ class Conversations:
                 "This attempt cannot be continued. Refresh its snapshot.",
                 409,
             )
+        if self.expired(entry):
+            await self.remove(identifier, entry)
+            raise unavailable()
         entry.busy = True
         private = deepcopy(attempt)
 
