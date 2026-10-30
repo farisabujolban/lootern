@@ -5,6 +5,7 @@ from typing import Annotated, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .clarification import ClarificationQuestion
 from .contracts import Table
 from .table_attachments import MAX_TABLE_COLUMNS
 
@@ -114,6 +115,19 @@ class DisplayInput(ToolModel):
         if value is not None and not value.strip():
             raise ValueError("A supplied title must contain text.")
         return value
+
+
+class ClarificationInput(ToolModel):
+    questions: list[ClarificationQuestion] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def bounded_questions(self) -> "ClarificationInput":
+        if len({q.id for q in self.questions}) != len(self.questions):
+            raise ValueError("Question IDs must be unique.")
+        # Leave room for server identity, round and expiration in the 16 KiB payload.
+        if len(self.model_dump_json().encode()) > 15 * 1024:
+            raise ValueError("Questions exceed the questionnaire byte bound.")
+        return self
 
 
 class SelectableColumn(ToolModel):
@@ -237,4 +251,9 @@ TOOL_INPUTS: dict[str, type[ToolModel]] = {
     "search_games": SearchInput,
     "execute_sql": SqlInput,
     "display_table": DisplayInput,
+}
+
+AGENT_INPUTS: dict[str, type[BaseModel]] = {
+    **TOOL_INPUTS,
+    "ask_clarification": ClarificationInput,
 }

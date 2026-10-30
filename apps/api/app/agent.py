@@ -17,6 +17,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables.config import set_config_context
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.errors import GraphBubbleUp
 
 from .analytical_agent import analytical_answer
 from .contracts import LIMITATION, AppError, SchemaResult, ToolActivity
@@ -126,6 +127,8 @@ class ChatService:
                     )
                     return answer, limitations, activity
                 except AppError:
+                    raise
+                except GraphBubbleUp:
                     raise
                 except Exception as exc:
                     raise public_error(Failure()) from exc
