@@ -105,7 +105,10 @@ def error_response(request: Request, error: AppError) -> JSONResponse:
         current_revision=error.current_revision,
         request_id=error.request_id or request.state.request_id,
         error=ErrorDetail(
-            code=error.code, message=error.message, retryable=error.retryable
+            code=error.code,
+            message=error.message,
+            retryable=error.retryable,
+            provider_status=error.provider_status,
         ),
     )
     # Unexpected errors are rendered outside user middleware by Starlette.

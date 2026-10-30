@@ -188,7 +188,9 @@ def public_error(failure: Failure) -> AppError:
             "agent_unavailable",
             "The model could not complete the request.",
         )
-    return AppError(code, message, http_status, failure.retryable)
+    return AppError(
+        code, message, http_status, failure.retryable, provider_status=status
+    )
 
 
 @dataclass

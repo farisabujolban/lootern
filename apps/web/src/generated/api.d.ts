@@ -183,6 +183,11 @@ export interface components {
             code: string
             /** Message */
             message: string
+            /**
+             * Provider Status
+             * @description Validated provider HTTP error status, distinct from the API response status.
+             */
+            provider_status?: number | null
             /** Retryable */
             retryable: boolean
         }

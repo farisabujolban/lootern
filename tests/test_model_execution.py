@@ -152,6 +152,7 @@ async def test_retry_exhaustion_is_safe_and_bounded(clock, status, caplog):
     with pytest.raises(AppError) as caught:
         await invoke_model(budget, fail)
     assert caught.value.status == {408: 504, 500: 502}.get(status, status)
+    assert caught.value.provider_status == status
     assert caught.value.retryable and len(seen) == 3
     assert clock.delays == [2, 4] and budget.retries == 2
     assert PRIVATE_MARKER not in caplog.text and PRIVATE_MARKER not in str(caught.value)
@@ -169,6 +170,7 @@ async def test_nonretryable_provider_failure_gets_one_attempt(clock, status):
         await invoke_model(clock.budget(), fail)
     assert len(seen) == 1 and not clock.delays and not caught.value.retryable
     assert caught.value.status == (503 if status in {401, 402, 403, 404} else 502)
+    assert caught.value.provider_status == status
     assert PRIVATE_MARKER not in str(caught.value)
 
 
@@ -195,6 +197,7 @@ async def test_transport_and_unknown_failures(clock, error, retryable):
     with pytest.raises(AppError) as caught:
         await invoke_model(clock.budget(), fail)
     assert len(attempts) == (3 if retryable else 1)
+    assert caught.value.provider_status is None
     assert caught.value.retryable == retryable and PRIVATE_MARKER not in str(
         caught.value
     )
@@ -210,9 +213,11 @@ def test_classification_follows_only_trusted_explicit_causes():
     unrelated = UntrustedError()
     unrelated.__cause__ = provider(503)
     assert not classify(unrelated).retryable
+    assert public_error(classify(unrelated)).provider_status is None
     wrapped: Exception = GoogleAuthenticationError(PRIVATE_MARKER)
     wrapped.__cause__ = ClientError(401, {})
     assert classify(wrapped).provider_status == 401
+    assert public_error(classify(wrapped)).provider_status == 401
     wrapped = ChatGoogleGenerativeAIError(PRIVATE_MARKER)
     wrapped.__cause__ = wrapped
     assert not classify(wrapped).retryable
@@ -234,6 +239,147 @@ def test_classification_follows_only_trusted_explicit_causes():
     assert (
         public_error(classify(ValueError(PRIVATE_MARKER))).code == "agent_unavailable"
     )
+
+
+@pytest.mark.parametrize("status", [None, "503", True, 503.0, 399, 600, -1])
+def test_invalid_provider_status_is_omitted(status):
+    error = APIError(503, {})
+    cast(Any, error).code = status
+    failure = classify(error)
+    assert failure.provider_status is None
+    assert public_error(failure).provider_status is None
+
+
+@pytest.mark.parametrize("path", ["schema", "analytical"])
+@pytest.mark.parametrize(
+    "status,http_status,code,retryable",
+    [
+        (400, 502, "provider_request_failed", False),
+        (401, 503, "provider_configuration_error", False),
+        (408, 504, "provider_request_timeout", True),
+        (429, 429, "provider_rate_limited", True),
+        (500, 502, "provider_unavailable", True),
+        (502, 502, "provider_unavailable", True),
+        (503, 503, "provider_busy", True),
+        (504, 504, "provider_deadline_exceeded", True),
+        (599, 502, "provider_request_failed", False),
+    ],
+)
+def test_provider_status_survives_original_response_and_failure_replay(
+    clock, path, status, http_status, code, retryable, caplog
+):
+    model = AsyncModel(script=[provider(status) for _ in range(6)])
+    service = ChatService(
+        config().model_copy(update={"analytical_tools": path == "analytical"}),
+        model=model,
+    )
+    app = create_app(service=service, memory_enabled=True)
+    caplog.set_level(logging.INFO)
+    with TestClient(app) as client:
+        created = client.post("/api/conversations", json={}).json()
+        identifier = created["conversation_id"]
+        headers = {"Authorization": "Bearer " + created["capability"]}
+        payload = {
+            "message": PRIVATE_MARKER,
+            "conversation_id": identifier,
+            "submission_id": str(uuid4()),
+            "expected_revision": 0,
+        }
+        first = client.post("/api/chat", json=payload, headers=headers)
+        replay = client.post("/api/chat", json=payload, headers=headers)
+        assert first.status_code == replay.status_code == http_status
+        assert first.json() == replay.json()
+        assert first.json()["error"] == {
+            "code": code,
+            "message": public_error(classify(provider(status))).message,
+            "retryable": retryable,
+            "provider_status": status,
+        }
+        assert first.headers["X-Request-ID"] == replay.headers["X-Request-ID"]
+        assert first.headers["X-Request-ID"] == first.json()["request_id"]
+        assert (
+            first.headers["Cache-Control"]
+            == replay.headers["Cache-Control"]
+            == "no-store"
+        )
+        assert (
+            "Retry-After" not in first.headers and "Retry-After" not in replay.headers
+        )
+        assert model.calls == (3 if retryable else 1)
+        entry = app.state.conversations.entries[identifier]
+        assert entry.revision == 0 and not entry.turns
+        assert not app.state.conversations.saver.storage
+        assert not any(
+            isinstance(value, BaseException)
+            for value in entry.failures[payload["submission_id"]]
+        )
+        stateless = client.post("/api/chat", json={"message": PRIVATE_MARKER})
+        assert stateless.status_code == http_status
+        assert stateless.json()["error"] == first.json()["error"]
+        assert model.calls == (6 if retryable else 2)
+    assert PRIVATE_MARKER not in json.dumps(first.json())
+    assert PRIVATE_MARKER not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "error,http_status,code,retryable",
+    [
+        (httpx.ConnectError(PRIVATE_MARKER), 502, "provider_unreachable", True),
+        (httpx.ReadTimeout(PRIVATE_MARKER), 502, "provider_unreachable", True),
+        (ValueError(PRIVATE_MARKER), 502, "agent_unavailable", False),
+        (
+            AppError("execution_limit", "The execution limit was reached.", 502, False),
+            502,
+            "execution_limit",
+            False,
+        ),
+        (
+            AppError("request_timeout", "The request timed out.", 504),
+            504,
+            "request_timeout",
+            True,
+        ),
+        (
+            AppError("database_unavailable", "Database unavailable.", 503),
+            503,
+            "database_unavailable",
+            True,
+        ),
+    ],
+)
+def test_non_provider_responses_and_replays_omit_provider_status(
+    clock, error, http_status, code, retryable
+):
+    class Service:
+        calls = 0
+
+        async def answer(self, message):
+            async def fail(timeout):
+                self.calls += 1
+                raise error
+
+            return await invoke_model(clock.budget(), fail)
+
+    service = Service()
+    app = create_app(service=service, memory_enabled=True)
+    with TestClient(app) as client:
+        created = client.post("/api/conversations", json={}).json()
+        headers = {"Authorization": "Bearer " + created["capability"]}
+        payload = {
+            "message": "Data",
+            "conversation_id": created["conversation_id"],
+            "submission_id": str(uuid4()),
+            "expected_revision": 0,
+        }
+        first = client.post("/api/chat", json=payload, headers=headers)
+        replay = client.post("/api/chat", json=payload, headers=headers)
+        assert first.status_code == replay.status_code == http_status
+        assert first.json() == replay.json()
+        assert set(first.json()["error"]) == {"code", "message", "retryable"}
+        assert first.json()["error"]["code"] == code
+        assert first.json()["error"]["retryable"] == retryable
+        assert service.calls == (3 if isinstance(error, httpx.TransportError) else 1)
+        assert PRIVATE_MARKER not in json.dumps(first.json())
 
 
 @pytest.mark.parametrize(
@@ -477,7 +623,7 @@ def test_completed_sql_work_is_retained_once_and_conversation_replays(
         assert snapshot["revision"] == (0 if fail else 1)
         if fail:
             assert not snapshot["turns"] and not app.state.conversations.saver.storage
-            assert set(first.json()["error"]) == {"code", "message", "retryable"}
+            assert first.json()["error"]["provider_status"] == 503
         else:
             assert len(first.json()["tables"]) == 1
             assert TableAttachment.model_validate(
@@ -649,6 +795,7 @@ def test_conversation_deadline_covers_checkpoints_and_final_validation(
             failed = client.post("/api/chat", json=failed_payload, headers=headers)
 
         assert failed.status_code == 504, failed.text
+        assert "provider_status" not in failed.json()["error"]
         assert failed.json()["error"]["code"] == (
             "execution_limit" if path == "analytical" else "request_timeout"
         )
@@ -782,6 +929,7 @@ async def test_checkpoint_timeout_joins_work_before_releasing_reservations(
                 release.set()
                 await asyncio.gather(pending, return_exceptions=True)
         assert failed.status_code == 504
+        assert "provider_status" not in failed.json()["error"]
         assert "answer" not in failed.json() and "tables" not in failed.json()
         assert not entry.busy and app.state.admission.active_runs == 0
         assert entry.revision == 1 and entry.thread == original

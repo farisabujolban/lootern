@@ -504,7 +504,13 @@ bodies. Pool timeouts, unknown exceptions, invalid model output, database/tool
 failures, cancellation and local limits receive no automatic retry.
 
 Public errors keep the existing `code`, `message` and `retryable` fields. Messages
-use fixed text without provider payloads. Provider 503 maps to `provider_busy`;
+use fixed text without provider payloads. Optional `error.provider_status` carries
+only an integer HTTP error status from 400 through 599 classified from a trusted
+provider exception. It is distinct from the application's HTTP response status:
+provider 408 returns HTTP 504, 500 returns HTTP 502, and 401 returns HTTP 503.
+Stored failure replay and the frontend's `RequestError` preserve this field.
+Transport errors, unknown exceptions, cancellation and local limits omit it.
+Provider 503 maps to `provider_busy`;
 504 and 408 map to distinct provider timeout codes; 429 maps to
 `provider_rate_limited`, separately from local admission errors. Provider 500/502
 map to `provider_unavailable`. Authentication/configuration failures map to a

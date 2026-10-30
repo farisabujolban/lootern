@@ -2,11 +2,11 @@ from pathlib import Path
 
 import pytest
 from app.agent import ChatService
-from app.contracts import LIMITATION, AppError, SchemaResult, Table
+from app.contracts import LIMITATION, AppError, ErrorDetail, SchemaResult, Table
 from app.factory import create_app
 from app.settings import Settings
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from tests.fakes import SchemaModel
 
@@ -32,6 +32,7 @@ def test_api_openapi_and_custom_validation_errors() -> None:
             assert response.status_code == 422
             assert response.json()["error"]["code"] == "invalid_request"
             assert response.json()["error"]["retryable"] is False
+            assert "provider_status" not in response.json()["error"]
             assert response.headers["x-request-id"] == response.json()["request_id"]
         assert (
             client.post(
@@ -50,6 +51,17 @@ def test_api_openapi_and_custom_validation_errors() -> None:
         assert retry_header["schema"] == {"type": "integer", "minimum": 1}
         assert not retry_header.get("required", False)
         assert client.get("/docs").status_code == 200
+
+
+@pytest.mark.parametrize("status", ["503", True, 503.0, 399, 600])
+def test_error_contract_rejects_invalid_provider_status(status):
+    with pytest.raises(ValidationError):
+        ErrorDetail(
+            code="provider_busy",
+            message="AI is temporarily busy. Please try again.",
+            retryable=True,
+            provider_status=status,
+        )
 
 
 @pytest.mark.parametrize(

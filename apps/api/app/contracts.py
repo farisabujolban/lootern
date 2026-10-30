@@ -132,6 +132,13 @@ class ErrorDetail(BaseModel):
     code: str
     message: str
     retryable: bool
+    provider_status: int | None = Field(
+        default=None,
+        strict=True,
+        ge=400,
+        le=599,
+        description="Validated provider HTTP error status, distinct from the API response status.",
+    )
 
 
 class ApiError(BaseModel):
@@ -173,7 +180,13 @@ class SchemaResult(BaseModel):
 
 class AppError(Exception):
     def __init__(
-        self, code: str, message: str, status: int = 503, retryable: bool = True
+        self,
+        code: str,
+        message: str,
+        status: int = 503,
+        retryable: bool = True,
+        *,
+        provider_status: int | None = None,
     ) -> None:
         super().__init__(message)
         self.request_id: str | None = None
@@ -182,3 +195,4 @@ class AppError(Exception):
         self.message = message
         self.status = status
         self.retryable = retryable
+        self.provider_status = provider_status

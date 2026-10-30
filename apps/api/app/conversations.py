@@ -136,7 +136,7 @@ class Entry:
     turns: list[ConversationTurn] = field(default_factory=list)
     busy: bool = False
     latest: tuple[str, str, int, ChatResponse] | None = None
-    failures: dict[str, tuple[str, int, str, str, int, bool, str]] = field(
+    failures: dict[str, tuple[str, int, str, str, int, bool, str, int | None]] = field(
         default_factory=dict
     )
 
@@ -292,14 +292,23 @@ class Conversations:
                 )
             return response
         if submission in entry.failures:
-            old_message, old_revision, code, detail, status, retryable, request_id = (
-                entry.failures[submission]
-            )
+            (
+                old_message,
+                old_revision,
+                code,
+                detail,
+                status,
+                retryable,
+                request_id,
+                provider_status,
+            ) = entry.failures[submission]
             if (message, revision) != (old_message, old_revision):
                 raise AppError(
                     "submission_conflict", "Submission identity was reused.", 409, False
                 )
-            error = AppError(code, detail, status, retryable)
+            error = AppError(
+                code, detail, status, retryable, provider_status=provider_status
+            )
             error.request_id = request_id
             raise error
         if entry.busy:
@@ -336,6 +345,7 @@ class Conversations:
             error.status,
             error.retryable,
             request_id,
+            error.provider_status,
         )
 
     def observe(self) -> None:
