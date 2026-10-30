@@ -182,6 +182,10 @@ test('supports keyboard submission and literal editor newlines', async ({
     request,
 }, info) => {
     await page.goto('/')
+    // Initialization keeps the composer read-only until its conversation is ready.
+    await expect(
+        page.getByRole('textbox', { name: 'Your question' }),
+    ).toBeEditable()
     await page.keyboard.press('Tab')
     await expect(page.getByRole('link', { name: 'lootern.' })).toBeFocused()
     await page.keyboard.press('Tab')
