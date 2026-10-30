@@ -65,8 +65,11 @@ After transport errors, the client reads a snapshot before deciding what to do.
 `awaiting_dispatch` means accepted answers currently own no execution slot;
 `active` means a slice owns the slot. It is absent for other states. The client
 uses receipts to confirm acceptance, retries the identical frozen request for
-pending dispatch, and only polls active work. Completion and terminal receipts
-never restart execution. A later questionnaire invalidates the old form and starts
+pending dispatch, and only polls active answers. A cancellation without a receipt
+retries its exact frozen request while the original attempt, clarification ID,
+and revision still match, whether the attempt is awaiting clarification, awaiting
+dispatch, or active. Completion and terminal receipts never restart execution.
+A later questionnaire invalidates the old form and starts
 a new draft. A confirmed accepted answer becomes a read-only record with explicit
 Skipped and Not answered labels. Its frozen request remains available for dispatch
 recovery even while its form is gone. Local records are pruned with retained turns.

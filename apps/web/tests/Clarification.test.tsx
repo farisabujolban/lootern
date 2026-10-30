@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
@@ -541,6 +541,184 @@ test('cancels an accepted continuation and retains the submitted answers', async
         ),
     ).toHaveLength(1)
 })
+
+test.each([
+    [waiting, 1, 'retry'],
+    [accepted(), 2, 'retry'],
+    [accepted('active'), 2, 'retry'],
+    [accepted('active'), 1, 'obsolete'],
+    [{ ...accepted(), revision: 3 }, 2, 'obsolete'],
+    [{ ...accepted(), attempt: null }, 2, 'obsolete'],
+    [
+        {
+            ...accepted(),
+            attempt: { ...accepted().attempt!, submission_id: 'replacement' },
+        },
+        2,
+        'obsolete',
+    ],
+    [
+        {
+            ...accepted(),
+            attempt: {
+                ...accepted().attempt!,
+                clarification: { ...pending, id: 'replacement' },
+            },
+        },
+        2,
+        'obsolete',
+    ],
+    [
+        {
+            ...accepted(),
+            attempt: { ...accepted().attempt!, clarification: null },
+        },
+        2,
+        'obsolete',
+    ],
+    ...(['completed', 'cancelled', 'expired', 'failed'] as const).map(
+        (status) =>
+            [
+                {
+                    ...accepted(),
+                    attempt: { ...accepted().attempt!, status },
+                },
+                2,
+                'obsolete',
+            ] as const,
+    ),
+] as const)(
+    'reconciles an unreceipted cancellation only against its saved target (%s, revision %s)',
+    (snapshot, revision, action) => {
+        const cancellation = {
+            ...control,
+            operation: 'cancel' as const,
+            request: {
+                conversation_id: handle.conversation_id,
+                clarification_id: pending.id,
+                submission_id: '66666666-6666-4666-8666-666666666666',
+                expected_revision: revision,
+            },
+        }
+        expect(recoveryAction(snapshot, cancellation)).toBe(action)
+        expect(
+            recoveryAction(snapshot, { ...cancellation, conflicted: true }),
+        ).toBe('observe')
+        expect(
+            recoveryAction(
+                {
+                    ...snapshot,
+                    outcomes: [
+                        {
+                            ...accepted().outcomes![0],
+                            operation: 'cancel',
+                            submission_id: cancellation.request.submission_id,
+                            status: 'cancelled',
+                        },
+                    ],
+                },
+                cancellation,
+            ),
+        ).toBe('settled')
+    },
+)
+
+test.each([
+    ['active', false],
+    ['awaiting_dispatch', false],
+    ['active', true],
+    ['awaiting_dispatch', true],
+] as const)(
+    'retries a cancellation lost before reaching the server during %s, remount=%s',
+    async (continuation, remount) => {
+        vi.useFakeTimers()
+        saved()
+        const snapshot = accepted(continuation)
+        const posts: { path: unknown; body: string }[] = []
+        fetchMock.mockImplementation(async (path, options) => {
+            await Promise.resolve()
+            if (options?.method !== 'POST') return Response.json(snapshot)
+            if (typeof options.body !== 'string')
+                throw new Error('Missing cancellation')
+            posts.push({ path, body: options.body })
+            if (posts.length === 1) throw new TypeError('Disconnected')
+            const body = JSON.parse(options.body) as { submission_id: string }
+            const cancelled: Snapshot = {
+                ...snapshot,
+                revision: 3,
+                attempt: {
+                    ...snapshot.attempt!,
+                    status: 'cancelled',
+                    clarification: null,
+                    continuation_status: null,
+                },
+                outcomes: [
+                    ...snapshot.outcomes!.map((o) => ({
+                        ...o,
+                        status: 'cancelled' as const,
+                    })),
+                    {
+                        ...snapshot.outcomes![0],
+                        operation: 'cancel',
+                        submission_id: body.submission_id,
+                        accepted_revision: 3,
+                        status: 'cancelled',
+                    },
+                ],
+            }
+            return Response.json(envelope(cancelled, body.submission_id))
+        })
+        const { unmount } = render(<Harness initial={snapshot} />)
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Cancel request' }),
+            )
+            await Promise.resolve()
+        })
+        expect(posts).toHaveLength(1)
+        const frozen = JSON.parse(posts[0].body) as { submission_id: string }
+        expect(
+            JSON.parse(
+                sessionStorage.getItem(
+                    `lootern-clarification:${handle.conversation_id}`,
+                )!,
+            ) as unknown,
+        ).toMatchObject({
+            unresolved: frozen.submission_id,
+            controls: [
+                { ...control, accepted: true },
+                { operation: 'cancel', request: frozen },
+            ],
+        })
+        if (remount) {
+            unmount()
+            render(<Harness initial={snapshot} />)
+        }
+        await act(() => vi.advanceTimersByTimeAsync(5000))
+        expect(posts).toHaveLength(2)
+        expect(posts[1]).toEqual(posts[0])
+        expect(String(posts[1].path)).toContain('/clarification/cancel')
+        expect(
+            screen.getByText(
+                'Request cancelled. Your completed conversation is preserved.',
+            ),
+        ).toBeVisible()
+        expect(
+            screen.getByRole('region', {
+                name: 'Submitted clarification answers',
+            }),
+        ).toBeVisible()
+        expect(
+            JSON.parse(
+                sessionStorage.getItem(
+                    `lootern-clarification:${handle.conversation_id}`,
+                )!,
+            ) as { unresolved?: string },
+        ).not.toHaveProperty('unresolved')
+        await act(() => vi.advanceTimersByTimeAsync(60000))
+        expect(posts).toHaveLength(2)
+    },
+)
 
 test('an accepted round is non-interactive when a subsequent clarification arrives', async () => {
     saved()

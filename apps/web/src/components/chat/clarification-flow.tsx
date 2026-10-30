@@ -130,6 +130,16 @@ export function recoveryAction(
     }
     const attempt = snapshot.attempt
     if (attempt?.submission_id !== control.original) return 'obsolete'
+    if (control.operation === 'cancel') {
+        // A running answer does not prove the cancellation reached the server.
+        // Retry only the frozen cancellation while its target still matches.
+        return (attempt.status === 'running' ||
+            attempt.status === 'awaiting_clarification') &&
+            attempt.clarification?.id === control.request.clarification_id &&
+            snapshot.revision === control.request.expected_revision
+            ? 'retry'
+            : 'obsolete'
+    }
     if (attempt.status === 'running') return 'observe'
     if (
         attempt.status === 'awaiting_clarification' &&
