@@ -133,6 +133,9 @@ class AttemptView(StrictModel):
     message: str = Field(min_length=1, max_length=4000)
     clarification: PendingClarification | None = None
     error_code: str | None = None
+    # Public dispatch evidence, computed when taking a snapshot. Acceptance alone
+    # does not own an execution slot and must not be mistaken for active work.
+    continuation_status: Literal["awaiting_dispatch", "active"] | None = None
 
 
 class SubmissionOutcome(StrictModel):

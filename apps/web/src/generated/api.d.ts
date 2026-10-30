@@ -107,6 +107,8 @@ export interface components {
             /** Attempt Id */
             attempt_id: string
             clarification?: components['schemas']['PendingClarification'] | null
+            /** Continuation Status */
+            continuation_status?: ('awaiting_dispatch' | 'active') | null
             /** Error Code */
             error_code?: string | null
             /** Message */
@@ -241,6 +243,11 @@ export interface components {
             message: string
             /** Submission Id */
             submission_id: string
+            /**
+             * Supports Clarification
+             * @default false
+             */
+            supports_clarification?: boolean
         }
         /** ConversationCreated */
         ConversationCreated: {

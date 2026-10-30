@@ -20,7 +20,7 @@ export function ModelSelector({ disabled }: { disabled: boolean }) {
             <DropdownMenuTrigger asChild>
                 <InputGroupButton
                     size="sm"
-                    className="min-w-0 cursor-pointer text-xs"
+                    className="min-w-0 cursor-pointer text-xs transition-colors"
                     aria-label={`Model: ${currentModel.name}`}
                     disabled={disabled}
                 >

@@ -1,3 +1,12 @@
+import {
+    parseLifecycle,
+    parseSnapshotMetadata,
+} from './clarification-contract.ts'
+import type {
+    ClarificationResponse,
+    AnswerRequest,
+    CancelRequest,
+} from './clarification-contract.ts'
 import type { operations } from './generated/api'
 
 type ChatRequest =
@@ -19,15 +28,18 @@ export class RequestError extends Error {
     code: string
     retryable: boolean
     provider_status?: number
+    retryAfter?: number
     constructor(
         message: string,
         code: string,
         retryable: boolean,
         providerStatus?: number,
+        retryAfter?: number,
     ) {
         super(message)
         this.code = code
         this.retryable = retryable
+        this.retryAfter = retryAfter
         this.provider_status = providerStatus
     }
 }
@@ -66,34 +78,52 @@ async function request(
             error?.error.code ?? 'unexpected_response',
             error?.error.retryable ?? false,
             error?.error.provider_status ?? undefined,
+            /^\d+$/.test(response.headers.get('Retry-After') ?? '')
+                ? Number(response.headers.get('Retry-After'))
+                : undefined,
         )
     }
     return data
 }
 
+export function sendMessage(message: string): Promise<ChatResponse>
+export function sendMessage(
+    message: string,
+    handle: Handle | undefined,
+    pending: PendingSubmission | undefined,
+): Promise<ChatResponse | ClarificationResponse>
 export async function sendMessage(
     message: string,
     handle?: Handle,
     pending?: PendingSubmission,
-): Promise<ChatResponse> {
+): Promise<ChatResponse | ClarificationResponse> {
     const body: ChatRequest =
         handle && pending
             ? {
                   message,
+                  supports_clarification: true,
                   conversation_id: handle.conversation_id,
                   submission_id: pending.submission_id,
                   expected_revision: pending.expected_revision,
               }
             : { message, history: [] }
-    const result = parseChatResponse(
-        await request('/api/chat', 'POST', body, handle),
-    )
+    const data = await request('/api/chat', 'POST', body, handle)
+    if (isRecord(data) && 'snapshot' in data) {
+        if (!handle || !pending) throw new Error('Unexpected clarification.')
+        return parseLifecycle(
+            data,
+            handle,
+            pending.submission_id,
+            parseSnapshot,
+        )
+    }
+    const result = parseChatResponse(data)
     if (
         handle &&
         (!result.submission_id ||
             result.conversation_id !== handle.conversation_id ||
             result.submission_id !== pending?.submission_id ||
-            result.revision !== pending.expected_revision + 1 ||
+            (result.revision ?? -1) <= pending.expected_revision ||
             !result.question_at ||
             !result.answer_at)
     )
@@ -119,7 +149,7 @@ export async function createConversation(): Promise<{
 }
 
 export async function getConversation(handle: Handle): Promise<Snapshot> {
-    return parseSnapshot(
+    const snapshot = parseSnapshot(
         await request(
             `/api/conversations/${encodeURIComponent(handle.conversation_id)}`,
             'GET',
@@ -127,6 +157,9 @@ export async function getConversation(handle: Handle): Promise<Snapshot> {
             handle,
         ),
     )
+    if (snapshot.conversation_id !== handle.conversation_id)
+        throw new Error('Unexpected conversation identity.')
+    return snapshot
 }
 
 export async function deleteConversation(handle: Handle): Promise<void> {
@@ -151,7 +184,7 @@ function readTimestamp(value: unknown): string {
     return text
 }
 
-function parseSnapshot(body: unknown): Snapshot {
+export function parseSnapshot(body: unknown): Snapshot {
     if (
         !isRecord(body) ||
         !Array.isArray(body.turns) ||
@@ -190,6 +223,7 @@ function parseSnapshot(body: unknown): Snapshot {
         expires_at: readTimestamp(body.expires_at),
         context_truncated: body.context_truncated,
         retained_from_revision: readRevision(body.retained_from_revision),
+        ...parseSnapshotMetadata(body),
     }
 }
 
@@ -396,4 +430,38 @@ function readTables(value: unknown): TableAttachment[] {
             metadata: { query_truncated: item.metadata.query_truncated },
         }
     })
+}
+
+export async function submitClarification(
+    handle: Handle,
+    body: AnswerRequest,
+): Promise<Snapshot> {
+    return parseLifecycle(
+        await request(
+            `/api/conversations/${encodeURIComponent(handle.conversation_id)}/clarification/answers`,
+            'POST',
+            body,
+            handle,
+        ),
+        handle,
+        body.submission_id,
+        parseSnapshot,
+    ).snapshot
+}
+
+export async function cancelClarification(
+    handle: Handle,
+    body: CancelRequest,
+): Promise<Snapshot> {
+    return parseLifecycle(
+        await request(
+            `/api/conversations/${encodeURIComponent(handle.conversation_id)}/clarification/cancel`,
+            'POST',
+            body,
+            handle,
+        ),
+        handle,
+        body.submission_id,
+        parseSnapshot,
+    ).snapshot
 }

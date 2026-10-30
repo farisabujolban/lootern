@@ -133,14 +133,15 @@ and cancellation, state revisions, and snapshot recovery. The
 transitions, analytical graph boundaries, interrupt/resume, continuation data,
 limits, and restart behavior. The analytical agent can request clarification in
 server-owned conversations only with `LOOTERN_CLARIFICATION_ENABLED=true`.
-This server rollout gate defaults to `false` in application settings and Compose.
-The bundled web client handles completed answers only; explicit enablement
-requires a client that implements the clarification contract. The shared graph
+The server rollout gate defaults to `false` in application settings.
+The bundled web client implements inline questionnaires, explicit validated
+submission, cancellation, and same-tab recovery. Conversation requests opt in
+with `supports_clarification: true`; unsupported clients omit it and cannot pause. The shared graph
 omits the tool and rejects forced calls with recoverable errors while disabled,
 including later rounds. Existing pending controls and cleanup remain available;
 the [rollout contract](conversation-clarification.md#server-rollout-and-client-compatibility)
-defines their behavior. No questionnaire UI is included. The application
-continues to own atomic completed text/table publication.
+defines their behavior. The application continues to own atomic completed
+text/table publication.
 
 ### Table attachments
 
@@ -372,8 +373,11 @@ not identity. This is tab-scoped access for the existing local deployment;
 public hosting still needs its separate authentication/access review.
 
 Keep the handle and capability in tab `sessionStorage` so a same-tab refresh can
-reload the bounded live transcript. This storage contains no transcript and
-adds no cross-device promise. Same-origin scripts can read it, so preserve the
+reload the bounded live transcript. The handle key contains no transcript.
+Separate keys retain unresolved original submissions and clarification drafts,
+frozen controls, and accepted-answer records for same-tab recovery under the
+[clarification contract](conversation-clarification.md#web-submission-and-recovery).
+This adds no cross-device promise. Same-origin scripts can read it, so preserve the
 existing CSP and safe Markdown rendering. Do not put the secret in analytics
 or exception reports. A new tab normally creates another conversation; a copied
 tab may share its capability and must obey the concurrency/revision rules.
@@ -436,7 +440,7 @@ Keep `GET /` and the existing typed error envelope
 | `POST /api/conversations` | Empty JSON object; 201 returns `conversation_id`, creation-only `capability`, `revision: 0`, `expires_at`, and an empty bounded snapshot. No agent/provider call. |
 | `GET /api/conversations/{id}` | Capability required; 200 returns ID, revision, expiry, retained completed turns, `context_truncated`, and `retained_from_revision`. Never expose private checkpoint state. |
 | `DELETE /api/conversations/{id}` | Capability required; 204 invalidates the conversation, including an active attempt, and cleans up committed checkpoints. |
-| `POST /api/chat` in conversation mode | `message`, `conversation_id`, UUID `submission_id`, nonnegative `expected_revision`; capability required. Accept omitted or empty `history` only for compatibility. Reject all nonempty history and extra fields. |
+| `POST /api/chat` in conversation mode | `message`, `conversation_id`, UUID `submission_id`, nonnegative `expected_revision`, optional boolean `supports_clarification` defaulting to false; capability required. Accept omitted or empty `history` only for compatibility. Reject all nonempty history and extra fields. |
 
 A successful chat response adds `conversation_id`, `submission_id`, new
 `revision`, server question/answer timestamps, and retention metadata to the
@@ -482,7 +486,7 @@ pending question with its stable submission ID, then replace it with the
 committed server turn. A timeout leaves it unresolved until retry or GET
 reconciles it. Use IDs/revisions to avoid duplicate bubbles. Preserve drafts
 and earlier completed turns on errors. Refresh restores only the bounded live
-snapshot; reset and unavailable responses clear the handle and explain the
+snapshot and reconciles locally retained unresolved submissions; reset and unavailable responses clear the handle and explain the
 boundary. Replace the current "independent questions" copy only when memory
 mode is active. Display the context-retention notice when old turns are dropped.
 

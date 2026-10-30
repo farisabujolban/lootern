@@ -84,7 +84,7 @@ test('restores only the server snapshot after same-tab refresh', async () => {
     )
 })
 
-test('a lost response retries the same submission and reconciles one completed bubble', async () => {
+test('a lost response reconciles one completed bubble without resubmitting', async () => {
     let committed: typeof saved | undefined
     const submissions: string[] = []
     fetchMock.mockImplementation(async (path, options) => {
@@ -119,11 +119,8 @@ test('a lost response retries the same submission and reconciles one completed b
     await screen.findByRole('button', { name: 'Reset chat' })
     edit('Which table?')
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
-    await screen.findByText(/Lost response/)
-    await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     await screen.findByText('Remembered table.')
-    expect(submissions).toHaveLength(2)
-    expect(submissions[1]).toBe(submissions[0])
+    expect(submissions).toHaveLength(1)
     expect(screen.getAllByText('Which table?')).toHaveLength(1)
     expect(screen.getAllByRole('article', { name: 'Answer' })).toHaveLength(1)
 })
@@ -305,4 +302,47 @@ test('refresh accepts lifecycle revision gaps between completed turns', async ()
     expect(await screen.findByText('The completed comparison.')).toBeVisible()
     expect(screen.getByText('Remembered table.')).toBeVisible()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('a rejected new question keeps its draft when reconciliation returns the previous completed attempt', async () => {
+    sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+    const previous = {
+        ...saved,
+        attempt: {
+            attempt_id: 'attempt',
+            submission_id: 'submission',
+            request_id: 'original',
+            status: 'completed',
+            message: 'Which table?',
+            clarification: null,
+        },
+    }
+    fetchMock.mockImplementation((_path, options) =>
+        Promise.resolve(
+            options?.method === 'POST'
+                ? Response.json(
+                      {
+                          request_id: 'rate',
+                          error: {
+                              code: 'rate_limited',
+                              message: 'Try later.',
+                              retryable: true,
+                          },
+                      },
+                      { status: 429 },
+                  )
+                : Response.json(previous),
+        ),
+    )
+    render(<App />)
+    await screen.findByText('Remembered table.')
+    edit('And its columns?')
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try later.')
+    expect(
+        EditorView.findFromDOM(
+            screen.getByRole('textbox', { name: 'Your question' }),
+        )!.state.doc.toString(),
+    ).toBe('And its columns?')
+    expect(screen.getByText('Remembered table.')).toBeVisible()
 })

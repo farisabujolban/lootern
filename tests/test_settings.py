@@ -96,12 +96,14 @@ def test_constructor_uses_default_model() -> None:
     assert settings.model == DEFAULT_MODEL
 
 
-def test_clarification_rollout_defaults_are_disabled() -> None:
+def test_clarification_rollout_is_enabled_only_for_supported_web_deployment() -> None:
     root = Path(__file__).resolve().parents[1]
     assert not Settings(reader_password=SecretStr("reader")).clarification_enabled
-    assert "LOOTERN_CLARIFICATION_ENABLED=false" in (root / ".env.example").read_text()
     assert (
-        "LOOTERN_CLARIFICATION_ENABLED: ${LOOTERN_CLARIFICATION_ENABLED:-false}"
+        "\n# LOOTERN_CLARIFICATION_ENABLED=false" in (root / ".env.example").read_text()
+    )
+    assert (
+        "LOOTERN_CLARIFICATION_ENABLED: ${LOOTERN_CLARIFICATION_ENABLED:-true}"
         in (root / "compose.yaml").read_text()
     )
 

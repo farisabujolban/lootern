@@ -177,6 +177,7 @@ async def send(client, identifier, message="Compare games on my platform", revis
             "submission_id": str(uuid4()),
             "expected_revision": revision,
             "message": message,
+            "supports_clarification": True,
         },
     )
 
@@ -234,6 +235,7 @@ async def test_concurrent_answer_replays_before_continuation_starts(
         assert duplicate.status_code == 200, duplicate.text
         snapshot = duplicate.json()["snapshot"]
         assert snapshot["attempt"]["status"] == "running"
+        assert snapshot["attempt"]["continuation_status"] == "active"
         assert snapshot["revision"] == body.expected_revision + 1
         assert snapshot["turns"] == []
         assert model.calls == 1 and app.state.admission.active_runs == 1
@@ -586,6 +588,10 @@ async def test_waiting_does_not_spend_active_time_and_admission_retry_is_safe(to
             response = await respond(client, identifier, body)
         assert response.status_code == 429 and entry.attempt.view.status == "running"
         assert model.calls == 1 and not entry.busy
+        recovery = (await client.get(f"/api/conversations/{identifier}")).json()
+        assert recovery["attempt"]["continuation_status"] == "awaiting_dispatch"
+        assert recovery["outcomes"][0]["submission_id"] == body.submission_id
+        assert "checkpoint" not in json.dumps(recovery)
         response = await respond(client, identifier, body)
         assert response.status_code == 200 and model.calls == 3
         assert entry.attempt.view.status == "completed"
@@ -1001,11 +1007,14 @@ async def test_rollout_with_real_http_shapes_and_current_web_parser(tools, enabl
         )
         browser = json.loads(parsed.stdout)
         if enabled:
-            # Reproduce the reported mismatch without implementing questionnaire UI.
-            assert browser["chat"] == {
-                "error": "The server returned an unexpected response."
-            }
-            assert "attempt" not in browser["snapshot"]
+            assert (
+                browser["chat"]["snapshot"]["attempt"]["status"]
+                == "awaiting_clarification"
+            )
+            assert (
+                browser["snapshot"]["attempt"]["clarification"]
+                == snapshot.json()["attempt"]["clarification"]
+            )
         else:
             assert browser["chat"]["answer"] == response.json()["answer"]
             assert browser["chat"]["tables"] == response.json()["tables"]
@@ -1172,3 +1181,37 @@ async def test_schema_only_conversations_ignore_clarification_rollout(
         assert response.json()["revision"] == 1
         assert not response.json()["tables"]
     await app.state.conversations.close()
+
+
+@pytest.mark.parametrize("supported", [False, None])
+async def test_unsupported_clients_cannot_pause_even_when_deployment_enables_clarification(
+    tools, supported
+):
+    model = GraphModel(
+        script=[
+            ask(),
+            AIMessage(content="", tool_calls=[call("get_database_schema")]),
+            AIMessage(content="Done with stated assumptions."),
+        ]
+    )
+    _app, store, identifier, client = await session(model)
+    try:
+        body = {
+            "conversation_id": identifier,
+            "submission_id": str(uuid4()),
+            "expected_revision": 0,
+            "message": "Describe the schema",
+        }
+        if supported is not None:
+            body["supports_clarification"] = supported
+        response = await client.post("/api/chat", json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["answer"] == "Done with stated assumptions."
+        assert all("ask_clarification" not in names for names in model.tool_names)
+        assert (
+            store.snapshot(identifier, store.entries[identifier]).attempt.status
+            == "completed"
+        )
+    finally:
+        await client.aclose()
+        await store.close()

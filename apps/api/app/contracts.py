@@ -58,6 +58,7 @@ class StatelessChatRequest(BaseChatRequest):
 
 
 class ConversationChatRequest(BaseChatRequest):
+    supports_clarification: bool = False
     conversation_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
     submission_id: str = Field(
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
