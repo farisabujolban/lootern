@@ -130,9 +130,10 @@ outside scope.
 The backend now supports a bounded pending attempt, typed clarification answers
 and cancellation, state revisions, and snapshot recovery. The
 [clarification lifecycle contract](conversation-clarification.md) owns these
-transitions, continuation data, limits, and restart behavior. Production agents
-cannot request clarification yet; no real graph interrupt or questionnaire UI
-is included. Completed text/table publication still uses the existing wrapper.
+transitions, analytical graph boundaries, interrupt/resume, continuation data,
+limits, and restart behavior. The analytical agent can request clarification in
+server-owned conversations. No questionnaire UI is included. The application
+continues to own atomic completed text/table publication.
 
 ### Table attachments
 
@@ -148,7 +149,8 @@ and timezone conversions. Numbers outside JavaScript's safe numeric range are
 rejected to avoid silently changing values in the browser.
 
 [ResultRegistry](../../apps/api/app/table_attachments.py) belongs to one request's
-`ToolBudget`. Successful search and SQL dispatch retain one validated copy of the
+`ToolBudget`. Clarification checkpoints retain a JSON snapshot of its source rows
+and selections across execution slices; see the [replay contract](conversation-clarification.md#analytical-graph-and-replay-boundaries). Successful search and SQL dispatch retain one validated copy of the
 returned scalar data. The model receives the analytical data and a typed
 `metadata.table_result` reference containing `result_id` and ordered selectable
 `columns`, each with `key` and `label`. Search uses Game field keys. SQL uses
@@ -303,30 +305,28 @@ that state and keeps an unsent draft. It cannot supply prior assistant text,
 system messages, tool messages, checkpoint IDs, or LangGraph configuration.
 The provider receives server-selected context and fresh tool results.
 
-Use one application-scoped `InMemorySaver` and a small compiled LangGraph
-`StateGraph` around the existing LangChain agents. The graph has one turn node,
-which invokes either the schema agent or the analytical loop and returns a
-validated completed turn. Its state contains bounded user/assistant pairs and
-the corresponding display records with limitations, tool activity, and server
-timestamps. Keep credentials, live connections, locks, budgets, and service
-objects outside checkpoint state. Use replacement-valued bounded turn lists in
-the wrapper state, rather than an append reducer that can re-add seeded history.
-Do not checkpoint raw database results or
-intermediate model/tool exchanges in this initial design.
+Use one application-scoped bounded `InMemorySaver`. The schema-only path keeps
+its completed-turn `StateGraph` wrapper around `create_agent`. The analytical
+path refactors the existing bounded LangChain loop into separate context,
+model, tool, interrupt, and validation nodes. Its
+[clarification design](conversation-clarification.md#analytical-graph-and-replay-boundaries)
+owns the graph, transcript retention, and replay boundaries. Both paths reuse
+the same tool policies and application publication boundary. ADR 005's framework
+decision remains intact.
 
-The schema agent continues using `create_agent`; the analytical agent continues
-using LangChain model bindings and its manual tool dispatch. The wrapper adds
-conversation state, not a replacement tool orchestrator. Attaching a saver only
-to the schema `create_agent` would leave the analytical path stateless. Migrating
-both paths to a new autonomous loop would add policy regression risk without
-being necessary for chat memory. ADR 005's framework decision remains intact.
+Completed checkpoints contain bounded user/assistant pairs and display records
+with limitations, activity, and timestamps. Analytical attempts additionally
+checkpoint their unfinished transcript, bounded source rows and table selections,
+questionnaire, and cumulative counters so clarification resumes completed work.
+Keep credentials, live connections, locks, deadlines, and service objects outside
+checkpoint state. Replacement-valued state avoids re-adding seeded history.
 
 LangGraph can save input checkpoints before a node succeeds. Therefore, do not
 use the latest checkpoint as the committed conversation by default. The server
 registry maps a public conversation ID to a private committed thread/config.
 For each accepted submission, allocate a fresh private attempt thread, seed it
 from the committed bounded state, and append the new question once. After the
-turn node succeeds, await checkpoint completion, verify no pending nodes or
+agent produces a completed candidate, await checkpoint completion, verify no pending nodes or
 interrupts, validate the entire response, and atomically publish the new config,
 revision, and submission outcome under the conversation lock. Only then return
 HTTP 200. Delete the superseded thread, including its historical checkpoints,
@@ -512,9 +512,11 @@ cannot publish after cancellation. Bounded model-call retries use the same
 submission and retain completed tool work, as specified below. Automatic model
 attempts and manual new submissions may incur additional provider charges.
 
-On timeout, invalid result, tool/provider exception, interruption, cancellation,
-or checkpoint write/capacity failure, leave the committed config and revision
-unchanged. Await task termination, then delete every checkpoint/write/blob for
+On timeout, invalid result, tool/provider exception, cancellation, or checkpoint
+write/capacity failure, preserve committed history. Clarification lifecycle
+revisions follow their [own contract](conversation-clarification.md#transitions-publication-and-cleanup). A legitimate clarification interrupt retains its private
+checkpoint and returns a pending snapshot. For terminal failure, await task
+termination, then delete every checkpoint/write/blob for
 the private attempt thread. Never resume a failed attempt with `invoke(None)`
 or pass its pending tool calls into a new run. An HTTP response can be lost
 after publication; deduplication recovers it. Conversely, a checkpoint can exist

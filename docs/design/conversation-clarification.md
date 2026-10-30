@@ -1,229 +1,258 @@
 # Conversation clarification lifecycle
 
-The existing process-local `Conversations` registry now reserves an unfinished
-attempt while it waits for clarification. Completed history still comes only
-from the wrapper's validated, privately staged turn publication. The schema and
-analytical agents cannot request clarification yet. There is no clarification
-tool, real LangGraph interrupt, context-preparation node, questionnaire, durable
-storage, or background continuation worker in this change.
+The analytical agent exposes `ask_clarification` in server-owned conversations.
+It pauses a logical request with a real LangGraph interrupt and continues the
+unfinished model/tool transcript after validated answers arrive. The application
+still owns access, admission, lifecycle transitions, and atomic publication of
+completed text and tables. The schema-only agent and stateless analytical requests
+remain supported. There is no questionnaire UI or background continuation worker.
 
 The [chat design](chat-application.md#chat-contract-and-conversation-state) owns
-the shared access, admission, checkpoint, and completed-response rules.
+shared HTTP, access, admission, and completed-response rules.
 [ADR 014](../decisions/014-server-owned-conversation-checkpoints.md) remains the
-storage decision. This document owns the added backend lifecycle contract.
+process-local storage decision. This document owns clarification and replay.
 
-## Requests and recoverable responses
+## Analytical graph and replay boundaries
 
-[clarification.py](../../apps/api/app/clarification.py) defines strict Pydantic
-contracts. All control requests require the conversation's bearer capability,
-`conversation_id`, server-issued `clarification_id`, a new UUID `submission_id`,
-and nonnegative `expected_revision`. The URL and body conversation must agree.
-Authorization runs before pending-state access. Unknown conversations, incorrect
-capabilities, expired conversations, and lost state after restart share the
-existing non-retryable 404 `conversation_unavailable` response.
+[analytical_agent.py](../../apps/api/app/analytical_agent.py) refactors the existing
+bounded analytical loop into five nodes. It does not wrap a second analytical
+loop around the old one.
 
-| Operation                                            | Result                                                                                                                                                         |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/conversations/{id}/clarification/answers` | Validate every answer against the exact pending payload, atomically accept, and return `ClarificationResponse`.                                                |
-| `POST /api/conversations/{id}/clarification/cancel`  | Atomically invalidate a waiting or resumed attempt identified by its latest clarification and return `ClarificationResponse`.                                  |
-| `GET /api/conversations/{id}`                        | Existing completed turns plus `attempt` and bounded control-request `outcomes`.                                                                                |
-| `DELETE /api/conversations/{id}`                     | Invalidate the capability and attempt immediately, then reclaim committed checkpoints. Allowed during execution, including resumed execution.                  |
-| `POST /api/chat`                                     | Existing `ChatResponse` for completion; `ClarificationResponse` if the internal seam suspends. Ordinary production agents still return only completed answers. |
+```mermaid
+flowchart TD
+    Start --> Prepare[prepare_context]
+    Prepare -->|no remaining calls| Model[model_decision]
+    Prepare -->|remaining calls| Tool[execute_tool]
+    Model -->|tool calls| Tool
+    Model -->|text candidate| Validate[validate_response]
+    Tool -->|next ordinary call| Tool
+    Tool -->|batch finished| Model
+    Tool -->|questionnaire checkpointed| Clarify[clarification: interrupt]
+    Clarify -->|accepted answers as original tool result| Prepare
+    Validate -->|recalled price needs repair| Model
+    Validate -->|validated candidate| Finish[Application stages completed checkpoint]
+    Finish --> Publish[Revalidate lease and atomically publish]
+```
 
-`ClarificationResponse` contains the responding HTTP request ID, conversation
-and operation submission IDs, current revision, and a full snapshot. Its
-`snapshot` property distinguishes it from a completed response with `answer`.
-Pending snapshots expose the original message, logical attempt ID, original
-submission/request IDs, status, questions, round, and expiration. They exclude
-accepted answer contents, retained evidence, private checkpoint references,
-execution resources, and pending attachments. Terminal attempt metadata includes
-an error code where applicable. Completed turns retain the original chat
-submission ID, message, and question timestamp. The final response request ID
-identifies the execution that produced the answer.
+| Boundary | Work and retained progress |
+| --- | --- |
+| `prepare_context` | Deterministically replace typed derived context. No model or database work. Run initially and after every accepted clarification. |
+| `model_decision` | One model stage using existing provider retry handling. Save the AI message and ordered tool-call batch before dispatch. |
+| `execute_tool` | One ordinary tool call per checkpoint, or validation/reservation of one clarification call. Preserve structured errors, result references, source rows, table selections, and the batch cursor. |
+| `clarification` | Call `interrupt()` with the exact questionnaire already in checkpoint state. On resume, validate the supplied identity and answers again and append one `ToolMessage` with the original call ID. |
+| `validate_response` | Reuse grounding/text validation and recalled-price repair. Validate limitations, public activity, table sizes and shapes, and attachment acknowledgments before returning a completed candidate. |
 
-An answer response means acceptance, not execution completion. Acceptance starts
-no task and acquires no global execution slot. A future graph dispatcher must
-call the internal continuation seam using fresh request execution resources.
-This is safe to expose now because production agents have no suspension path.
-There is no production mechanism for generating pending questions in this step.
+Calls in one model response execute sequentially in provider order. For
+`search_games`, `display_table`, `ask_clarification`, `execute_sql`, the first two
+calls finish and checkpoint before the interrupt. SQL remains queued until the
+answers become the clarification call's result. A second clarification in the
+same batch gets its own questionnaire and pause when its cursor is reached.
+Every completed call gets its corresponding result. No model decision occurs
+with an unfinished batch. Fatal errors terminate the attempt without publishing
+an incomplete transcript; recoverable tool errors remain available for repair.
 
-Every response retains the existing error envelope and `Cache-Control: no-store`.
-`revision_conflict` includes `current_revision`. `clarification_conflict`,
-`clarification_pending`, and `conversation_busy` tell the caller to refresh,
-answer, cancel, or wait for active-request teardown. No request waits for a
-conflicting conversation submission. Capacity rejection leaves the logical
-attempt recoverable through GET, retry, or reset.
+Conversation runs use `durability="sync"` with the existing `BoundedSaver`.
+Normal clarification resume restarts only `clarification`. There are no model
+calls, queries, attachment selections, identity generation, or budget
+reservations before its interrupt. Previously completed nodes do not replay.
+Restoring table source data and saved selections validates/copies JSON data; it
+does not rerun queries or recreate selected attachments. Identical display
+selections retain their existing stable IDs.
 
-## Questions, answers, and identity
+Stateless analytical execution uses the same graph without a saver and omits
+`durability`. Asking for clarification there produces a recoverable
+`invalid_arguments` result explaining that a server-owned conversation is
+required. The agent can finish with stated assumptions within its remaining
+budget. The schema-only path keeps its existing completed-turn wrapper.
 
-Each pending payload has a fresh server UUID. Question and choice IDs remain
-stable within that payload. IDs may repeat in a later round, but the new
-clarification UUID and revision prevent old questions from becoming valid again.
-IDs never authorize access.
+## Context preparation and state
 
-Questions specify `single_choice`, `multiple_choice`, or `freeform`, a required
-flag, and an explicit `allow_skip` flag. Required questions cannot permit skip.
-Single choice requires exactly one permitted choice ID. Multiple choice has
-explicit minimum and maximum selection counts. Duplicate or foreign choice IDs,
-foreign or repeated question IDs, text attached to choices, and choices attached
-to text are invalid. Freeform answers must be nonblank and respect the exact
-question's `max_freeform_chars`. Limits count Python Unicode code points, while
-payload retention separately limits UTF-8 bytes.
+`AnalyticalState` separates the original request, committed history, accepted
+clarifications, current model/tool messages, successful evidence-call references,
+result registry snapshots, pending questionnaire, cursor, and counters.
+`prepare_context` returns explicit typed updates to `PreparedContext`. Repeating
+it replaces derived data instead of appending messages or answers.
 
-Optional questions may be omitted. An explicit `{question_id, skipped: true}`
-is valid only when `allow_skip` is true and contains neither text nor choices.
-Empty answers are not an implicit skip. Omission and explicit skip remain
-distinguishable in the accepted answer contract.
+Committed history uses whole pairs within 20,000 characters, also subject to the
+conversation's configured retention limits. It supplies references, not fresh
+game evidence. The current question appears once in the unfinished transcript.
+Accepted answers appear once as their original clarification tool results with
+`source="user_clarification"`, exact questions, and validated answers. They are
+user input, not privileged instructions or database evidence. Derived context
+lists their identities and the evidence-call identities instead of copying the
+payloads into a second set of messages. The model input combines this bounded
+history with the retained transcript. It never reconstructs the unfinished
+attempt solely from committed turns.
 
-Invalid answers return 422 `invalid_clarification_answers`. They change no
-revision, question, accepted answer, or duplicate record. A corrected request
-may reuse its rejected submission ID. Once accepted, that ID identifies the
-entire request, including operation, conversation, clarification, expected
-revision, ordered answers, and ordered selections. Object keys are canonicalized
-before hashing; list order remains significant. Reuse with different content,
-or reuse across chat/answer/cancellation operations, returns 409
-`submission_conflict` while its identity record is retained.
+The transcript includes completed tool results and pending calls. Preparation
+rejects a transcript above 1 MiB instead of dropping evidence or orphaning tool
+results. Production model/tool ceilings and envelope limits normally impose a
+lower bound. A paused attempt's latest serialized graph state, private attempt,
+and accepted answers must together fit the existing 64 KiB attempt limit.
+Every historical checkpoint, pending write, and blob also counts against the
+32 MiB global saver limit. Large retained queries can therefore prevent a
+clarification pause with `conversation_capacity` rather than silently losing rows.
 
-A matching accepted control request returns a fresh response with the current
-snapshot, without accepting again or invoking a runner. `outcomes` associates
-the submitted ID with its attempt, original chat submission ID, operation, acceptance revision, and latest
-status. A caller that loses either an acceptance or completion response can GET
-or replay the same request. Completed content is available in retained turns;
-normal whole-turn trimming can eventually remove that content. A duplicate
-original chat request while its attempt waits or has accepted answers also
-returns the current lifecycle snapshot. Existing latest-completed and failed
-chat replay contracts remain in place.
+Only serializable data enters checkpoint state. Each execution slice creates a
+fresh `AnalyticalTurn`, `ToolBudget`, retry controller, model bindings, deadline,
+and lifecycle callback. Registry snapshots contain validated source rows and
+selected attachments, not a live registry. Tasks, services, bearer capabilities,
+connections, and callable dependencies are never retained in graph state.
+Database tools continue to close connections per call. The request releases its
+physical execution slot and all request-local dependencies while waiting.
 
-## Transitions and revisions
+## Requests, identity, and resume
 
-`Entry.busy` continues to protect a live request through execution and teardown.
-`Entry.attempt` is the logical reservation. Its active statuses prevent another
-chat submission even when `busy` is false. There is one publication path and
-one active attempt per conversation.
+[clarification.py](../../apps/api/app/clarification.py) defines strict contracts.
+All control requests require the conversation bearer capability, matching URL
+and body `conversation_id`, server-issued `clarification_id`, new UUID
+`submission_id`, and `expected_revision`. Authorization precedes pending-state
+access. Unknown IDs, incorrect capabilities, expired conversations, and state
+lost after restart share non-retryable 404 `conversation_unavailable`.
 
-| Transition                                                       | Revision change | Effect                                                                                             |
-| ---------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------- |
-| Idle or terminal to running                                      | None            | Reserve the original message and submission; do not alter completed history.                       |
-| Running to awaiting clarification                                | +1              | Install a new clarification UUID, bounded continuation, and waiting deadline.                      |
-| Awaiting clarification to running                                | +1              | Accept answers once, rotate the execution lease, retain the original logical request.              |
-| Running to completed                                             | +1              | Use the existing validated checkpoint publication boundary; append one completed pair.             |
-| Waiting or resumed running to cancelled                          | +1              | Invalidate the lease and discard pending data; preserve committed history.                         |
-| Awaiting clarification to expired                                | +1              | Expire at the waiting deadline and discard pending data; preserve committed history for retrieval. |
-| Clarification attempt to failed                                  | +1              | Invalidate pending state and keep a safe failure code/outcome.                                     |
-| Ordinary attempt to failed before any clarification              | None            | Preserve the existing failed-turn revision and replay behavior.                                    |
-| Reset or whole-conversation expiration                           | Handle removed  | Invalidate the capability and attempt; new conversations have new identities.                      |
-| Invalid/conflicting request, read, duplicate, execution teardown | None            | Do not revive questions or consume another execution.                                              |
+| Operation | Result |
+| --- | --- |
+| `POST /api/chat` | `ChatResponse` after completion, or `ClarificationResponse` with the pending questionnaire. |
+| `POST /api/conversations/{id}/clarification/answers` | Atomically validate/accept answers, reacquire a run slot, and synchronously dispatch the eligible checkpoint. Return `ClarificationResponse` with the resulting snapshot, including a later questionnaire or completed turn. |
+| `POST /api/conversations/{id}/clarification/cancel` | Invalidate the waiting or resumed attempt and return its lifecycle snapshot. |
+| `GET /api/conversations/{id}` | Committed turns, pending/terminal attempt metadata, and bounded control outcomes. |
+| `DELETE /api/conversations/{id}` | Immediately invalidate the capability and attempt, then reclaim owned checkpoints. |
 
-Revision is a state version, not a count of completed pairs. Completed turn
-revisions strictly increase but may have gaps. Truncation tracks actual dropped
-history, independently of lifecycle revisions. The frontend transport accepts
-increasing retained turn revisions bounded by the snapshot revision. No new UI
-flow is introduced.
+`ClarificationInput` uses the backend question contract, with 1 to 8 questions,
+unique IDs, bounded text/choices, and a 15 KiB tool-input ceiling that leaves
+room for the server's 16 KiB pending payload. The model cannot supply a
+clarification UUID, checkpoint/thread ID, revision, round, or expiration.
+`execute_tool` creates those server fields and checkpoints them before routing
+to `clarification`. The lifecycle adopts that same payload after the interrupt;
+resume never regenerates its identity or contents.
 
-Mutations run without awaits on the application's single event loop. The
-compare/validate/accept operation completes before a contender can mutate the
-entry. Concurrent valid answers accept exactly one. Answer versus cancellation
-with the same revision accepts one and rejects the other as stale. Expiration
-is checked before acceptance using monotonic time; at the deadline, expiration
-wins. Acceptance before the deadline removes the waiting deadline, so a resumed
-attempt no longer expires as waiting. Cancellation after acceptance requires
-the current revision and latest clarification ID.
+Each question is `single_choice`, `multiple_choice`, or `freeform`. Required
+questions cannot allow skip. Choice questions require unique permitted IDs and
+explicit valid selection bounds. Freeform answers need nonblank text within the
+question's character limit. Foreign/duplicate question or choice IDs, text on a
+choice answer, and choices on a text answer are invalid. Optional questions may
+be omitted; explicit skip requires `allow_skip` and no answer content.
 
-Each execution captures the attempt object and its lease. Immediately before
-suspension or publication, the store verifies entry ownership, lease, running
-status, shutdown state, and absolute lifetime. Reset and cancellation change the
-lease or remove the entry before any cleanup awaits. An invalidated execution
-can finish internally but cannot publish text, tables, or another clarification.
-It keeps its physical execution slot until bounded execution and teardown end.
-No replacement attempt can start through a still-busy entry. Different
-conversations retain the existing independent execution behavior.
+Invalid answers return 422 without changing pending data or reserving the
+submission ID. Corrected answers may reuse that rejected ID. Accepted IDs bind
+the full request fingerprint, including ordered answers/selections. Changed
+content or reuse across operations returns 409 `submission_conflict`. Exact
+replays return the latest snapshot without accepting answers again.
 
-## Continuation and execution resources
+Acceptance starts no detached task. If process admission rejects dispatch,
+accepted answers remain reserved and retrying the same answer request can
+reacquire admission. A duplicate during active execution returns the running
+snapshot. A duplicate after completion or failure returns the terminal snapshot
+and never restarts execution. GET also recovers outcomes after response loss.
+The original chat message, submission ID, and question timestamp remain attached
+to the eventual completed turn.
 
-The typed `Attempt` contract in
-[conversations.py](../../apps/api/app/conversations.py) retains the original
-submission, request ID, message, expected revision, question timestamp, accepted
-answers keyed by clarification UUID, round, deadline, and publication lease.
-Its strict, JSON-only `Continuation` contains a version, execution progress,
-retained evidence, pending attachment references, remaining active time,
-model/tool allocations, work units, and a reserved private checkpoint reference.
-Only validated data crosses this boundary. Callables, tasks, services, database
-connections, locks, and live budgets are not accepted continuation values.
+[conversations.py](../../apps/api/app/conversations.py) owns a private pending
+thread separately from the committed thread. Dispatch checks entry ownership,
+status, conversation expiration, lease, cleanup/admission eligibility, exact
+pending payload, accepted identity, and the checkpoint's `clarification` next
+node before passing `Command(resume=...)` on that server-owned thread. The
+client never chooses a checkpoint. The clarification node revalidates answers
+against the saved questionnaire. Interrupt control flow propagates through
+model retries and generic service handlers rather than becoming a tool error.
 
-The deterministic seam is a `TurnRunner` returning `ClarificationPause` instead
-of `ChatResponse`, followed by `control` and `continue_attempt`. The latter
-receives a fresh caller-supplied runner and passes it a deep copy of the attempt
-plus committed history. It rejects duplicate or competing continuations and
-retains neither the runner nor its request context after return. Callers own
-fresh execution admission and teardown. It does not rerun the original message
-as a new logical submission.
+## Transitions, publication, and cleanup
 
-Continuation dispatch also rejects closed admission or a checkpoint cleanup
-backlog with `conversation_capacity` before reserving execution or starting the
-runner. Rejection preserves the accepted answers, revision, and completed
-history so the attempt can be retried when admission is available.
+| Transition | Revision | Effect |
+| --- | --- | --- |
+| Idle/terminal to running | Unchanged | Reserve original message and submission. |
+| Running to awaiting clarification | +1 | Install the checkpointed questionnaire and waiting deadline. |
+| Awaiting clarification to running | +1 | Accept answers once, remove waiting deadline, and rotate execution lease. |
+| Running to completed | +1 | Publish one validated completed turn. |
+| Waiting/resumed running to cancelled | +1 | Invalidate lease and discard pending data; preserve committed history. |
+| Awaiting clarification to expired | +1 | Discard questions, answers, evidence, and selections. |
+| Clarification attempt to failed | +1 | Discard pending state and retain safe error/outcome metadata. |
+| Ordinary attempt to failed | Unchanged | Preserve existing failed-submission replay semantics. |
+| Reset or whole-conversation expiration | Handle removed | Invalidate capability and all owned work. |
+| Invalid/conflicting request, duplicate, read, teardown | Unchanged | Never revive pending work. |
 
-This step deletes the transient wrapper thread after suspension, including
-input checkpoints, versions, writes, and blobs. Existing committed threads stay
-unchanged. `checkpoint_reference` must be null until the next step registers
-checkpoint ownership, restoration, and cleanup. Rejecting non-null references
-prevents this contract from implying interrupt-safe graph resumption today.
-The next graph adapter must enforce its reported budgets and connect the
-accepted data to actual graph progress. Pending attachment references are
-private bounded data only; no partial answer or pending attachment enters the
-completed transcript.
+`Entry.busy` protects live execution and teardown. The active logical attempt
+also blocks another chat while waiting. Control acceptance is a no-await
+compare/validate/mutate operation on the single event loop. Expiration is
+checked before acceptance; at the waiting deadline, expiration wins. Reads and
+duplicate requests extend neither waiting nor conversation lifetime.
 
-## Bounds, expiration, cleanup, and restart
+Every execution captures the attempt and lease. Cancellation/reset invalidates
+these before cleanup awaits. Rechecks after graph execution and after staging
+the completed checkpoint fence late results. Final validation produces only a
+candidate. The application reads back and validates the completed checkpoint,
+then atomically updates committed history, revision, and replay outcome while
+the lease is still current. Pending attachments remain private until this
+publication succeeds. Completion deletes the analytical attempt thread and
+keeps only the bounded completed-turn checkpoint. The next completed request
+deletes its superseded committed thread.
 
-| Retained resource or work   | Ceiling                                                                                                                                                                                                                                                                                                  |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Clarification rounds        | 3 per logical attempt; therefore at most 4 execution slices.                                                                                                                                                                                                                                             |
-| Questions and choices       | 8 questions, 12 choices per choice question; IDs at most 64 ASCII characters.                                                                                                                                                                                                                            |
-| Question and choice text    | 1,000 and 200 characters respectively.                                                                                                                                                                                                                                                                   |
-| Answers                     | 8 answer records, 12 selections each, freeform at most 4,000 characters and subject to the lower question limit.                                                                                                                                                                                         |
-| Pending clarification       | 16 KiB serialized UTF-8 JSON.                                                                                                                                                                                                                                                                            |
-| Continuation                | 32 KiB JSON, at most 32 evidence items and 8 pending attachment references.                                                                                                                                                                                                                              |
-| Entire retained attempt     | 64 KiB across public attempt data, continuation, and accumulated accepted answers. Reject oversized answers while leaving questions correctable.                                                                                                                                                         |
-| Cumulative active execution | 90 seconds across execution slices; each slice also honors the existing request deadline. Human waiting does not consume this budget.                                                                                                                                                                    |
-| Cumulative model/tool work  | Reserve each slice's existing hard ceilings of 10 model stages and 8 tool calls, without refund on pause. At most 40 model stages and 32 tool calls across four slices. Existing two-retry-per-slice policy bounds physical model calls to 48. Continuations cannot replenish allocations or work units. |
-| Additional work units       | At most 64, decrement on each suspension; the round bound further limits execution slices.                                                                                                                                                                                                               |
-| Waiting                     | 600 seconds per pending round, independently of active execution time. Whole-conversation idle and lifetime limits still apply.                                                                                                                                                                          |
-| Control identity records    | At most 32 per conversation. Keep active-attempt records even past their TTL; otherwise prune 1,800 seconds after acceptance. Reject new controls at capacity rather than evict live records. Reset remains available.                                                                                   |
+Cancellation, expiration, reset, failure, and shutdown remove pending graph
+storage, writes, blobs, answers, result rows, and table selections. Synchronous
+lifecycle invalidation queues checkpoint deletion in the existing cleanup
+backlog; HTTP cancellation flushes it when idle, and the collector retries it.
+An invalidated live runner may still finish internally, but retains its physical
+slot through teardown and cannot publish. Its final cleanup deletes any late
+checkpoint writes again. Cleanup failure blocks capacity admission until deletion
+succeeds. Committed history survives failures and clarification cancellation.
 
-The existing 64-conversation, 10-turn, 20,000-character context, 256 KiB display,
-32 MiB global checkpoint, 16 failed-chat-record, idle/lifetime, and 60-second
-sweeper bounds continue to apply. New limits are internal `MemoryLimits` defaults;
-this step adds no environment settings. The retained-attempt ceiling adds at
-most 4 MiB of serialized pending data across 64 conversations, excluding Python
-object overhead. The previous deployment RSS measurement does not measure this
-new synthetic pending workload.
+## Budgets and deployment limits
 
-Waiting expiration drops questions, answers, evidence, attachment references,
-and continuation data before reporting `expired`. Failure and cancellation do
-the same. Completion retains only the completed response and safe outcome
-metadata. A new attempt replaces the terminal attempt summary. Sweeping removes
-whole expired conversations and prunes expired control receipts. Cleanup failures
-use the existing checkpoint cleanup backlog and block further capacity admission
-until deletion succeeds. Reads and duplicate replays extend neither waiting
-expiration nor conversation lifetime. Only completed publication refreshes idle
-time. An accepted but undispatched continuation remains reserved until it is
-continued, cancelled, reset, or the conversation expires.
+The production analytical graph retains these limits across the logical request:
 
-Duplicate protection lasts only while its bounded records remain. After record
-expiry, old requests still cannot resume an invalidated clarification because
-IDs, revisions, and attempt ownership no longer match. After the retention
-window, clients must not deliberately recycle a submission ID with new content.
+| Resource | Ceiling |
+| --- | --- |
+| Model stages | Configured `AGENT_MODEL_CALLS`, at most 10 total, including final-answer repair. |
+| Tool calls | Configured `AGENT_TOOL_CALLS`, at most 8 total, including failed, duplicate, display, and clarification calls. |
+| Provider retries | Two shared retries and six seconds of accumulated backoff across all stages and clarification rounds; existing per-stage attempt/time limits still apply. |
+| Execution work | 64 model/tool work units. |
+| Active execution | 90 seconds cumulative across slices; each slice also obeys `AGENT_TIMEOUT_SECONDS`, at most 60 seconds. Waiting consumes no active execution budget. |
+| Clarification | Three rounds, 600 seconds waiting per round, also subject to conversation idle/absolute expiration. |
+| Retention | Eight questions, twelve choices per question, 16 KiB pending payload, 32 KiB continuation metadata, 64 KiB latest graph plus private attempt/accepted answers. |
+| Control outcomes | At most 32, retained while active; otherwise prune after 1,800 seconds. |
 
-Storage remains process-local and single-worker. Restart, reload, crash, or
-replacement loses pending attempts, evidence, references, checkpoints, accepted
-answers, completed history, and duplicate records together. A fresh process
-returns the uniform unavailable response for an old handle. It cannot recover
-or reconstruct an uncertain prior outcome. Shutdown joins owned executions and
-clears retained entries and saver data; no database migration or durable store
-is added.
+Graph counters and retry/backoff state survive in the pending checkpoint; active
+time is debited at each pause. Reacquiring admission creates a new deadline from
+the remaining active allocation, never replenishes counters, and restores the
+existing SQL-schema gate and registry. The legacy deterministic `TurnRunner`
+fixture seam remains supported with its conservative per-slice allocations;
+production analytical execution uses the exact cumulative counters above.
 
-Transition logs use the existing key/value convention with safe request ID,
-status, revision, and round. They contain no questions, answers, evidence,
-capabilities, or credentials. The deterministic verification lives in
-[test_clarification.py](../../tests/test_clarification.py), with existing
-conversation, deadline, response, and table regression suites retained.
+The existing configurable 64-conversation, 10-turn, 20,000-character completed
+context, 256 KiB display, 32 MiB global checkpoint, and 60-second sweep limits
+remain. Serialized storage bounds do not measure Python RSS. This change has
+not remeasured the maximum pending workload under the 512 MiB deployment cap.
+
+Storage is in RAM, for one worker and one instance. Restart, reload, crash, or
+replacement loses checkpoints, registry entries, pending answers, and duplicate
+records together. There is no crash recovery or exactly-once execution claim.
+An external operation followed by a crash/checkpoint-write failure may have run
+without a retained completion record. Such failed attempts are not automatically
+resumed. A durable saver and external idempotency would require another design.
+
+## Compatibility and verification
+
+The installed/locked versions are LangGraph 1.2.15 and langgraph-checkpoint 4.3.0.
+Checked against the official [interrupt documentation](https://docs.langchain.com/oss/python/langgraph/interrupts)
+and [durable-execution URL](https://docs.langchain.com/oss/python/langgraph/durable-execution),
+which redirected to persistence, plus the [checkpointer guide](https://docs.langchain.com/oss/python/langgraph/checkpointers).
+The installed runtime supports `Command(resume=...)`, synchronous checkpoint
+writes, and `interrupt()`. Interrupt response-schema support is available, but
+application validation remains authoritative because it checks exact pending
+questions, access, revisions, and eligibility. On this version, specifying
+synchronous durability without a checkpointer raises a runtime error; stateless
+execution omits that option. Gemini's schema converter preserves nested question
+and choice fields but drops some array bounds. Strict backend validation
+continues to enforce the complete question contract.
+
+`tests/test_clarification_graph.py` uses deterministic models, production dispatch
+and registry validation, and real LangGraph interrupts/resume. It checks context
+bounds/idempotence, exact pending payloads, original-request continuation,
+ordered mixed batches and repeated interrupts, answer rejection/duplicates,
+non-replayed model/query/attachment work, shared retries and other budgets,
+admission retry, private tables, memory limits, and late-publication fencing.
+Its PostgreSQL integration case exercises real restricted SQL before a pause
+and verifies that resume does not run the query again. Existing lifecycle,
+conversation, model execution, SQL/tool, and attachment suites cover the shared
+contracts and ordinary requests. Focused run results belong in the task report;
+this document defines the maintained behavior and test locations.
