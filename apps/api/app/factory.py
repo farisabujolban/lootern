@@ -530,18 +530,25 @@ def register_conversation_routes(
                     "Analytical continuation must use its checkpoint graph"
                 )
 
-            with admission.run_slot():
-                await connected(
-                    request,
-                    conversations.continue_attempt(
-                        identifier,
-                        entry,
-                        request.state.request_id,
-                        unused,
-                        deadline=deadline,
-                        analytical=turn,
-                    ),
-                )
+            # Claim dispatch before connected() schedules the continuation task.
+            entry.busy = True
+            try:
+                with admission.run_slot():
+                    await connected(
+                        request,
+                        conversations.continue_attempt(
+                            identifier,
+                            entry,
+                            request.state.request_id,
+                            unused,
+                            deadline=deadline,
+                            analytical=turn,
+                            reserved=True,
+                        ),
+                    )
+            finally:
+                # Keep ownership through admission failure and watcher cleanup.
+                entry.busy = False
             return conversations.lifecycle_response_for_entry(
                 entry, body.submission_id, request.state.request_id
             )

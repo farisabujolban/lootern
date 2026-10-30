@@ -763,17 +763,19 @@ class Conversations:
         *,
         deadline: ExecutionDeadline | None = None,
         analytical: AnalyticalTurn | None = None,
+        reserved: bool = False,
     ) -> ChatResponse | ClarificationResponse:
         """Internal dispatcher seam. Caller supplies a fresh execution slot/resources.
 
         No runner or request is retained. Acceptance alone never starts a background task.
+        With reserved=True, the caller owns entry.busy through request cleanup.
         """
         attempt = entry.attempt
         if (
             not attempt
             or attempt.view.status != "running"
             or not attempt.accepted_answers
-            or entry.busy
+            or (entry.busy and not reserved)
             or self.entries.get(identifier) is not entry
         ):
             raise AppError(
@@ -807,7 +809,8 @@ class Conversations:
                 analytical=analytical,
             )
         finally:
-            entry.busy = False
+            if not reserved:
+                entry.busy = False
 
     def remember_failure(
         self,
