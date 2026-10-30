@@ -490,9 +490,11 @@ returns the existing local timeout error. Admit a retry only if its delay
 plus 5.5 seconds fits, then recheck the remaining time after sleeping. If the
 deadline has not expired but a retry cannot fit, return the last safe provider
 error. An expired deadline keeps the path's existing local timeout error.
-The existing outer `asyncio.wait_for` bounds model calls, tools and backoff.
-An HTTPX timeout can trigger a retry, while the outer agent timeout ends the
-request's agent work.
+The HTTP request creates one monotonic execution deadline and passes it through
+both agent paths, model attempts, tools, backoff, response validation and
+conversation publication. Checkpoint graph execution and checkpoint retrieval
+are bounded by the remaining budget. An HTTPX timeout can trigger a retry,
+while the outer timeout ends the request's work.
 
 Retry trusted Google SDK/integration HTTP errors for 408, 429, 500, 502, 503 and
 504, plus HTTPX connect errors and connect/read/write timeouts. Classification
@@ -512,12 +514,18 @@ public `Retry-After` headers. The frontend's deliberate manual retry and existin
 failed/successful submission replay rules remain unchanged.
 
 Cancelled model, tool and checkpoint awaits join their work before releasing
-ownership and reject a result even if the callee suppresses cancellation. The
-conversation commit remains a non-awaiting section after checkpoint completion.
-Deadline checks after model output, agent completion and attachment validation
-prevent late agent results from being returned. Cleanup may exceed the agent
-deadline, and remote cancellation or exactly-once provider billing is not
-guaranteed.
+ownership and reject a result even if the callee suppresses cancellation.
+The conversation graph uses synchronous checkpoint durability so checkpoint writes
+finish within graph execution and cancellation joins them before attempt deletion.
+The conversation commit remains a non-awaiting section after checkpoint completion.
+Deadline checks after model output, agent completion, attachment validation and
+final response validation reject late results. A final expiry check immediately
+before the synchronous conversation commit prevents expired turns from publishing
+answers or tables or advancing the revision. Failed attempts preserve the committed
+conversation, discard their private checkpoints and retain safe timeout replay.
+Replay of an already committed submission does not execute or check a new deadline.
+Cleanup may exceed the execution deadline, and remote cancellation or exactly-once
+provider billing is not guaranteed.
 
 Deterministic tests cover first/post-tool recovery in both LangChain paths,
 exhaustion, non-retryable failures, shared retry allowances, retry hints, deadline
