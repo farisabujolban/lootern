@@ -15,6 +15,7 @@ from uuid import uuid4
 import httpx
 from google.genai.errors import APIError
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
+from langgraph.errors import GraphBubbleUp, NodeCancelledError
 
 from .contracts import AppError
 
@@ -111,6 +112,9 @@ class ExecutionDeadline:
         except asyncio.TimeoutError as exc:
             self.terminal("execution_deadline_expired")
             raise self.timeout_error from exc
+        except NodeCancelledError as exc:
+            self.terminal("execution_cancelled")
+            raise asyncio.CancelledError from exc
         except asyncio.CancelledError:
             self.terminal("execution_cancelled")
             raise
@@ -350,6 +354,11 @@ async def invoke_model(
         raise
 
 
+def propagate_interrupt(error: Exception) -> None:
+    if isinstance(error, GraphBubbleUp):
+        raise error
+
+
 async def run_model_stage(
     retries: ModelRetries, invoke: Callable[[int], Awaitable[T]]
 ) -> T:
@@ -370,6 +379,7 @@ async def run_model_stage(
             )
             raise
         except Exception as error:
+            propagate_interrupt(error)
             retries.budget_remaining()
             failure = classify(error)
             retries.event(

@@ -95,7 +95,12 @@ def test_cross_language_boundary_and_committed_snapshot(number, count, offset):
             attachments.extend(validated)
             return "Data", [], []
 
-    service = Service(config(), model=ScriptedModel(script=[]))
+    # This fixture replaces the complete answer service; it exercises publication
+    # and byte encoding without enabling the real analytical graph.
+    service = Service(
+        config().model_copy(update={"analytical_tools": False}),
+        model=ScriptedModel(script=[]),
+    )
     with TestClient(create_app(service=service, memory_enabled=True)) as client:
         created = client.post("/api/conversations", json={}).json()
         headers = {"Authorization": "Bearer " + created["capability"]}

@@ -1,5 +1,7 @@
 """Process-local conversations with private, atomic turn publication."""
 
+from __future__ import annotations
+
 import asyncio
 import hashlib
 import hmac
@@ -13,13 +15,15 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from threading import RLock
-from typing import Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import ChannelVersions, Checkpoint, CheckpointMetadata
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command
 from pydantic import Field
 
 from .clarification import (
@@ -30,6 +34,7 @@ from .clarification import (
     Continuation,
     PendingClarification,
     QuestionAnswer,
+    RemainingBudgets,
     StrictModel,
     SubmissionOutcome,
     SubmitClarification,
@@ -43,6 +48,10 @@ from .contracts import (
     ConversationTurn,
 )
 from .model_execution import ExecutionDeadline
+from .tool_contracts import ClarificationInput
+
+if TYPE_CHECKING:
+    from .analytical_agent import AnalyticalState, AnalyticalTurn
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +161,7 @@ DEFAULT_LIMITS = MemoryLimits()
 
 
 class Attempt(StrictModel):
-    """Private, serializable pending-attempt contract for a future graph adapter."""
+    """Private, serializable logical request and graph continuation metadata."""
 
     view: AttemptView
     original_revision: int = Field(ge=0)
@@ -186,6 +195,8 @@ class Entry:
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     revision: int = 0
     thread: str | None = None
+    pending_thread: str | None = None
+    retained_bytes: int = 0
     turns: list[ConversationTurn] = field(default_factory=list)
     busy: bool = False
     attempt: Attempt | None = None
@@ -256,6 +267,8 @@ class Conversations:
             self.prune_receipts(entry)
             if not entry.busy and self.expired(entry):
                 await self.remove(identifier, entry)
+        for thread in list(self.cleanup_backlog):
+            await self._delete_thread(thread)
 
     async def remove(self, identifier: str, entry: Entry) -> None:
         # Invalidate before cleanup, retaining failed deletion in the backlog.
@@ -266,6 +279,8 @@ class Conversations:
         entry.receipts.clear()
         if entry.thread:
             await self._delete_thread(entry.thread)
+        for thread in list(self.cleanup_backlog):
+            await self._delete_thread(thread)
         self.observe()
 
     async def create(self) -> dict[str, Any]:
@@ -470,6 +485,10 @@ class Conversations:
         # Legacy turns keep their original completion/failure revision semantics.
         if attempt.rounds or status in {"cancelled", "expired"}:
             entry.revision += 1
+        if entry.pending_thread:
+            self.cleanup_backlog.add(entry.pending_thread)
+            entry.pending_thread = None
+        entry.retained_bytes = 0
         attempt.lease = str(uuid4())
         attempt.view.clarification = None
         attempt.view.error_code = code
@@ -603,7 +622,7 @@ class Conversations:
                 validate_answers(pending, body.answers)
                 candidate = attempt.model_copy(deep=True)
                 candidate.accepted_answers[pending.id] = body.answers
-                self.check_attempt_size(candidate)
+                self.check_attempt_size(candidate, entry.retained_bytes)
             except ValueError as exc:
                 raise AppError(
                     "invalid_clarification_answers", str(exc), 422, False
@@ -638,8 +657,11 @@ class Conversations:
         )
         return self.lifecycle_response_for_entry(entry, body.submission_id, request_id)
 
-    def check_attempt_size(self, attempt: Attempt) -> None:
-        if len(attempt.model_dump_json().encode()) > self.limits.attempt_bytes:
+    def check_attempt_size(self, attempt: Attempt, retained_bytes: int = 0) -> None:
+        if (
+            len(attempt.model_dump_json().encode()) + retained_bytes
+            > self.limits.attempt_bytes
+        ):
             raise ValueError("Pending attempt exceeds the retained data limit.")
 
     def suspend(self, entry: Entry, pause: ClarificationPause, elapsed: float) -> None:
@@ -653,12 +675,14 @@ class Conversations:
             raise AppError(
                 "clarification_limit", "Clarification round limit reached.", 422, False
             )
-        # The current wrapper always deletes its transient graph thread on pause.
-        # A later checkpoint adapter must register ownership and cleanup before enabling this.
-        if pause.continuation.checkpoint_reference is not None:
+        graph_pause = pause.continuation.checkpoint_reference is not None
+        if (
+            graph_pause
+            and pause.continuation.checkpoint_reference != entry.pending_thread
+        ):
             raise AppError(
                 "invalid_continuation",
-                "Checkpoint continuation is not enabled.",
+                "Checkpoint continuation does not belong to this attempt.",
                 422,
                 False,
             )
@@ -674,22 +698,23 @@ class Conversations:
                 422,
                 False,
             )
-        budget.model_calls = min(budget.model_calls, old_budget.model_calls - 10)
-        budget.tool_calls = min(budget.tool_calls, old_budget.tool_calls - 8)
-        budget.work_units = min(budget.work_units, old_budget.work_units - 1)
+        if not graph_pause:
+            budget.model_calls = min(budget.model_calls, old_budget.model_calls - 10)
+            budget.tool_calls = min(budget.tool_calls, old_budget.tool_calls - 8)
+            budget.work_units = min(budget.work_units, old_budget.work_units - 1)
         budget.active_seconds = max(
             0, min(budget.active_seconds, old_budget.active_seconds - elapsed)
         )
         if (
             budget.active_seconds <= 0
             or budget.work_units <= 0
-            or budget.model_calls < 10
-            or budget.tool_calls < 8
+            or budget.model_calls < (1 if graph_pause else 10)
+            or budget.tool_calls < (0 if graph_pause else 8)
         ):
             raise AppError(
                 "clarification_limit", "Execution work limit reached.", 422, False
             )
-        pending = PendingClarification(
+        pending = pause.pending or PendingClarification(
             id=str(uuid4()),
             questions=pause.questions,
             round=attempt.rounds + 1,
@@ -700,19 +725,29 @@ class Conversations:
                 )
             ).isoformat(),
         )
+        if pending.questions != pause.questions or pending.round != attempt.rounds + 1:
+            raise AppError(
+                "invalid_continuation", "Questionnaire identity changed.", 422, False
+            )
         candidate = deepcopy(attempt)
         candidate.view.clarification = pending
         candidate.continuation = pause.continuation
         candidate.rounds += 1
-        candidate.waiting_until = self.clock() + self.limits.waiting_seconds
+        pending_deadline = (
+            entry.created
+            + (
+                datetime.fromisoformat(pending.expires_at) - entry.created_at
+            ).total_seconds()
+        )
+        candidate.waiting_until = pending_deadline
         try:
-            self.check_attempt_size(candidate)
+            self.check_attempt_size(candidate, entry.retained_bytes)
         except ValueError:
             raise capacity() from None
         attempt.view.clarification = pending
         attempt.continuation = pause.continuation
         attempt.rounds += 1
-        attempt.waiting_until = self.clock() + self.limits.waiting_seconds
+        attempt.waiting_until = pending_deadline
         entry.revision += 1
         self.transition(entry, "awaiting_clarification")
 
@@ -727,17 +762,20 @@ class Conversations:
         ],
         *,
         deadline: ExecutionDeadline | None = None,
+        analytical: AnalyticalTurn | None = None,
+        reserved: bool = False,
     ) -> ChatResponse | ClarificationResponse:
         """Internal dispatcher seam. Caller supplies a fresh execution slot/resources.
 
         No runner or request is retained. Acceptance alone never starts a background task.
+        With reserved=True, the caller owns entry.busy through request cleanup.
         """
         attempt = entry.attempt
         if (
             not attempt
             or attempt.view.status != "running"
             or not attempt.accepted_answers
-            or entry.busy
+            or (entry.busy and not reserved)
             or self.entries.get(identifier) is not entry
         ):
             raise AppError(
@@ -768,9 +806,11 @@ class Conversations:
                 request_id,
                 run,
                 deadline=deadline,
+                analytical=analytical,
             )
         finally:
-            entry.busy = False
+            if not reserved:
+                entry.busy = False
 
     def remember_failure(
         self,
@@ -883,6 +923,259 @@ class Conversations:
         if pending or interrupts:
             raise AppError("invalid_agent_result", "The turn did not complete.", 502)
 
+    def questionnaire(
+        self,
+        entry: Entry,
+        attempt: Attempt,
+        lease: str,
+        arguments: ClarificationInput,
+    ) -> PendingClarification:
+        if (
+            self.entries.get(entry.identifier) is not entry
+            or entry.attempt is not attempt
+            or attempt.lease != lease
+            or attempt.view.status != "running"
+        ):
+            raise AppError(
+                "attempt_invalidated", "Attempt was invalidated.", 409, False
+            )
+        if attempt.rounds >= min(3, self.limits.max_rounds):
+            raise AppError(
+                "clarification_limit", "Clarification round limit reached.", 422, False
+            )
+        return PendingClarification(
+            id=str(uuid4()),
+            questions=arguments.questions,
+            round=attempt.rounds + 1,
+            expires_at=(
+                entry.created_at
+                + timedelta(
+                    seconds=self.clock() - entry.created + self.limits.waiting_seconds
+                )
+            ).isoformat(),
+        )
+
+    async def run_analytical(
+        self,
+        entry: Entry,
+        attempt: Attempt,
+        turn: AnalyticalTurn,
+        config: RunnableConfig,
+        deadline: ExecutionDeadline,
+        lease: str,
+    ) -> tuple[dict[str, Any], ClarificationPause | None]:
+        turn.pending_factory = lambda arguments: self.questionnaire(
+            entry, attempt, lease, arguments
+        )
+        turn.budget.deadline = deadline.expires_at
+        graph = turn.graph(self.saver)
+        reference = attempt.continuation.checkpoint_reference
+        if reference:
+            if reference != entry.pending_thread:
+                raise AppError(
+                    "invalid_continuation", "Checkpoint ownership changed.", 409, False
+                )
+            previous = await deadline.wait(lambda: graph.aget_state(config))
+            pending = attempt.view.clarification
+            if (
+                not pending
+                or previous.next != ("clarification",)
+                or previous.values.get("pending") != pending.model_dump(mode="json")
+                or pending.id not in attempt.accepted_answers
+            ):
+                raise AppError(
+                    "clarification_conflict",
+                    "Checkpoint is no longer eligible.",
+                    409,
+                    False,
+                )
+            turn.restore(cast("AnalyticalState", previous.values))
+            graph_input: AnalyticalState | Command[Any] = Command(
+                resume={
+                    "clarification_id": pending.id,
+                    "answers": [
+                        a.model_dump(mode="json")
+                        for a in attempt.accepted_answers[pending.id]
+                    ],
+                }
+            )
+        else:
+            graph_input = turn.initial(
+                attempt.view.message, [(t.message, t.answer) for t in entry.turns]
+            )
+        await self.validate_execution(entry.identifier, entry, attempt, lease)
+        await deadline.wait(
+            lambda: graph.ainvoke(graph_input, config, durability="sync")
+        )
+        state = await deadline.wait(lambda: graph.aget_state(config))
+        if state.interrupts:
+            if len(state.interrupts) != 1 or state.next != ("clarification",):
+                raise AppError(
+                    "invalid_agent_result", "Unexpected graph interrupt.", 502, False
+                )
+            pending = PendingClarification.model_validate(state.values["pending"])
+            if state.interrupts[0].value != pending.model_dump(mode="json"):
+                raise AppError(
+                    "invalid_agent_result",
+                    "Interrupt questionnaire changed.",
+                    502,
+                    False,
+                )
+            entry.retained_bytes = serialized_bytes(
+                self.saver.serde.dumps_typed(state.values)
+            )
+            return state.values, ClarificationPause(
+                questions=pending.questions,
+                pending=pending,
+                continuation=Continuation(
+                    checkpoint_reference=entry.pending_thread,
+                    evidence=[
+                        {"tool_call_id": key} for key in state.values["evidence_calls"]
+                    ],
+                    pending_attachment_references=[
+                        selection["table"]["id"]
+                        for selection in state.values["registry"]["selections"]
+                    ],
+                    progress={
+                        "cursor": state.values["cursor"],
+                        "retries": state.values["retries"],
+                    },
+                    budgets=RemainingBudgets(
+                        active_seconds=attempt.continuation.budgets.active_seconds,
+                        model_calls=turn.model_limit - state.values["model_calls"],
+                        tool_calls=turn.tool_limit - state.values["tool_calls"],
+                        work_units=64 - state.values["work_units"],
+                    ),
+                ),
+            )
+        self.check_graph_finished(state.next, state.interrupts)
+        return state.values, None
+
+    async def stage_execution(
+        self,
+        entry: Entry,
+        attempt: Attempt,
+        analytical: AnalyticalTurn | None,
+        config: RunnableConfig,
+        deadline: ExecutionDeadline,
+        lease: str,
+        completed_values: Callable[[ChatResponse], dict[str, Any]],
+    ) -> tuple[dict[str, Any], ClarificationPause | None, str | None]:
+        if analytical is None:
+            await deadline.wait(
+                lambda: self.graph.ainvoke(
+                    {
+                        "turns": [t.model_dump(mode="json") for t in entry.turns],
+                        "message": attempt.view.message,
+                        "response": {},
+                        "pause": {},
+                    },
+                    config,
+                    durability="sync",
+                )
+            )
+            state = await deadline.wait(lambda: self.graph.aget_state(config))
+            self.check_graph_finished(state.next, state.interrupts)
+            pause = (
+                ClarificationPause.model_validate(state.values["pause"])
+                if state.values.get("pause")
+                else None
+            )
+            return state.values, pause, None
+        values, pause = await self.run_analytical(
+            entry, attempt, analytical, config, deadline, lease
+        )
+        if pause is not None:
+            return values, pause, None
+        values = completed_values(ChatResponse.model_validate(values["response"]))
+        # A separate checkpoint contains only the completed public candidate.
+        commit_thread = str(uuid4())
+        try:
+            await deadline.wait(
+                lambda: self.graph.aupdate_state(
+                    {"configurable": {"thread_id": commit_thread}},
+                    values,
+                    as_node="turn",
+                )
+            )
+            committed = await deadline.wait(
+                lambda: self.graph.aget_state(
+                    {"configurable": {"thread_id": commit_thread}}
+                )
+            )
+            self.check_graph_finished(committed.next, committed.interrupts)
+            values = committed.values
+        except BaseException:
+            await self.cleanup_attempt(commit_thread, False)
+            raise
+        return values, None, commit_thread
+
+    async def cleanup_execution(
+        self,
+        entry: Entry,
+        thread: str,
+        commit_thread: str | None,
+        analytical: AnalyticalTurn | None,
+        retained: bool,
+        published: bool,
+    ) -> None:
+        if analytical is None:
+            await self.cleanup_attempt(thread, published)
+            return
+        analytical.budget.results.clear()
+        if retained:
+            return
+        if entry.pending_thread == thread:
+            entry.pending_thread = None
+            entry.retained_bytes = 0
+        await self.cleanup_attempt(thread, False)
+        if commit_thread and not published:
+            await self.cleanup_attempt(commit_thread, False)
+
+    def completed_values(
+        self,
+        entry: Entry,
+        result: ChatResponse,
+        identifier: str,
+        submission: str,
+        message: str,
+        question_at: str,
+    ) -> dict[str, Any]:
+        completed = ConversationTurn(
+            **result.model_dump(exclude_none=True),
+            conversation_id=identifier,
+            submission_id=submission,
+            revision=entry.revision + 1,
+            message=message,
+            question_at=question_at,
+            answer_at=datetime.now(timezone.utc).isoformat(),
+        )
+        retained = self.trim([*entry.turns, completed])
+        if not retained:
+            raise capacity()
+        completed.context_truncated = retained[-1].context_truncated
+        completed.retained_from_revision = retained[0].revision
+        return {
+            "message": "",
+            "turns": [t.model_dump(mode="json") for t in retained],
+            "response": completed.model_dump(mode="json"),
+            "pause": {},
+        }
+
+    @staticmethod
+    def turn_runner(
+        runner: TurnRunner,
+        completed_values: Callable[[ChatResponse], dict[str, Any]],
+    ) -> Callable[[TurnState], Awaitable[dict[str, Any]]]:
+        async def turn(state: TurnState) -> dict[str, Any]:
+            prior = [(t["message"], t["answer"]) for t in state["turns"]]
+            result = await runner(state["message"], prior)
+            if isinstance(result, ClarificationPause):
+                return {"pause": result.model_dump(mode="json"), "response": {}}
+            return completed_values(result)
+
+        return turn
+
     async def execute(
         self,
         identifier: str,
@@ -894,76 +1187,56 @@ class Conversations:
         runner: TurnRunner,
         *,
         deadline: ExecutionDeadline | None = None,
+        analytical: AnalyticalTurn | None = None,
     ) -> ChatResponse | ClarificationResponse:
         """Run a reserved turn; the caller releases it after request cleanup."""
         deadline = deadline or ExecutionDeadline()
         started = time.monotonic()
         attempt = self.begin_execution(entry, request_id, deadline, started)
         lease = attempt.lease
-        thread = str(uuid4())
+        thread = entry.pending_thread or str(uuid4())
+        if analytical is not None:
+            entry.pending_thread = thread
+        commit_thread: str | None = None
+        retained = False
         task = asyncio.current_task()
         if task:
             self.tasks.add(task)
         published = False
         question_at = attempt.question_at
 
-        async def turn(state: TurnState) -> dict[str, Any]:
-            prior = [(t["message"], t["answer"]) for t in state["turns"]]
-            result = await runner(state["message"], prior)
-            if isinstance(result, ClarificationPause):
-                return {"pause": result.model_dump(mode="json"), "response": {}}
-            completed = ConversationTurn(
-                **result.model_dump(exclude_none=True),
-                conversation_id=identifier,
-                submission_id=submission,
-                revision=entry.revision + 1,
-                message=message,
-                question_at=question_at,
-                answer_at=datetime.now(timezone.utc).isoformat(),
+        def completed_values(result: ChatResponse) -> dict[str, Any]:
+            return self.completed_values(
+                entry, result, identifier, submission, message, question_at
             )
-            retained = self.trim([*entry.turns, completed])
-            if not retained:
-                raise capacity()
-            completed.context_truncated = retained[-1].context_truncated
-            completed.retained_from_revision = retained[0].revision
-            return {
-                "message": "",
-                "turns": [t.model_dump(mode="json") for t in retained],
-                "response": completed.model_dump(mode="json"),
-                "pause": {},
-            }
+
+        turn = self.turn_runner(runner, completed_values)
 
         token = self._turn.set(turn)
-        compiled = self.graph
-        config: RunnableConfig = {"configurable": {"thread_id": thread}}
+        config: RunnableConfig = {
+            "configurable": {"thread_id": thread},
+            "recursion_limit": 128,
+        }
         try:
-            await deadline.wait(
-                lambda: compiled.ainvoke(
-                    {
-                        "turns": [t.model_dump(mode="json") for t in entry.turns],
-                        "message": message,
-                        "response": {},
-                        "pause": {},
-                    },
-                    config,
-                    durability="sync",
-                )
+            values, pause, commit_thread = await self.stage_execution(
+                entry,
+                attempt,
+                analytical,
+                config,
+                deadline,
+                lease,
+                completed_values,
             )
-            state = await deadline.wait(lambda: compiled.aget_state(config))
             await self.validate_execution(identifier, entry, attempt, lease)
-            self.check_graph_finished(state.next, state.interrupts)
-            if state.values.get("pause"):
-                self.suspend(
-                    entry,
-                    ClarificationPause.model_validate(state.values["pause"]),
-                    time.monotonic() - started,
-                )
+            if pause is not None:
+                self.suspend(entry, pause, time.monotonic() - started)
+                retained = analytical is not None
                 return self.lifecycle_response_for_entry(entry, submission, request_id)
             response, previous_thread = self.publish_completed(
                 entry,
                 attempt,
-                thread,
-                state.values,
+                commit_thread or thread,
+                values,
                 deadline,
                 submission,
                 message,
@@ -987,6 +1260,8 @@ class Conversations:
                 entry, submission, message, revision, error, request_id
             )
             raise
+        except GraphBubbleUp:
+            raise
         except Exception as exc:
             write_error = AppError(
                 "conversation_write_failed",
@@ -999,7 +1274,9 @@ class Conversations:
             raise write_error from exc
         finally:
             try:
-                await self.cleanup_attempt(thread, published)
+                await self.cleanup_execution(
+                    entry, thread, commit_thread, analytical, retained, published
+                )
             finally:
                 self._turn.reset(token)
                 self.observe()

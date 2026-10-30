@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .admission import Admission, AdmissionError, AdmissionSettings
 from .agent import ChatService
+from .analytical_agent import AnalyticalTurn
 from .clarification import CancelClarification, SubmitClarification
 from .contracts import (
     LIMITATION,
@@ -288,7 +289,7 @@ def create_app(
         register_documentation(app)
 
     register_chat_routes(app, admission, conversations)
-    register_conversation_routes(app, conversations)
+    register_conversation_routes(app, conversations, admission)
 
     @app.get("/health", include_in_schema=False)
     async def health() -> JSONResponse:
@@ -410,6 +411,7 @@ def register_chat_routes(
                                 request.state.request_id,
                                 run,
                                 deadline=deadline,
+                                analytical=analytical_turn(service, deadline),
                             ),
                         )
                 except AppError as error:
@@ -444,7 +446,17 @@ def register_chat_routes(
             return await deadline.wait(lambda: run(body.message, []))
 
 
-def register_conversation_routes(app: FastAPI, conversations: Conversations) -> None:
+def analytical_turn(
+    service: AnswerService | None, deadline: ExecutionDeadline
+) -> AnalyticalTurn | None:
+    if isinstance(service, ChatService) and service.settings.analytical_tools:
+        return AnalyticalTurn(service.settings, service.model, deadline)
+    return None
+
+
+def register_conversation_routes(
+    app: FastAPI, conversations: Conversations, admission: Admission
+) -> None:
     conversation_errors: dict[int | str, dict[str, Any]] = {
         status: {"model": ApiError} for status in (404, 409, 422, 429, 500, 503)
     }
@@ -477,7 +489,11 @@ def register_conversation_routes(app: FastAPI, conversations: Conversations) -> 
         "/api/conversations/{identifier}/clarification/answers",
         operation_id="answerClarification",
         response_model=ClarificationResponse,
-        responses=conversation_errors,
+        responses={
+            **conversation_errors,
+            502: {"model": ApiError},
+            504: {"model": ApiError},
+        },
     )
     async def answer_clarification(
         identifier: str,
@@ -487,7 +503,56 @@ def register_conversation_routes(app: FastAPI, conversations: Conversations) -> 
     ) -> ClarificationResponse:
         require_memory(app)
         entry = await conversations.authorize(identifier, authorization)
-        return conversations.control(entry, body, request.state.request_id)
+        accepted = conversations.control(entry, body, request.state.request_id)
+        service = cast(AnswerService | None, request.app.state.service)
+        attempt = entry.attempt
+        # Duplicate acceptance may retry dispatch after admission rejection, but never rerun completed work.
+        if (
+            attempt
+            and attempt.view.status == "running"
+            and not entry.busy
+            and attempt.continuation.checkpoint_reference
+            and isinstance(service, ChatService)
+        ):
+            deadline = service.execution_deadline()
+            deadline.request_id = request.state.request_id
+            turn = analytical_turn(service, deadline)
+            if turn is None:
+                raise AppError(
+                    "configuration_unavailable",
+                    "Analytical continuation is unavailable.",
+                    503,
+                    False,
+                )
+
+            async def unused(_attempt: Any, _history: Any) -> ChatResponse:
+                raise AssertionError(
+                    "Analytical continuation must use its checkpoint graph"
+                )
+
+            # Claim dispatch before connected() schedules the continuation task.
+            entry.busy = True
+            try:
+                with admission.run_slot():
+                    await connected(
+                        request,
+                        conversations.continue_attempt(
+                            identifier,
+                            entry,
+                            request.state.request_id,
+                            unused,
+                            deadline=deadline,
+                            analytical=turn,
+                            reserved=True,
+                        ),
+                    )
+            finally:
+                # Keep ownership through admission failure and watcher cleanup.
+                entry.busy = False
+            return conversations.lifecycle_response_for_entry(
+                entry, body.submission_id, request.state.request_id
+            )
+        return accepted
 
     @app.post(
         "/api/conversations/{identifier}/clarification/cancel",
@@ -503,7 +568,10 @@ def register_conversation_routes(app: FastAPI, conversations: Conversations) -> 
     ) -> ClarificationResponse:
         require_memory(app)
         entry = await conversations.authorize(identifier, authorization)
-        return conversations.control(entry, body, request.state.request_id)
+        result = conversations.control(entry, body, request.state.request_id)
+        if not entry.busy:
+            await conversations.collect()
+        return result
 
     @app.delete(
         "/api/conversations/{identifier}",

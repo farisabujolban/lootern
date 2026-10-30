@@ -53,6 +53,7 @@ class SyntheticService:
 
 class SyntheticTableService(ChatService):
     def __init__(self) -> None:
+        self.settings = Settings(reader_password=SecretStr("synthetic"))
         self.calls: list[str] = []
 
     def execution_deadline(self) -> ExecutionDeadline:
