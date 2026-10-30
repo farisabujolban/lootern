@@ -2,6 +2,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .clarification import AttemptView, SubmissionOutcome
 from .table_attachments import TableAttachment, validate_table_bytes
 
 LIMITATION = (
@@ -122,8 +123,18 @@ class ConversationSnapshot(BaseModel):
     revision: int = Field(ge=0)
     expires_at: str
     turns: list[ConversationTurn] = Field(max_length=10)
+    attempt: AttemptView | None = None
+    outcomes: list[SubmissionOutcome] = Field(default_factory=list, max_length=32)
     context_truncated: bool
     retained_from_revision: int = Field(ge=1)
+
+
+class ClarificationResponse(BaseModel):
+    request_id: str
+    conversation_id: str
+    submission_id: str
+    revision: int
+    snapshot: ConversationSnapshot
 
 
 class ConversationCreated(ConversationSnapshot):

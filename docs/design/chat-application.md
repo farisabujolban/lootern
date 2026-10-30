@@ -125,6 +125,15 @@ The stateless compatibility variant still accepts only `message` and omitted
 or empty `history`. Deployment enablement remains separate from implementation. Cross-chat preferences and durable archives remain
 outside scope.
 
+### Pending clarification lifecycle
+
+The backend now supports a bounded pending attempt, typed clarification answers
+and cancellation, state revisions, and snapshot recovery. The
+[clarification lifecycle contract](conversation-clarification.md) owns these
+transitions, continuation data, limits, and restart behavior. Production agents
+cannot request clarification yet; no real graph interrupt or questionnaire UI
+is included. Completed text/table publication still uses the existing wrapper.
+
 ### Table attachments
 
 `ChatResponse.tables` is optional and defaults to an empty list. Completed turns
@@ -362,9 +371,9 @@ existing CSP and safe Markdown rendering. Do not put the secret in analytics
 or exception reports. A new tab normally creates another conversation; a copied
 tab may share its capability and must obey the concurrency/revision rules.
 
-Reset deletes the old conversation before creating a new one. Reject reset
-while that conversation is running with `conversation_busy`; keep the old UI
-until deletion succeeds. After deletion, invalidate the capability, delete all
+Reset deletes the old conversation before creating a new one. Deletion
+invalidates even a running attempt before cleanup; a late result cannot publish.
+Keep the old UI until deletion succeeds. After deletion, invalidate the capability, delete all
 owned checkpoint threads and outcome records, then clear displayed messages.
 If creation fails, show an empty chat with a retry for creation. Reset is not
 an instruction to forget while continuing the same internal thread. Unknown or
@@ -419,14 +428,15 @@ Keep `GET /` and the existing typed error envelope
 | --- | --- |
 | `POST /api/conversations` | Empty JSON object; 201 returns `conversation_id`, creation-only `capability`, `revision: 0`, `expires_at`, and an empty bounded snapshot. No agent/provider call. |
 | `GET /api/conversations/{id}` | Capability required; 200 returns ID, revision, expiry, retained completed turns, `context_truncated`, and `retained_from_revision`. Never expose private checkpoint state. |
-| `DELETE /api/conversations/{id}` | Capability required; 204 deletes an idle conversation, 409 if busy. |
+| `DELETE /api/conversations/{id}` | Capability required; 204 invalidates the conversation, including an active attempt, and cleans up committed checkpoints. |
 | `POST /api/chat` in conversation mode | `message`, `conversation_id`, UUID `submission_id`, nonnegative `expected_revision`; capability required. Accept omitted or empty `history` only for compatibility. Reject all nonempty history and extra fields. |
 
 A successful chat response adds `conversation_id`, `submission_id`, new
 `revision`, server question/answer timestamps, and retention metadata to the
 existing `request_id`, `answer`, `limitations`, and bounded `tool_calls` fields.
 Each completed turn in GET has these identifiers and the same display content.
-Revision increases by one per committed submission. Message validation remains
+Revision increases on committed submission and on accepted clarification
+lifecycle transitions as defined in the [lifecycle contract](conversation-clarification.md#transitions-and-revisions). Completed turn revisions may have gaps. Message validation remains
 strict and nonblank, at most 4000 characters; final answer remains at most
 12,000 characters, matching current code rather than the older 16,000-character
 proposal. Enforce the 64 KiB HTTP body bound before parsing.
@@ -447,8 +457,8 @@ Preserve admission ordering. Rate-limit chat, conversation creation, reads, and
 deletion before body parsing, using the existing direct-client policy. After
 validation and authorization, deduplicate and check the expected revision, then reserve the conversation
 before acquiring a global run slot. Do not hold a run slot while waiting for another
-turn; reject busy conversations immediately. Release both reservations on
-all exits. Creation and reads do not use model-run slots but remain bounded.
+turn; reject busy conversations immediately. Release request execution reservations on all exits. A pending clarification
+retains its logical conversation reservation until it is resolved or invalidated. Creation and reads do not use model-run slots but remain bounded.
 
 React's `api.ts` must retain error codes and retryability instead of throwing
 only a message string. Runtime-check new response fields while keeping incoming

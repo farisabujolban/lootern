@@ -29,9 +29,12 @@ async def submit(
     submission = str(uuid4())
     store.reserve(entry, submission, message, entry.revision)
     try:
-        return await store.execute(
+        result = await store.execute(
             identifier, entry, submission, message, entry.revision, "probe", runner
         )
+        if not isinstance(result, ChatResponse):
+            raise RuntimeError("Memory probe expects completed turns.")
+        return result
     finally:
         entry.busy = False
 

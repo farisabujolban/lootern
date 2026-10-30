@@ -33,6 +33,7 @@ source as historical records.
 | Document | What it owns |
 | --- | --- |
 | [Chat application](chat-application.md) | Request flow, API/UI behavior, reusable local grammar input, tools, execution limits, settings, generated types, server-owned conversation checkpoints, delivery, optional local Semgrep analysis, and optional local ZAP baseline scanning. |
+| [Conversation clarification](conversation-clarification.md) | Backend pending-attempt contracts, answer/cancellation transitions, snapshot recovery, budgets, and restart limits. Production interrupts remain deferred. |
 | [Integration and database access](database-access.md) | Application schema, restricted access, migration history, and test boundaries. |
 | [Catalog import](catalog-import.md) | March field mappings, loader failures, joins, and first-import validation. |
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |

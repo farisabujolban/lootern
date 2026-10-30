@@ -64,8 +64,10 @@ class FakeTime:
 @pytest.fixture
 def clock(monkeypatch):
     clock = FakeTime()
+    # Keep request deadlines and cumulative conversation budgets on one clock.
     # Replace module references, leaving the event loop's real clock untouched.
     fake_time = SimpleNamespace(monotonic=clock.monotonic)
+    monkeypatch.setattr("app.conversations.time", fake_time)
     monkeypatch.setattr("app.tool_limits.time", fake_time)
     monkeypatch.setattr("app.model_execution.sleep", clock.sleep)
     monkeypatch.setattr("app.model_execution.time", fake_time, raising=False)
@@ -884,7 +886,14 @@ def test_conversation_deadline_covers_checkpoints_and_final_validation(
             "execution_limit" if path == "analytical" else "request_timeout"
         )
         assert "answer" not in failed.json() and "tables" not in failed.json()
-        assert store.snapshot(identifier, entry).model_dump() == snapshot
+        current = store.snapshot(identifier, entry).model_dump()
+        assert current["attempt"]["status"] == "failed"
+        assert current["attempt"]["request_id"] == failed.json()["request_id"]
+        assert current["attempt"]["clarification"] is None
+        # Failure metadata changes, while every committed-history field stays intact.
+        assert {key: value for key, value in current.items() if key != "attempt"} == {
+            key: value for key, value in snapshot.items() if key != "attempt"
+        }
         assert entry.thread == original and entry.touched == touched and not entry.busy
         assert app.state.admission.active_runs == 0
         assert set(store.saver.storage) == {original}

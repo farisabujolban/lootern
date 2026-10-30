@@ -2,8 +2,10 @@ import type { operations } from './generated/api'
 
 type ChatRequest =
     operations['chat']['requestBody']['content']['application/json']
-export type ChatResponse =
-    operations['chat']['responses'][200]['content']['application/json']
+export type ChatResponse = Extract<
+    operations['chat']['responses'][200]['content']['application/json'],
+    { answer: string }
+>
 export type TableAttachment = NonNullable<ChatResponse['tables']>[number]
 
 type ApiError =
@@ -175,7 +177,9 @@ function parseSnapshot(body: unknown): Snapshot {
     if (
         turns.some(
             (turn, index) =>
-                turn.revision !== revision - turns.length + index + 1,
+                turn.revision < 1 ||
+                turn.revision > revision ||
+                (index > 0 && turn.revision <= turns[index - 1].revision),
         )
     )
         throw new Error('The server returned an unexpected response.')

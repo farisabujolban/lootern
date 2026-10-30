@@ -16,12 +16,14 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .admission import Admission, AdmissionError, AdmissionSettings
 from .agent import ChatService
+from .clarification import CancelClarification, SubmitClarification
 from .contracts import (
     LIMITATION,
     ApiError,
     AppError,
     ChatRequest,
     ChatResponse,
+    ClarificationResponse,
     ConversationChatRequest,
     ConversationCreated,
     ConversationSnapshot,
@@ -327,7 +329,7 @@ def register_chat_routes(
 ) -> None:
     @app.post(
         "/api/chat",
-        response_model=ChatResponse,
+        response_model=ChatResponse | ClarificationResponse,
         response_model_exclude_none=True,
         operation_id="chat",
         responses={
@@ -353,7 +355,7 @@ def register_chat_routes(
         request: Request,
         response: Response,
         authorization: CapabilityHeader = None,
-    ) -> ChatResponse:
+    ) -> ChatResponse | ClarificationResponse:
         service = cast(AnswerService | None, request.app.state.service)
         deadline = (
             service.execution_deadline()
@@ -471,6 +473,38 @@ def register_conversation_routes(app: FastAPI, conversations: Conversations) -> 
         entry = await conversations.authorize(identifier, authorization)
         return conversations.snapshot(identifier, entry)
 
+    @app.post(
+        "/api/conversations/{identifier}/clarification/answers",
+        operation_id="answerClarification",
+        response_model=ClarificationResponse,
+        responses=conversation_errors,
+    )
+    async def answer_clarification(
+        identifier: str,
+        body: SubmitClarification,
+        request: Request,
+        authorization: CapabilityHeader = None,
+    ) -> ClarificationResponse:
+        require_memory(app)
+        entry = await conversations.authorize(identifier, authorization)
+        return conversations.control(entry, body, request.state.request_id)
+
+    @app.post(
+        "/api/conversations/{identifier}/clarification/cancel",
+        operation_id="cancelClarification",
+        response_model=ClarificationResponse,
+        responses=conversation_errors,
+    )
+    async def cancel_clarification(
+        identifier: str,
+        body: CancelClarification,
+        request: Request,
+        authorization: CapabilityHeader = None,
+    ) -> ClarificationResponse:
+        require_memory(app)
+        entry = await conversations.authorize(identifier, authorization)
+        return conversations.control(entry, body, request.state.request_id)
+
     @app.delete(
         "/api/conversations/{identifier}",
         operation_id="deleteConversation",
@@ -482,13 +516,13 @@ def register_conversation_routes(app: FastAPI, conversations: Conversations) -> 
     ) -> Response:
         require_memory(app)
         entry = await conversations.authorize(identifier, authorization)
-        if entry.busy:
-            raise AppError("conversation_busy", "This conversation is busy.", 409)
         await conversations.remove(identifier, entry)
         return Response(status_code=204)
 
 
-async def connected(request: Request, work: Awaitable[ChatResponse]) -> ChatResponse:
+async def connected(
+    request: Request, work: Awaitable[ChatResponse | ClarificationResponse]
+) -> ChatResponse | ClarificationResponse:
     """Keep reservations until a disconnected request's task has actually ended."""
     task = asyncio.ensure_future(work)
 
