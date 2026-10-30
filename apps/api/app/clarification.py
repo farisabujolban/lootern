@@ -113,10 +113,11 @@ class Continuation(StrictModel):
 
 
 class ClarificationPause(StrictModel):
-    """Internal deterministic seam; production agents do not return this yet."""
+    """Private suspension returned by fixtures or the analytical graph adapter."""
 
     questions: list[ClarificationQuestion] = Field(min_length=1, max_length=8)
     continuation: Continuation = Field(default_factory=Continuation)
+    pending: PendingClarification | None = None
 
 
 AttemptStatus = Literal[

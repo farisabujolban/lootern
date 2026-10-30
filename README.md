@@ -412,6 +412,7 @@ use explicit repository paths, independent of the working directory.
 | `POSTGRES_HOST` / `POSTGRES_PORT` | Host connection, defaults to `127.0.0.1:5433`. Compose overrides these for the app's service network. |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` | Maintenance login, default user `steamdev`. Never passed to the app container. |
 | `LOOTERN_READER_USER` / `LOOTERN_READER_PASSWORD` | Application login, default user `lootern_reader`; nonempty password required. |
+| `LOOTERN_CLARIFICATION_ENABLED` | Server clarification rollout gate, defaults to `false` in host settings, `.env.example`, and Compose. Enable only with a client that handles the clarification contract. |
 
 Ports must be integers from 1 to 65535. Empty or valueless ports fail validation.
 The app never falls back to maintenance credentials. After merging sources,
@@ -450,6 +451,19 @@ current-request result references and performs no additional database query. Eve
 privileges and trusted object resolution before execution. A failed check returns
 a safe failure and never switches to unrestricted execution. Set the option to
 false and restart to restore the default agent without changing database data.
+
+Keep `LOOTERN_CLARIFICATION_ENABLED=false` with the bundled web client, which
+cannot answer or cancel questionnaires. Ordinary analytical conversations still
+use the new graph, tools, memory, and completed text/table responses. Explicit
+`LOOTERN_CLARIFICATION_ENABLED=true` requires analytical tools, server-owned
+conversation requests, and a client that handles pending responses, snapshot
+recovery, answers, and cancellation. Set it in the existing root `.env` or process
+environment and restart. It uses the existing boolean parsing and source
+precedence; invalid or empty values fail validation. It has no effect on
+schema-only execution, and stateless requests cannot pause. Existing pending
+controls remain usable if the gate is disabled in a running process; normal
+restart loses pending work with the rest of ephemeral memory. See the
+[clarification rollout contract](docs/design/conversation-clarification.md#server-rollout-and-client-compatibility).
 
 | Setting | Default and hard maximum |
 | --- | --- |

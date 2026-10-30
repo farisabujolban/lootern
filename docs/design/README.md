@@ -33,7 +33,7 @@ source as historical records.
 | Document | What it owns |
 | --- | --- |
 | [Chat application](chat-application.md) | Request flow, API/UI behavior, reusable local grammar input, tools, execution limits, settings, generated types, server-owned conversation checkpoints, delivery, optional local Semgrep analysis, and optional local ZAP baseline scanning. |
-| [Conversation clarification](conversation-clarification.md) | Backend pending-attempt contracts, answer/cancellation transitions, snapshot recovery, budgets, and restart limits. Production interrupts remain deferred. |
+| [Conversation clarification](conversation-clarification.md) | Backend clarification tool and graph boundaries, interrupt/resume, answer/cancellation transitions, budgets, replay, and restart limits. |
 | [Integration and database access](database-access.md) | Application schema, restricted access, migration history, and test boundaries. |
 | [Catalog import](catalog-import.md) | March field mappings, loader failures, joins, and first-import validation. |
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |
@@ -80,6 +80,12 @@ and rollout. Search and analytical SQL are implemented in an opt-in mode; every 
 SQL call requires validation and effective-permission checks. The schema-only
 agent remains the default. The driver,
 framework, and maintenance choices in earlier ADRs are unchanged.
+
+Analytical conversations use the new graph even while clarification is disabled.
+`LOOTERN_CLARIFICATION_ENABLED` defaults to `false` in application settings and
+Compose because the bundled web client cannot handle pending questionnaires.
+The [clarification rollout contract](conversation-clarification.md#server-rollout-and-client-compatibility)
+defines explicit enablement, enforcement, and existing pending-attempt behavior.
 
 ADR 014 replaces the browser-managed-history proposal with server-owned,
 restart-ephemeral checkpoints. The [conversation design](chat-application.md#chat-contract-and-conversation-state)

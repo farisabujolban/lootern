@@ -185,6 +185,55 @@ class ResultRegistry:
         self._staged[identity] = table
         return table.model_copy(deep=True)
 
+    def snapshot(self) -> dict[str, list[dict[str, object]]]:
+        """JSON data only; the live registry remains request-owned."""
+        results = [
+            TableAttachment(
+                id=key,
+                columns=columns,
+                rows=rows,
+                metadata=TableMetadata(query_truncated=truncated),
+            ).model_dump(mode="json")
+            for key, (columns, rows, truncated) in self._results.items()
+        ]
+        selections = [
+            {
+                "result_id": key[0],
+                "column_keys": list(key[1]),
+                "title": key[2],
+                "table": table.model_dump(mode="json"),
+            }
+            for key, table in self._staged.items()
+        ]
+        return {"results": results, "selections": selections}
+
+    def restore(self, snapshot: dict[str, list[dict[str, object]]]) -> None:
+        """Restore validated source data and stable selections without database work."""
+        if self._results or self._staged:
+            raise ValueError("Restore requires an empty registry.")
+        for raw in snapshot["results"]:
+            table = TableAttachment.model_validate(raw)
+            self.retain(
+                table.columns,
+                table.rows,
+                truncated=table.metadata.query_truncated,
+                result_id=table.id,
+            )
+        for selection in snapshot["selections"]:
+            result_id = selection["result_id"]
+            column_keys = selection["column_keys"]
+            title = selection["title"]
+            if not isinstance(result_id, str) or not isinstance(column_keys, list):
+                raise ValueError("Invalid retained selection.")
+            if title is not None and not isinstance(title, str):
+                raise ValueError("Invalid retained title.")
+            columns = self.select(result_id, column_keys)
+            table = TableAttachment.model_validate(selection["table"])
+            if table.columns != columns or table.title != title:
+                raise ValueError("Invalid retained attachment.")
+            self._staged[(result_id, tuple(column_keys), title)] = table
+        self.attachments()
+
     def discard(self, result_id: str) -> None:
         self._results.pop(result_id, None)
 

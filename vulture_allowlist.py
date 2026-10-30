@@ -22,6 +22,13 @@ _ = (
     # LangGraph dispatches these saver overrides through its checkpoint protocol.
     dynamic.put,
     dynamic.put_writes,
+    # LangGraph TypedDict fields are addressed by dictionary keys.
+    dynamic.original_request,
+    dynamic.committed_history,
+    dynamic.accepted_clarifications,
+    dynamic.evidence_calls,
+    dynamic.fresh_prices,
+    dynamic.repair,
     # Pydantic serializes conversation timestamps into HTTP/checkpoint records.
     dynamic.answer_at,
     dynamic.expires_at,
@@ -60,6 +67,7 @@ _ = (
     dynamic.date_range,
     dynamic.trim_keywords,
     dynamic.bounded_query,
+    dynamic.bounded_questions,
     # Pydantic validates display selections and serializes the acknowledgment.
     dynamic.unique_keys,
     dynamic.nonblank_title,
