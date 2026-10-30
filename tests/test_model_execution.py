@@ -64,8 +64,10 @@ class FakeTime:
 @pytest.fixture
 def clock(monkeypatch):
     clock = FakeTime()
+    # Keep request deadlines and cumulative conversation budgets on one clock.
     # Replace module references, leaving the event loop's real clock untouched.
     fake_time = SimpleNamespace(monotonic=clock.monotonic)
+    monkeypatch.setattr("app.conversations.time", fake_time)
     monkeypatch.setattr("app.tool_limits.time", fake_time)
     monkeypatch.setattr("app.model_execution.sleep", clock.sleep)
     monkeypatch.setattr("app.model_execution.time", fake_time, raising=False)
