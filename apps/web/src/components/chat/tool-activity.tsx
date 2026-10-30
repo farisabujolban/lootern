@@ -12,6 +12,7 @@ const labels = {
     get_database_schema: 'Inspect database schema',
     search_games: 'Search games',
     execute_sql: 'Execute SQL',
+    display_table: 'Display table',
     unknown_tool: 'Unknown tool',
 }
 

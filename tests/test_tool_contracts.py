@@ -219,3 +219,43 @@ async def test_parser_timeout_reaps_its_child(monkeypatch: pytest.MonkeyPatch) -
         await validate_sql("SELECT 1", ToolBudget(settings()))
     assert caught.value.code == "sql_rejected"
     assert children[0].returncode is not None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"returned_rows": 0},
+        {"truncated": True},
+        {"limitations": ["query rows"]},
+        {"table_result": {"result_id": "id", "columns": [{"key": "c0", "label": "X"}]}},
+    ],
+)
+def test_display_acknowledgment_requires_row_free_metadata(
+    changes: dict[str, Any],
+) -> None:
+    from app.tool_contracts import DisplayData, Metadata, Success
+
+    with pytest.raises(ValidationError):
+        Success(
+            data=DisplayData(attachment_id="table"),
+            metadata=Metadata.model_validate({"returned_rows": None, **changes}),
+        )
+
+
+def test_typed_display_schema_and_success_union() -> None:
+    from app.tool_contracts import DisplayData, DisplayInput, Success, ToolResult
+    from pydantic import TypeAdapter
+
+    schema = DisplayInput.model_json_schema()
+    assert schema["additionalProperties"] is False
+    assert set(schema["properties"]) == {"result_id", "column_keys", "title"}
+    assert schema["properties"]["column_keys"]["maxItems"] == 32
+    payload = {
+        "ok": True,
+        "data": {"attachment_id": "table"},
+        "metadata": {"returned_rows": None, "truncated": False, "limitations": []},
+    }
+    result = TypeAdapter(ToolResult).validate_python(payload)
+    assert isinstance(result, Success)
+    assert isinstance(result.data, DisplayData)
+    assert result.model_dump(mode="json") == payload

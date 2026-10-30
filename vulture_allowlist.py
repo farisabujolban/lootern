@@ -48,6 +48,10 @@ _ = (
     dynamic.date_range,
     dynamic.trim_keywords,
     dynamic.bounded_query,
+    # Pydantic validates display selections and serializes the acknowledgment.
+    dynamic.unique_keys,
+    dynamic.nonblank_title,
+    dynamic.attachment_id,
     dynamic.row_width,
     dynamic.row_count,
     # Pydantic invokes attachment validators during response/checkpoint validation.

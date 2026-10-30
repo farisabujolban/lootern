@@ -248,6 +248,7 @@ export interface components {
                 | 'get_database_schema'
                 | 'search_games'
                 | 'execute_sql'
+                | 'display_table'
                 | 'unknown_tool'
             /**
              * Status

@@ -70,7 +70,13 @@ ChatRequest = StatelessChatRequest | ConversationChatRequest
 class ToolActivity(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    name: Literal["get_database_schema", "search_games", "execute_sql", "unknown_tool"]
+    name: Literal[
+        "get_database_schema",
+        "search_games",
+        "execute_sql",
+        "display_table",
+        "unknown_tool",
+    ]
     status: Literal["success", "error"]
     summary: str = Field(min_length=1, max_length=300)
     details: str = Field(default="", max_length=20000)

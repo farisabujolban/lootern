@@ -17,7 +17,14 @@ const result = {
     request_id: 'original',
     answer: 'Remembered table.',
     limitations: [],
-    tool_calls: [],
+    tool_calls: [
+        {
+            name: 'display_table',
+            status: 'success',
+            summary: 'Selected a table for the answer',
+            details: '',
+        },
+    ],
     conversation_id: handle.conversation_id,
     submission_id: 'submission',
     revision: 1,
@@ -64,6 +71,9 @@ test('restores only the server snapshot after same-tab refresh', async () => {
     render(<App />)
     expect(await screen.findByText('Remembered table.')).toBeVisible()
     expect(screen.getByText('Which table?')).toBeVisible()
+    expect(
+        screen.getByRole('button', { name: 'Display table · Completed' }),
+    ).toBeVisible()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({
         'Content-Type': 'application/json',

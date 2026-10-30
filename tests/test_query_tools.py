@@ -195,7 +195,7 @@ async def test_fifty_rows_extra_probe_explicit_limit_and_bytes(
     small = database.model_copy(update={"tool_max_bytes": 1024})
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
         owner.execute(
-            "UPDATE public.game SET title = %s WHERE appid IN (1,2)", ("é" * 200,)
+            "UPDATE public.game SET title = %s WHERE appid IN (1,2)", ("é" * 150,)
         )
     result = await execute(
         small, "SELECT title FROM public.game WHERE appid IN (1,2) ORDER BY appid"
@@ -743,8 +743,10 @@ async def test_each_false_platform_filter_excludes_unknowns(
     assert [game["appid"] for game in result["data"]["games"]] == expected
 
 
-async def test_exact_utf8_envelope_bound(database: Settings) -> None:
-    from app.query_tools import BYTE_LIMIT, DATA_LIMITATIONS, byte_size
+async def test_exact_utf8_envelope_bound(
+    database: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.query_tools import BYTE_LIMIT, DATA_LIMITATIONS, byte_size, table_reference
     from app.tool_contracts import Metadata, SqlColumn, SqlData, Success
 
     title = "é" * 300
@@ -756,6 +758,10 @@ async def test_exact_utf8_envelope_bound(database: Settings) -> None:
             returned_rows=1, truncated=True, limitations=[*DATA_LIMITATIONS, BYTE_LIMIT]
         ),
     )
+    from uuid import UUID
+
+    monkeypatch.setattr("app.query_tools.uuid4", lambda: UUID(int=1))
+    candidate.metadata.table_result = table_reference(True, candidate.data.columns)
     bound = byte_size(candidate)
     with psycopg.connect(**database.connection_options(maintenance=True)) as owner:
         owner.execute("UPDATE public.game SET title = %s", (title,))
@@ -820,6 +826,16 @@ async def test_table_attachments_match_returned_database_values(
         budget,
     )
     assert output["ok"]
+    reference = output["metadata"]["table_result"]
+    ack = await dispatch(
+        "display_table",
+        {
+            "result_id": reference["result_id"],
+            "column_keys": [c["key"] for c in reference["columns"]],
+        },
+        budget,
+    )
+    assert ack["ok"]
     table = budget.results.attachments()[0]
     assert [list(row.values()) for row in table.rows] == output["data"]["rows"]
     assert [column.label for column in table.columns] == [

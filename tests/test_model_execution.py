@@ -17,7 +17,7 @@ from app.model_execution import ModelRetries, classify, invoke_model, public_err
 from app.table_attachments import TableAttachment
 from fastapi.testclient import TestClient
 from google.genai.errors import APIError, ClientError, ServerError
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_google_genai.chat_models import (
     ChatGoogleGenerativeAIError,
@@ -94,6 +94,8 @@ class AsyncModel(SchemaModel):
         self.calls += 1
         if isinstance(item, Exception):
             raise item
+        if callable(item):
+            item = item(messages)
         return ChatResult(generations=[ChatGeneration(message=item)])
 
 
@@ -615,13 +617,16 @@ async def test_cancelled_checkpoint_cannot_publish_late_result(monkeypatch):
 
 
 @pytest.mark.parametrize("fail", [False, True])
+@pytest.mark.parametrize("selection", ["none", "before_retry", "after_retry"])
 def test_completed_sql_work_is_retained_once_and_conversation_replays(
-    monkeypatch, clock, fail
+    monkeypatch, clock, fail, selection
 ):
     calls = []
+    budgets = []
 
     async def retrieve(*args, **kwargs):
         calls.append("sql")
+        budgets.append(args[1])
         return source()
 
     async def schema(settings):
@@ -630,15 +635,38 @@ def test_completed_sql_work_is_retained_once_and_conversation_replays(
 
     monkeypatch.setattr("app.query_tools.retrieve", retrieve)
     monkeypatch.setattr("app.query_tools.get_database_schema", schema)
-    model = AsyncModel(
-        script=[
-            tool_call("get_database_schema", {}),
-            tool_call("execute_sql", {"query": "SELECT 1"}),
-            provider(503),
-            provider(504) if fail else AIMessage(content="Data explanation"),
-            provider(503),
-        ]
-    )
+
+    def select_table(messages):
+        result = next(
+            json.loads(item.text)
+            for item in reversed(messages)
+            if isinstance(item, ToolMessage)
+            and json.loads(item.text).get("metadata", {}).get("table_result")
+        )
+        reference = result["metadata"]["table_result"]
+        return tool_call(
+            "display_table",
+            {
+                "result_id": reference["result_id"],
+                "column_keys": [column["key"] for column in reference["columns"]],
+            },
+        )
+
+    script: list[Any] = [
+        tool_call("get_database_schema", {}),
+        tool_call("execute_sql", {"query": "SELECT 1"}),
+    ]
+    if selection == "before_retry":
+        script.append(select_table)
+    retry_index = len(script)
+    script.append(provider(503))
+    if fail:
+        script.extend([provider(504), provider(503)])
+    else:
+        if selection == "after_retry":
+            script.append(select_table)
+        script.append(AIMessage(content="Data explanation"))
+    model = AsyncModel(script=script)
     app = create_app(service=ChatService(config(), model=model), memory_enabled=True)
     with TestClient(app) as client:
         created = client.post("/api/conversations", json={}).json()
@@ -653,8 +681,8 @@ def test_completed_sql_work_is_retained_once_and_conversation_replays(
         second = client.post("/api/chat", json=payload, headers=headers)
         assert first.status_code == second.status_code == (503 if fail else 200)
         assert first.json() == second.json() and calls == ["schema", "sql"]
-        assert model.calls == (5 if fail else 4)
-        assert model.transcripts[2] == model.transcripts[3]
+        assert model.calls == len(script)
+        assert model.transcripts[retry_index] == model.transcripts[retry_index + 1]
         snapshot = client.get(
             "/api/conversations/" + created["conversation_id"], headers=headers
         ).json()
@@ -662,11 +690,24 @@ def test_completed_sql_work_is_retained_once_and_conversation_replays(
         if fail:
             assert not snapshot["turns"] and not app.state.conversations.saver.storage
             assert first.json()["error"]["provider_status"] == 503
+            assert "tables" not in first.json()
+        elif selection == "none":
+            assert first.json()["tables"] == snapshot["turns"][0]["tables"] == []
         else:
             assert len(first.json()["tables"]) == 1
+            assert (
+                sum(
+                    item["name"] == "display_table"
+                    for item in first.json()["tool_calls"]
+                )
+                == 1
+            )
             assert TableAttachment.model_validate(
                 first.json()["tables"][0]
             ) == TableAttachment.model_validate(snapshot["turns"][0]["tables"][0])
+    assert len(budgets) == 1
+    assert budgets[0].results._results == {}
+    assert budgets[0].results.attachments() == []
     assert PRIVATE_MARKER not in json.dumps(first.json())
 
 

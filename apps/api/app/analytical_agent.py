@@ -28,14 +28,19 @@ from .tool_contracts import TOOL_INPUTS
 from .tool_limits import ToolBudget
 
 DESCRIPTIONS = {
+    "display_table": "Use this tool when presenting retrieved game records as a table, including comparisons, supported rankings, and lists where columns help the reader. Use it instead of writing a Markdown, HTML, or ASCII table in the answer. Select columns from a successful search/SQL result in this submission using its result_id and column keys; never supply rows, labels, or formats. Optional title has 1 to 200 characters. Text-only answers do not require this tool.",
     "get_database_schema": "Inspect complete approved tables, keys and analytical meanings. No arguments.",
     "search_games": "Search loaded games by literal title substring and structured filters. Keywords and category names have at most 200 characters; each list has at most 100 values. Lists OR within each family; families AND together.",
     "execute_sql": "Execute one read-only analytical SELECT within SQL policy v1, at most 16384 UTF-8 bytes. Use explicitly public-qualified physical tables. Supports joins, nonrecursive CTEs, aggregates, simple arithmetic and comparisons. No writes, recursive CTEs, windows, custom functions or system catalogs. Decimal cells are exact strings; dates are ISO strings.",
 }
 SYSTEM_PROMPT = (
     "You are Lootern's database assistant. Use only successful tools from this submission as evidence for game facts. Prior answers provide references only. "
-    "Call a tool before answering, including when explaining unsupported questions. "
+    "Call get_database_schema, search_games, or execute_sql before answering, including when explaining unsupported questions. Display attempts do not provide evidence. "
     "Inspect the schema before writing analytical SQL. Use search_games for title searches. "
+    "Plan within the tool-call budget shown below. Schema, search, SQL, and display calls all share it; failed and duplicate calls also count. "
+    "Reuse successful results instead of repeating lookups. When a table would help, reserve a call for display_table. "
+    "After selecting the needed table, finish with a brief text answer instead of repeating the display call. "
+    "When no tool calls remain, answer from this submission's existing evidence and explain any unmet parts without inventing data. "
     "Answer in concise plain text. Explain tool failures and limitations honestly. "
     "Do not infer a global total from truncated rows; aggregate in SQL instead. "
     "Keep duplicate labels aligned with ordered cells. Respect explicit SQL LIMIT as a subset. "
@@ -48,6 +53,11 @@ SYSTEM_PROMPT = (
     "only if search_games or execute_sql successfully retrieved it in this submission; "
     "schema metadata and previous answers do not establish a game's price. "
     "Do not infer currency, free-to-play status, DLC relationships, similarity or rankings. "
+    "Use display_table for comparisons, supported rankings, or multiple records when columns help the reader. "
+    "When presenting retrieved game records as a table, call display_table using the result ID and selected column keys from a successful tool result in this submission. "
+    "Do not reproduce those records as a Markdown, HTML, or ASCII table in the answer. Write a brief explanation alongside the displayed table. "
+    "Text-only answers remain appropriate when a table would not help. "
+    "Do not copy rows into tool arguments. Include a concise text answer and explain truncation or missing values. "
     + " ".join(DATA_LIMITATIONS)
 )
 
@@ -161,7 +171,11 @@ async def analytical_answer(
         fresh_prices: set[Decimal] = set()
         for _ in range(settings.agent_model_calls):
             budget.remaining()
-            messages[0] = SystemMessage(grounding_prompt(data_retrieved))
+            messages[0] = SystemMessage(
+                grounding_prompt(data_retrieved)
+                + f" Tool-call budget for this submission: {settings.agent_tool_calls} total, "
+                f"{budget.calls} used, {settings.agent_tool_calls - budget.calls} remaining."
+            )
             binding = bound if completed else grounding
             response = await invoke_model(
                 retries, partial(invoke_binding, binding, messages)
@@ -202,7 +216,10 @@ async def analytical_answer(
                 tool_activity.append(
                     describe_tool_activity(call["name"], call["args"], result)
                 )
-                completed += 1
+                completed += int(
+                    call["name"]
+                    in {"get_database_schema", "search_games", "execute_sql"}
+                )
                 retain_limitations(result, observed_limitations)
                 messages.append(
                     ToolMessage(
@@ -224,6 +241,8 @@ async def analytical_answer(
         raise AppError(
             "execution_limit", "The execution deadline was reached.", 504, False
         ) from exc
+    finally:
+        budget.results.clear()
 
 
 def history_messages(history: list[tuple[str, str]] | None) -> list[BaseMessage]:
