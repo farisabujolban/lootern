@@ -129,7 +129,8 @@ test('a provider failure restores the draft and retries with a fresh submission 
     let latest: unknown = saved
     const requests: ReturnType<typeof chatBody>[] = []
     fetchMock.mockImplementation(async (path, options) => {
-        if (path !== '/api/chat') return Response.json(latest)
+        if (path !== '/api/chat')
+            return await Promise.resolve(Response.json(latest))
         const body = chatBody(options?.body)
         requests.push(body)
         if (requests.length === 1) {
@@ -196,7 +197,7 @@ test('a provider failure restores the draft and retries with a fresh submission 
         message: 'And its columns?',
         expected_revision: 3,
     })
-    expect(requests[1]!.submission_id).not.toBe(requests[0]!.submission_id)
+    expect(requests[1].submission_id).not.toBe(requests[0].submission_id)
     expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe('')
 })
 

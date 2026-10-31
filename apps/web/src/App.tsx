@@ -119,7 +119,7 @@ export default function App() {
                 sessionStorage.removeItem(
                     `lootern-chat-submission:${snapshot.conversation_id}`,
                 )
-                setMessage('')
+                setMessage(attempt.status === 'failed' ? attempt.message : '')
             }
         }
         setRevision(snapshot.revision)
