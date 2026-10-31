@@ -30,6 +30,54 @@ async function fill(page: Page) {
     ).toBeVisible()
 }
 
+for (const key of ['ArrowDown', 'ArrowUp']) {
+    test(`${key} moves focus from a freeform question into its visible answer editor`, async ({
+        page,
+        request,
+    }) => {
+        await request.post('/__fixture/reset', {
+            data: { mode: 'clarification', memory: true },
+        })
+        await begin(page)
+        await page.getByRole('radio', { name: 'Linux' }).check()
+        await page.getByRole('button', { name: 'Next' }).click()
+        await page.getByRole('checkbox', { name: 'Adventure' }).check()
+        await page.getByRole('checkbox', { name: 'Action' }).check()
+        await page.getByRole('button', { name: 'Next' }).click()
+
+        const required = page.getByRole('textbox', { name: 'Any details?' })
+        await expect(
+            page.getByRole('group', { name: 'Any details?' }),
+        ).toBeFocused()
+        await page.keyboard.press(key)
+        await expect(required).toBeFocused()
+        await page.keyboard.insertText('short')
+        await expectDraft(required, 'short')
+        await page.getByRole('button', { name: 'Next' }).click()
+
+        const optional = page.getByRole('textbox', {
+            name: 'Any constraints?',
+        })
+        await expect(
+            page.getByRole('group', { name: 'Any constraints?' }),
+        ).toBeFocused()
+        await page.keyboard.press(key)
+        await expect(optional).toBeFocused()
+        await page.keyboard.insertText('One\nTwo')
+        await expectDraft(optional, 'One\nTwo')
+        // Once inside the editor, arrows stay with its own cursor navigation.
+        await optional.press('ArrowUp')
+        await optional.press('ArrowDown')
+        await expect(optional).toBeFocused()
+        await expect(
+            page.getByRole('group', { name: 'Any constraints?' }),
+        ).toBeVisible()
+        await expect(page.getByRole('article', { name: 'Answer' })).toHaveCount(
+            0,
+        )
+    })
+}
+
 test('freeform Harper review saves corrections, restores drafts, and never submits or navigates through editor keys', async ({
     page,
     request,
