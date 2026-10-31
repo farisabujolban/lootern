@@ -252,7 +252,21 @@ export function ClarificationFlow({
                     c.request.submission_id === unresolved &&
                     ['settled', 'obsolete'].includes(action)
                 )
-                    unresolved = undefined
+                    // Cancellation can lose a revision race to answer acceptance
+                    // before dispatch acquires a slot. Restore that exact saved
+                    // answer so recovery can dispatch it instead of only polling.
+                    unresolved =
+                        c.operation === 'cancel' && action === 'obsolete'
+                            ? current.controls.findLast(
+                                  (answer) =>
+                                      answer.operation === 'answer' &&
+                                      answer.original === c.original &&
+                                      answer.request.clarification_id ===
+                                          c.request.clarification_id &&
+                                      recoveryAction(next, answer) ===
+                                          'dispatch',
+                              )?.request.submission_id
+                            : undefined
                 return outcome && !c.conflicted ? { ...c, accepted: true } : c
             })
             .filter(
@@ -329,7 +343,10 @@ export function ClarificationFlow({
                     const current = savedRef.current
                     save({
                         ...current,
-                        unresolved: undefined,
+                        unresolved:
+                            current.unresolved === control.request.submission_id
+                                ? undefined
+                                : current.unresolved,
                         controls: current.controls.filter(
                             (c) =>
                                 c.request.submission_id !==
@@ -517,7 +534,9 @@ export function ClarificationFlow({
                             o.submission_id === control!.request.submission_id,
                     )
                 ) {
-                    save({ ...savedRef.current, unresolved: undefined })
+                    const current = savedRef.current
+                    if (current.unresolved === control.request.submission_id)
+                        save({ ...current, unresolved: undefined })
                 }
             } catch (reconciliationError) {
                 failed(reconciliationError)

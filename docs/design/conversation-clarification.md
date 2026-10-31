@@ -81,6 +81,10 @@ pending dispatch, and only polls active answers. A cancellation without a receip
 retries its exact frozen request while the original attempt, clarification ID,
 and revision still match, whether the attempt is awaiting clarification, awaiting
 dispatch, or active. Completion and terminal receipts never restart execution.
+If cancellation becomes obsolete after racing with answer acceptance, recovery
+restores the matching saved answer only when its receipt still requires dispatch.
+It replays the original answer body and submission ID, including after same-tab
+reload or Check status and retry.
 A later questionnaire invalidates the old form and starts
 a new draft. A confirmed accepted answer becomes a read-only record with explicit
 Skipped and Not answered labels. Its frozen request remains available for dispatch

@@ -122,9 +122,10 @@ test.each([
             await Promise.resolve()
         })
         expect(server.attempt!.continuation_status).toBe('awaiting_dispatch')
-        expect(
-            JSON.parse(sessionStorage.getItem(key)!).controls[0],
-        ).toMatchObject({
+        const persisted = JSON.parse(sessionStorage.getItem(key)!) as {
+            controls: unknown[]
+        }
+        expect(persisted.controls[0]).toMatchObject({
             ...control,
             accepted: true,
         })
@@ -155,5 +156,134 @@ test.each([
         )
         await act(() => vi.advanceTimersByTimeAsync(60000))
         expect(answers).toHaveLength(2)
+    },
+)
+
+const cancellation = {
+    ...control,
+    operation: 'cancel' as const,
+    request: {
+        conversation_id: handle.conversation_id,
+        clarification_id: request.clarification_id,
+        submission_id: '66666666-6666-4666-8666-666666666666',
+        expected_revision: 1,
+    },
+}
+
+test('a retried cancellation conflict preserves restored answer recovery for manual retry', async () => {
+    sessionStorage.setItem(
+        key,
+        JSON.stringify({
+            controls: [control, cancellation],
+            unresolved: cancellation.request.submission_id,
+        }),
+    )
+    let server = waiting
+    const posts: string[] = []
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async (path: string, options?: RequestInit) => {
+            await Promise.resolve()
+            if (options?.method !== 'POST') return Response.json(server)
+            posts.push(options.body as string)
+            if (path.endsWith('/answers')) {
+                server = completed()
+                return answerResponse(server)
+            }
+            server = accepted()
+            return Response.json(
+                {
+                    request_id: 'cancel-conflict',
+                    error: {
+                        code: 'revision_conflict',
+                        message: 'Refresh before submitting.',
+                        retryable: false,
+                    },
+                },
+                { status: 409 },
+            )
+        }),
+    )
+    render(<Harness />)
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    expect(posts).toEqual([JSON.stringify(cancellation.request)])
+    expect(JSON.parse(sessionStorage.getItem(key)!)).toMatchObject({
+        unresolved: request.submission_id,
+        controls: [{ request, accepted: true }],
+    })
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    await act(async () => {
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Check status and retry' }),
+        )
+        await Promise.resolve()
+    })
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    expect(posts).toEqual([
+        JSON.stringify(cancellation.request),
+        JSON.stringify(request),
+    ])
+    expect(screen.getByText('completed')).toBeVisible()
+})
+
+test.each([
+    ['dispatch', accepted(), control, cancellation, true],
+    ['active', accepted('active'), control, cancellation, false],
+    ['completed', completed(), control, cancellation, false],
+    [
+        'missing receipt',
+        { ...accepted(), outcomes: [] as Snapshot['outcomes'] },
+        control,
+        cancellation,
+        false,
+    ],
+    [
+        'conflicted answer',
+        accepted(),
+        { ...control, conflicted: true },
+        cancellation,
+        false,
+    ],
+    [
+        'different attempt',
+        accepted(),
+        control,
+        { ...cancellation, original: 'other' },
+        false,
+    ],
+    [
+        'different clarification',
+        accepted(),
+        control,
+        {
+            ...cancellation,
+            request: { ...cancellation.request, clarification_id: 'other' },
+            pending: { ...cancellation.pending, id: 'other' },
+        },
+        false,
+    ],
+] as const)(
+    'restored obsolete cancellation only replays a matching answer needing dispatch: %s',
+    async (_stage, snapshot, answer, cancel, dispatch) => {
+        sessionStorage.setItem(
+            key,
+            JSON.stringify({
+                controls: [answer, cancel],
+                unresolved: cancel.request.submission_id,
+            }),
+        )
+        const posts: string[] = []
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async (_path, options?: RequestInit) => {
+                await Promise.resolve()
+                if (options?.method !== 'POST') return Response.json(snapshot)
+                posts.push(options.body as string)
+                return answerResponse(completed())
+            }),
+        )
+        render(<Harness initial={snapshot} />)
+        await act(() => vi.advanceTimersByTimeAsync(5000))
+        expect(posts).toEqual(dispatch ? [JSON.stringify(request)] : [])
     },
 )
