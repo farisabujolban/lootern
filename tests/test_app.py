@@ -50,6 +50,10 @@ def test_api_openapi_and_custom_validation_errors() -> None:
         retry_header = operation["responses"]["429"]["headers"]["Retry-After"]
         assert retry_header["schema"] == {"type": "integer", "minimum": 1}
         assert not retry_header.get("required", False)
+        assert (
+            "model_temporarily_unavailable"
+            in operation["responses"]["503"]["description"]
+        )
         assert client.get("/docs").status_code == 200
 
 

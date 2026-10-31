@@ -338,6 +338,12 @@ def register_chat_routes(
                 status: {"model": ApiError}
                 for status in (404, 409, 422, 500, 502, 503, 504)
             },
+            503: {
+                "model": ApiError,
+                "description": "Service/configuration unavailable, or model circuit open "
+                "(model_temporarily_unavailable). AI chat is temporarily unavailable. "
+                "Please try again shortly.",
+            },
             429: {
                 "model": ApiError,
                 "description": "Client rate/concurrent-run limit exhausted, or AI provider rate limiting.",

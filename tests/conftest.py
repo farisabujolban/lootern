@@ -4,11 +4,20 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from app import model_execution
 from app.settings import Settings
 from psycopg import sql
 
 from scripts.database import migrate
 from tests.fixtures.database import seed_games
+
+
+@pytest.fixture(autouse=True)
+def isolated_model_circuit(monkeypatch):
+    # The application shares one process-local circuit; no test inherits its state.
+    circuit = model_execution.ModelCircuitBreaker()
+    monkeypatch.setattr(model_execution, "MODEL_CIRCUIT", circuit)
+    return circuit
 
 
 @contextmanager
