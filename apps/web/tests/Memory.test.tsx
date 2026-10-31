@@ -125,6 +125,129 @@ test('a lost response reconciles one completed bubble without resubmitting', asy
     expect(screen.getAllByRole('article', { name: 'Answer' })).toHaveLength(1)
 })
 
+test('a provider failure restores the draft and retries with a fresh submission identity', async () => {
+    let latest: unknown = saved
+    const requests: ReturnType<typeof chatBody>[] = []
+    fetchMock.mockImplementation(async (path, options) => {
+        if (path !== '/api/chat') return Response.json(latest)
+        const body = chatBody(options?.body)
+        requests.push(body)
+        if (requests.length === 1) {
+            latest = {
+                ...saved,
+                revision: 3,
+                attempt: {
+                    attempt_id: 'failed-attempt',
+                    submission_id: body.submission_id,
+                    request_id: 'provider-failure',
+                    status: 'failed',
+                    message: body.message,
+                    clarification: null,
+                    continuation_status: null,
+                },
+            }
+            return Response.json(
+                {
+                    request_id: 'provider-failure',
+                    error: {
+                        code: 'provider_unavailable',
+                        message: 'Provider unavailable. Try again.',
+                        retryable: true,
+                    },
+                },
+                { status: 503 },
+            )
+        }
+        const turn = {
+            ...result,
+            submission_id: body.submission_id,
+            revision: 5,
+            message: body.message,
+            answer: 'The columns.',
+        }
+        latest = { ...saved, revision: 5, turns: [...saved.turns, turn] }
+        return Response.json(turn)
+    })
+    sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findByText('Remembered table.')
+    edit('And its columns?')
+    await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Provider unavailable. Try again.',
+    )
+    const input = screen.getByRole('textbox', { name: 'Your question' })
+    expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe(
+        'And its columns?',
+    )
+    expect(input).toHaveFocus()
+    expect(screen.getByText('Remembered table.')).toBeVisible()
+    expect(
+        sessionStorage.getItem(
+            `lootern-chat-submission:${handle.conversation_id}`,
+        ),
+    ).toBeNull()
+    expect(requests).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+    expect(await screen.findByText('The columns.')).toBeVisible()
+    expect(requests).toHaveLength(2)
+    expect(requests[1]).toMatchObject({
+        message: 'And its columns?',
+        expected_revision: 3,
+    })
+    expect(requests[1]!.submission_id).not.toBe(requests[0]!.submission_id)
+    expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe('')
+})
+
+test.each([true, false])(
+    'reload restores a failed question and clears its identity with saved submission %s',
+    async (hasSavedSubmission) => {
+        const pending = {
+            submission_id: 'failed-submission',
+            expected_revision: 1,
+            message: 'And its columns?',
+        }
+        sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+        if (hasSavedSubmission)
+            sessionStorage.setItem(
+                `lootern-chat-submission:${handle.conversation_id}`,
+                JSON.stringify(pending),
+            )
+        fetchMock.mockResolvedValue(
+            Response.json({
+                ...saved,
+                revision: 3,
+                attempt: {
+                    attempt_id: 'failed-attempt',
+                    submission_id: pending.submission_id,
+                    request_id: 'provider-failure',
+                    status: 'failed',
+                    message: pending.message,
+                    clarification: null,
+                    continuation_status: null,
+                },
+            }),
+        )
+        render(<App />)
+        await screen.findByText('Remembered table.')
+        const input = screen.getByRole('textbox', { name: 'Your question' })
+        expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe(
+            pending.message,
+        )
+        expect(input).toHaveFocus()
+        expect(
+            screen.getByRole('button', { name: 'Ask Lootern' }),
+        ).toBeEnabled()
+        expect(
+            sessionStorage.getItem(
+                `lootern-chat-submission:${handle.conversation_id}`,
+            ),
+        ).toBeNull()
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+    },
+)
+
 test('a successful POST survives a rate-limited snapshot refresh without resubmission', async () => {
     let finishRefresh!: (response: Response) => void
     const refresh = new Promise<Response>((resolve) => {
