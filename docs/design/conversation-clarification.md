@@ -2,12 +2,15 @@
 
 With `LOOTERN_CLARIFICATION_ENABLED=true`, the analytical agent exposes
 `ask_clarification` in server-owned conversations. The server rollout setting
-defaults to `false`, including the application example and Compose deployment.
+defaults to `false`. The bundled Compose web deployment enables it by default
+following deterministic backend, component, and browser verification. Explicit environment settings can
+still disable it, and host development retains the application default.
 It pauses a logical request with a real LangGraph interrupt and continues the
 unfinished model/tool transcript after validated answers arrive. The application
 still owns access, admission, lifecycle transitions, and atomic publication of
 completed text and tables. The schema-only agent and stateless analytical requests
-remain supported. There is no questionnaire UI or background continuation worker.
+remain supported. The bundled web client renders inline questionnaires. There
+is no background continuation worker.
 
 The [chat design](chat-application.md#chat-contract-and-conversation-state) owns
 shared HTTP, access, admission, and completed-response rules.
@@ -16,13 +19,99 @@ process-local storage decision. This document owns clarification and replay.
 
 ## Server rollout and client compatibility
 
-Keep `LOOTERN_CLARIFICATION_ENABLED=false` with the bundled web client. Its
-`sendMessage` parser accepts completed answers only, and its snapshot parser
-discards pending-attempt metadata. A valid clarification response therefore
-produces "The server returned an unexpected response." without controls to
-answer or cancel. Explicit enablement currently requires a client that handles
-the clarification response, snapshot recovery, answer submission, and cancellation
-contracts. No client capability negotiation or questionnaire UI is added.
+Compose defaults `LOOTERN_CLARIFICATION_ENABLED` to true for the bundled web
+deployment. The application default stays false. `.env.example` leaves the
+setting commented so Compose can apply its default while host development stays
+opt-in. Existing explicit false values remain an opt-out. Analytical tools and
+server-owned memory are still prerequisites for a request to pause.
+
+The web client sends `supports_clarification: true` on conversation chat requests.
+The default is false, so existing clients cannot pause even when the deployment
+setting is enabled. Both settings must permit clarification before the model can
+request it. The server retains the capability on the logical attempt and applies
+it to subsequent execution slices. Schema-only and stateless execution remain
+unchanged. Answer and cancellation endpoints remain available for pending work.
+
+The inline card uses the installed `@shadcn/react/questionnaire` 0.3.1 with the
+existing Radix Button. Its [documented Radix composition](https://ui.shadcn.com/docs/components/radix/questionnaire)
+and installed exports/React peer requirements were checked without dependency
+changes. Questionnaire provides native radios, checkboxes, fieldsets, legends,
+progress and focus navigation. Lootern adds server selection bounds, freeform
+limits, explicit optional skips, and omitted optional answers. The headless
+component can submit internally when skipping its last item. Lootern prevents
+all form-submit events and invokes transport only when the user activates its
+Submit answers button. Selection, navigation, prefilled drafts, and skips never
+continue the agent.
+
+Freeform answers use the shared `TextInput` with Harper enabled, inline grammar
+controls, and suggestion review. They include no model selector or chat send
+controls. Corrections update the same answer draft as typing. A hidden read-only
+`Questionnaire.Input` mirrors the text only to register answered status with the
+installed headless component. Labels, descriptions, errors, and validation focus
+target the editable textbox. Questionnaire shortcuts do not receive editor or
+grammar-control key events. Enter and Shift+Enter insert newlines; grammar
+buttons retain Enter/Space activation, and Escape returns focus from review.
+Freeform limits count Unicode characters, including during composition and
+corrections. Restored over-limit text stays visible for correction and cannot be
+submitted. Disabling the card disables editing and grammar actions.
+
+## Web submission and recovery
+
+The conversation snapshot remains authoritative for completed history, pending
+questions, revisions, and control outcomes. Pending attachments never enter the
+completed answer/table renderer. The original request stays visible while the
+composer is unavailable for another request. Reset deletes the conversation;
+cancellation terminates only the current attempt and preserves completed turns.
+
+Same-tab `sessionStorage` stores drafts separately from frozen answer/cancellation
+requests under `lootern-clarification:<conversation_id>`. Each frozen control
+includes the exact body, ordered answer/choice content, server question definitions,
+and original chat submission identity. Storage succeeds before transport starts.
+Recovery never rebuilds a submitted request from the editable draft. Invalid
+saved recovery data blocks submission and offers reset. Original chat submissions
+also retain their identity under `lootern-chat-submission:<conversation_id>` until
+the server confirms their outcome. Reset removes both keys.
+
+After transport errors, the client reads a snapshot before deciding what to do.
+`AttemptView.continuation_status` is public dispatch evidence computed on reads:
+`awaiting_dispatch` means accepted answers currently own no execution slot;
+`active` means a slice owns the slot. It is absent for other states. The client
+uses receipts to confirm acceptance, retries the identical frozen request for
+pending dispatch, and only polls active answers. A cancellation without a receipt
+retries its exact frozen request while the original attempt, clarification ID,
+and revision still match, whether the attempt is awaiting clarification, awaiting
+dispatch, or active. Completion and terminal receipts never restart execution.
+If cancellation becomes obsolete after racing with answer acceptance, recovery
+restores the matching saved answer only when its receipt still requires dispatch.
+It replays the original answer body and submission ID, including after same-tab
+reload or Check status and retry.
+A later questionnaire invalidates the old form and starts
+a new draft. A confirmed accepted answer becomes a read-only record with explicit
+Skipped and Not answered labels. Its frozen request remains available for dispatch
+recovery even while its form is gone. Local records are pruned with retained turns.
+Persistence and restoration share a 34-control limit: three answers for each of
+ten retained turns and the current attempt, plus one cancellation. Additional
+controls discard the oldest local records while preserving the unresolved
+request's exact body and identity.
+They are same-tab recovery data, not durable cross-device history.
+
+Automatic recovery is limited to twelve network actions, at least five seconds
+apart. An integer HTTP `Retry-After` extends that delay. A failed reconciliation
+or non-retryable rejection stops automatic work. Check status and retry starts a
+new bounded cycle after reconciliation. Required-answer and bounds failures retain
+the draft. Server 422 validation does not reserve the ID, so corrected answers can
+be submitted explicitly with a fresh ID. Stale revisions and replaced forms are
+reconciled before another submission. `submission_conflict` locks the frozen
+request and never labels its conflicting content as accepted or retries it.
+Cancellation can invalidate a continuation while the answer response is in flight;
+older snapshots and late results cannot overwrite a newer revision.
+
+The browser observes waiting expiration at the server deadline and exposes
+submitting, accepted/waiting for dispatch, active continuation, subsequent
+questionnaire, completed text/tables, cancellation, expiration, and failure.
+Graph/checkpoint identifiers are never rendered. Server expiration and process
+restart still remove the conversation under ADR 014.
+
 
 The immutable server setting uses the same Pydantic boolean parsing and source
 precedence as the existing analytical-tools and conversation-memory settings.

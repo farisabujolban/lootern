@@ -31,7 +31,17 @@ export const inputHighlighting = syntaxHighlighting(
 )
 export const externalValue = Annotation.define<boolean>()
 
-export function safePrefix(text: string, length: number) {
+export type LengthUnit = 'utf16' | 'codePoint'
+export function textLength(text: string, unit: LengthUnit = 'utf16') {
+    return unit === 'codePoint' ? [...text].length : text.length
+}
+export function safePrefix(
+    text: string,
+    length: number,
+    unit: LengthUnit = 'utf16',
+) {
+    if (unit === 'codePoint')
+        return [...text].slice(0, Math.max(0, length)).join('')
     let end = Math.max(0, length)
     if (end < text.length && end > 0 && /[\uD800-\uDBFF]/.test(text[end - 1]))
         end--
@@ -61,6 +71,7 @@ export function replacement(before: string, after: string) {
 export function inputExtensions(
     maxLength: number,
     composing: () => boolean,
+    unit: LengthUnit = 'utf16',
 ): Extension {
     return [
         EditorView.lineWrapping,
@@ -83,20 +94,31 @@ export function inputExtensions(
                 return transaction
             let remaining = Math.max(
                 0,
-                maxLength - transaction.startState.doc.length,
+                maxLength -
+                    textLength(transaction.startState.doc.toString(), unit),
             )
             const changes: { from: number; to: number; insert: string }[] = []
             transaction.changes.iterChanges(
                 (from, to, _newFrom, _newTo, insert) => {
-                    const available = remaining + to - from
-                    const bounded = safePrefix(insert.toString(), available)
-                    remaining = available - bounded.length
+                    const available =
+                        remaining +
+                        textLength(
+                            transaction.startState.sliceDoc(from, to),
+                            unit,
+                        )
+                    const bounded = safePrefix(
+                        insert.toString(),
+                        available,
+                        unit,
+                    )
+                    remaining = available - textLength(bounded, unit)
                     changes.push({ from, to, insert: bounded })
                 },
             )
             if (
-                transaction.newDoc.length <= maxLength ||
-                transaction.newDoc.length < transaction.startState.doc.length
+                textLength(transaction.newDoc.toString(), unit) <= maxLength ||
+                textLength(transaction.newDoc.toString(), unit) <
+                    textLength(transaction.startState.doc.toString(), unit)
             )
                 return transaction
             // Keep other effects and map the intended selection back through the rejected tail.

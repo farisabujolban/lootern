@@ -82,8 +82,10 @@ agent remains the default. The driver,
 framework, and maintenance choices in earlier ADRs are unchanged.
 
 Analytical conversations use the new graph even while clarification is disabled.
-`LOOTERN_CLARIFICATION_ENABLED` defaults to `false` in application settings and
-Compose because the bundled web client cannot handle pending questionnaires.
+`LOOTERN_CLARIFICATION_ENABLED` defaults to `false` in application settings. The bundled web client supports pending questionnaires,
+validated submission, and same-tab recovery. Compose enables the gate for the
+verified bundled web deployment; unsupported clients cannot pause because they
+do not advertise the required client capability.
 The [clarification rollout contract](conversation-clarification.md#server-rollout-and-client-compatibility)
 defines explicit enablement, enforcement, and existing pending-attempt behavior.
 

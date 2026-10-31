@@ -164,6 +164,7 @@ class Attempt(StrictModel):
     """Private, serializable logical request and graph continuation metadata."""
 
     view: AttemptView
+    supports_clarification: bool = False
     original_revision: int = Field(ge=0)
     question_at: str
     continuation: Continuation = Field(default_factory=Continuation)
@@ -331,6 +332,14 @@ class Conversations:
     def snapshot(self, identifier: str, entry: Entry) -> ConversationSnapshot:
         self.expire_pending(entry)
         self.prune_receipts(entry)
+        view = entry.attempt.view.model_copy(deep=True) if entry.attempt else None
+        if (
+            view
+            and entry.attempt
+            and view.status == "running"
+            and entry.attempt.accepted_answers
+        ):
+            view.continuation_status = "active" if entry.busy else "awaiting_dispatch"
         expires = entry.created_at + timedelta(
             seconds=min(
                 entry.touched - entry.created + self.limits.idle_seconds,
@@ -343,7 +352,7 @@ class Conversations:
             revision=entry.revision,
             expires_at=expires.isoformat(),
             turns=entry.turns,
-            attempt=entry.attempt.view.model_copy(deep=True) if entry.attempt else None,
+            attempt=view,
             outcomes=[receipt.outcome for receipt in entry.receipts.values()],
             context_truncated=any(t.context_truncated for t in entry.turns),
             retained_from_revision=first,
@@ -370,7 +379,11 @@ class Conversations:
         return turns
 
     def replay_pending(
-        self, entry: Entry, submission: str, message: str, revision: int
+        self,
+        entry: Entry,
+        submission: str,
+        message: str,
+        revision: int,
     ) -> ClarificationResponse | None:
         self.expire_pending(entry)
         if entry.attempt and entry.attempt.view.submission_id == submission:
@@ -390,7 +403,13 @@ class Conversations:
         return None
 
     def reserve(
-        self, entry: Entry, submission: str, message: str, revision: int
+        self,
+        entry: Entry,
+        submission: str,
+        message: str,
+        revision: int,
+        *,
+        supports_clarification: bool = False,
     ) -> ChatResponse | ClarificationResponse | None:
         pending = self.replay_pending(entry, submission, message, revision)
         if pending is not None:
@@ -439,6 +458,7 @@ class Conversations:
             raise capacity()
         entry.busy = True
         entry.attempt = Attempt(
+            supports_clarification=supports_clarification,
             view=AttemptView(
                 attempt_id=str(uuid4()),
                 submission_id=submission,

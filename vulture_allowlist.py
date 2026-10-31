@@ -47,6 +47,8 @@ _ = (
     dynamic.pending_attachment_references,
     dynamic.bounded,
     dynamic.error_code,
+    # AttemptView serializes dispatch evidence consumed by the web recovery flow.
+    dynamic.continuation_status,
     dynamic.original_submission_id,
     # Tool contracts use Pydantic validators/serialization and dynamic filter families.
     dynamic.meaning,
@@ -117,6 +119,9 @@ _ = (
     # FastAPI registers fixture-only routes in tests/browser_server.py.
     dynamic.reset,
     dynamic.release,
+    # Fixture-only admission controls exercise accepted-but-undispatched answers.
+    dynamic.hold,
+    dynamic.unhold,
     dynamic.state,
     dynamic.editor,
     # Pytest injects the tests/test_clean_data.py fixture by argument name.

@@ -20,8 +20,9 @@ import {
     inputHighlighting,
     replacement,
     safePrefix,
+    textLength,
 } from '@/lib/editor/input-extensions'
-import type { InputMode } from '@/lib/editor/input-extensions'
+import type { InputMode, LengthUnit } from '@/lib/editor/input-extensions'
 import { HarperController } from '@/lib/grammar/harper-extension'
 import type { GrammarSettings, GrammarStatus } from '@/lib/grammar/types'
 
@@ -31,9 +32,11 @@ type TextInputProps = {
     placeholder?: string
     disabled?: boolean
     maxLength?: number
+    maxLengthUnit?: LengthUnit
     required?: boolean
     id?: string
     'aria-describedby'?: string
+    'aria-invalid'?: boolean
     className?: string
     style?: CSSProperties
     mode?: InputMode
@@ -88,7 +91,8 @@ export function TextInput(props: TextInputProps) {
     const description = useId()
     const ariaLabel = props['aria-label'],
         ariaLabelledby = props['aria-labelledby'],
-        ariaDescribedby = props['aria-describedby']
+        ariaDescribedby = props['aria-describedby'],
+        ariaInvalid = props['aria-invalid']
     useLayoutEffect(() => {
         latest.current = props
     })
@@ -173,15 +177,26 @@ export function TextInput(props: TextInputProps) {
                                     text,
                                 )
                                 const max = latest.current.maxLength ?? Infinity
+                                const unit = latest.current.maxLengthUnit
                                 const available = Math.max(
                                     0,
                                     max -
-                                        (current.compositionBase.length -
-                                            (change.to - change.from)),
+                                        (textLength(
+                                            current.compositionBase,
+                                            unit,
+                                        ) -
+                                            textLength(
+                                                current.compositionBase.slice(
+                                                    change.from,
+                                                    change.to,
+                                                ),
+                                                unit,
+                                            )),
                                 )
                                 const insert = safePrefix(
                                     change.insert,
                                     available,
+                                    unit,
                                 )
                                 if (insert !== change.insert)
                                     view.dispatch({
@@ -248,7 +263,9 @@ export function TextInput(props: TextInputProps) {
             'aria-required': String(!!props.required),
             'aria-disabled': String(!!props.disabled),
             'aria-invalid': String(
-                props.value.length > (props.maxLength ?? Infinity),
+                !!ariaInvalid ||
+                    textLength(props.value, props.maxLengthUnit) >
+                        (props.maxLength ?? Infinity),
             ),
             'data-slot': 'input-group-control',
             spellcheck: 'false',
@@ -285,6 +302,7 @@ export function TextInput(props: TextInputProps) {
                         () =>
                             current.composing ||
                             current.view.compositionStarted,
+                        props.maxLengthUnit,
                     ),
                 ),
             ],
@@ -295,7 +313,9 @@ export function TextInput(props: TextInputProps) {
         props.required,
         props.placeholder,
         props.maxLength,
-        props.value.length,
+        props.maxLengthUnit,
+        props.value,
+        ariaInvalid,
         ariaLabel,
         ariaLabelledby,
         ariaDescribedby,
@@ -383,8 +403,15 @@ export function TextInput(props: TextInputProps) {
             syntaxGeneration: instance.current?.languageGeneration,
             disabled: !!props.disabled,
             maxLength: props.maxLength ?? Infinity,
+            maxLengthUnit: props.maxLengthUnit,
         })
-    }, [props.grammar, props.mode, props.disabled, props.maxLength])
+    }, [
+        props.grammar,
+        props.mode,
+        props.disabled,
+        props.maxLength,
+        props.maxLengthUnit,
+    ])
     useEffect(() => {
         const panel = reviewPanel.current
         if (!reviewOpen || !panel) return

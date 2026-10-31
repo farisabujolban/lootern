@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import uvicorn
+from app import query_tools
 from app.admission import AdmissionSettings
 from app.agent import ChatService
 from app.contracts import AppError, ToolActivity
@@ -22,6 +23,8 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, SecretStr
 from pydantic_settings import SettingsConfigDict
 
+from tests import browser_clarification
+
 ANSWER = "Synthetic schema: **game** <script>literal text</script>."
 LONG_ANSWER = "\n".join(f"Synthetic table {i}: " + "column_" * 15 for i in range(80))
 
@@ -33,7 +36,15 @@ class BrowserAdmissionSettings(AdmissionSettings):
 
 class Scenario(BaseModel):
     memory: bool = False
-    mode: Literal["success", "pending", "error-once", "long", "tables"] = "success"
+    mode: Literal[
+        "success",
+        "pending",
+        "error-once",
+        "long",
+        "tables",
+        "clarification",
+        "clarification-failure",
+    ] = "success"
 
 
 class SyntheticService:
@@ -110,6 +121,26 @@ class SyntheticTableService(ChatService):
         )
 
 
+def configure_scenario(app: FastAPI, scenario: Scenario) -> None:
+    if scenario.mode.startswith("clarification"):
+        app.state.service = browser_clarification.service(
+            scenario.mode.endswith("failure")
+        )
+        query_tools.retrieve = browser_clarification.retrieve
+        app.state.admission.settings = BrowserAdmissionSettings(
+            requests=200, window_seconds=60, max_runs=1, max_clients=1
+        )
+    else:
+        app.state.admission.settings = BrowserAdmissionSettings(
+            requests=10, window_seconds=60, max_runs=1, max_clients=1
+        )
+        app.state.service = (
+            SyntheticTableService()
+            if scenario.mode == "tables"
+            else SyntheticService(scenario.mode)
+        )
+
+
 def fixture_app(dist: Path) -> FastAPI:
     app = create_app(
         service=SyntheticService(),
@@ -127,13 +158,20 @@ def fixture_app(dist: Path) -> FastAPI:
         for identifier, entry in list(app.state.conversations.entries.items()):
             await app.state.conversations.remove(identifier, entry)
         app.state.memory_enabled = scenario.memory
-        app.state.service = (
-            SyntheticTableService()
-            if scenario.mode == "tables"
-            else SyntheticService(scenario.mode)
-        )
+        configure_scenario(app, scenario)
         app.state.admission.clients.clear()
         return {"reset": True}
+
+    @app.post("/__fixture/hold", include_in_schema=False)
+    async def hold() -> dict[str, bool]:
+        app.state.fixture_slot = app.state.admission.run_slot()
+        app.state.fixture_slot.__enter__()
+        return {"held": True}
+
+    @app.post("/__fixture/unhold", include_in_schema=False)
+    async def unhold() -> dict[str, bool]:
+        app.state.fixture_slot.__exit__(None, None, None)
+        return {"released": True}
 
     @app.post("/__fixture/release", include_in_schema=False)
     async def release() -> dict[str, bool]:
@@ -142,7 +180,7 @@ def fixture_app(dist: Path) -> FastAPI:
 
     @app.get("/__fixture/state", include_in_schema=False)
     async def state() -> dict[str, list[str]]:
-        return {"calls": app.state.service.calls}
+        return {"calls": getattr(app.state.service, "calls", [])}
 
     editor_dist = dist.parent / "test-editor-dist"
     if editor_dist.is_dir():

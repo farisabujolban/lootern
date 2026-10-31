@@ -87,3 +87,27 @@ test('synthetic composition publishes only the committed bounded text and defers
     expect(editor.state.doc.toString()).toBe('external')
     expect(onChange).not.toHaveBeenCalled()
 })
+
+test('Unicode limits normalize composition and bound selected replacements by characters', async () => {
+    const onChange = vi.fn()
+    render(
+        <TextInput
+            aria-label="Unicode"
+            value="😀"
+            onChange={onChange}
+            maxLength={2}
+            maxLengthUnit="codePoint"
+        />,
+    )
+    const field = screen.getByRole('textbox'),
+        editor = view()
+    fireEvent.compositionStart(field)
+    act(() => editor.dispatch({ changes: { from: 2, insert: '😀XZ' } }))
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.compositionEnd(field)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
+    expect(onChange).toHaveBeenLastCalledWith('😀😀')
+    act(() => editor.dispatch({ changes: { from: 0, to: 2, insert: 'XY' } }))
+    expect(editor.state.doc.toString()).toBe('X😀')
+    expect(onChange).toHaveBeenLastCalledWith('X😀')
+})

@@ -94,6 +94,29 @@ pinned Vite 8 and Node 22.22.0. jsdom 29 supports that Node version; jsdom 30.1.
 requires a newer Node release. Dependencies are pinned in the web manifest and
 pnpm lockfile. Tests and setup files receive the existing type-aware lint checks.
 
+## Clarification verification
+
+`Clarification.test.tsx` covers Questionnaire answer kinds, required fields,
+selection bounds, explicit skips, literal content, invalidation, immutable recovery
+payloads, server validation, stale/conflicting requests, cancellation, expiration,
+bounded polling, HTTP retry hints, subsequent clarification, and reset fencing.
+The installed Questionnaire primitive is exercised directly, including its
+last-item Skip behavior. The API parser also consumes real backend HTTP bodies
+in `test_clarification_graph.py` through the existing Node contract bridge.
+
+`tests/browser/clarification.spec.ts` uses the built app and a deterministic
+LangGraph model in `tests/browser_clarification.py`. It covers keyboard navigation,
+focus, error announcements, pause/refresh, explicit submission, read-only skipped
+answers, cancellation/reset, failed continuation, lost final responses, and final
+text/table rendering. A fixture-owned admission slot forces acceptance followed by
+dispatch rejection, then verifies the byte-identical retry after refresh. Desktop
+and narrow projects run axe against error, filled, and completed states. No live
+model, catalog, provider credential, or developer database is used. Existing chat,
+editor, memory, table, and security browser scenarios remain in the full suite.
+
+The [lifecycle contract](conversation-clarification.md#web-submission-and-recovery)
+owns persistence and retry behavior; its rollout section owns deployment gating.
+
 ## Browser, accessibility, and performance verification
 
 This section records the accepted contract for the implemented local checks.

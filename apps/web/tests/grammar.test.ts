@@ -7,6 +7,7 @@ import type { Diagnostic } from '@codemirror/lint'
 import { markdown } from '@codemirror/lang-markdown'
 import { HarperController } from '../src/lib/grammar/harper-extension'
 import { inputExtensions, proseRange } from '../src/lib/editor/input-extensions'
+import type { LengthUnit } from '../src/lib/editor/input-extensions'
 import type {
     Analyzer,
     Finding,
@@ -65,6 +66,7 @@ function setup(
     text = '😀 sentnce sentnce',
     parser: 'plaintext' | 'markdown' = 'plaintext',
     maxLength = 4000,
+    maxLengthUnit: LengthUnit = 'utf16',
 ) {
     const controller = new HarperController(
         (status) => statuses.push(status),
@@ -80,7 +82,7 @@ function setup(
             doc: text,
             extensions: [
                 history(),
-                inputExtensions(maxLength, () => false),
+                inputExtensions(maxLength, () => false, maxLengthUnit),
                 controller.extension,
                 ...(parser === 'markdown'
                     ? [
@@ -100,6 +102,7 @@ function setup(
         parser,
         disabled: false,
         maxLength,
+        maxLengthUnit,
         delayMs: 10,
     }
     controller.configure(config)
@@ -296,6 +299,22 @@ test('rejects an expanding correction at the limit and malformed/out-of-code ran
     expect(view.state.doc.toString()).toBe('sentnce')
     expect(statuses.at(-1)?.message).toContain('character limit')
 })
+
+test.each([9, 10])(
+    'grammar corrections use the configured Unicode character limit of %s',
+    async (max) => {
+        const { view } = setup('😀 sentnce', 'plaintext', max, 'codePoint')
+        await tick()
+        analyzers[0].complete([finding(3, 10)])
+        await tick()
+        apply(view, diagnostics(view)[0])
+        expect(view.state.doc.toString()).toBe(
+            max === 10 ? '😀 sentence' : '😀 sentnce',
+        )
+        if (max === 9)
+            expect(statuses.at(-1)?.message).toContain('character limit')
+    },
+)
 
 test('failures leave edits and undo usable, and retry creates a fresh analyzer', async () => {
     const { view, controller } = setup()

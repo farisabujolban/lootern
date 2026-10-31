@@ -395,7 +395,11 @@ def register_chat_routes(
             require_memory(app)
             entry = await conversations.authorize(body.conversation_id, authorization)
             result = conversations.reserve(
-                entry, body.submission_id, body.message, body.expected_revision
+                entry,
+                body.submission_id,
+                body.message,
+                body.expected_revision,
+                supports_clarification=body.supports_clarification,
             )
             if result is None:
                 try:
@@ -411,7 +415,11 @@ def register_chat_routes(
                                 request.state.request_id,
                                 run,
                                 deadline=deadline,
-                                analytical=analytical_turn(service, deadline),
+                                analytical=analytical_turn(
+                                    service,
+                                    deadline,
+                                    supports_clarification=body.supports_clarification,
+                                ),
                             ),
                         )
                 except AppError as error:
@@ -447,10 +455,19 @@ def register_chat_routes(
 
 
 def analytical_turn(
-    service: AnswerService | None, deadline: ExecutionDeadline
+    service: AnswerService | None,
+    deadline: ExecutionDeadline,
+    *,
+    supports_clarification: bool = False,
 ) -> AnalyticalTurn | None:
     if isinstance(service, ChatService) and service.settings.analytical_tools:
-        return AnalyticalTurn(service.settings, service.model, deadline)
+        settings = service.settings.model_copy(
+            update={
+                "clarification_enabled": service.settings.clarification_enabled
+                and supports_clarification,
+            }
+        )
+        return AnalyticalTurn(settings, service.model, deadline)
     return None
 
 
@@ -516,7 +533,9 @@ def register_conversation_routes(
         ):
             deadline = service.execution_deadline()
             deadline.request_id = request.state.request_id
-            turn = analytical_turn(service, deadline)
+            turn = analytical_turn(
+                service, deadline, supports_clarification=attempt.supports_clarification
+            )
             if turn is None:
                 raise AppError(
                     "configuration_unavailable",
