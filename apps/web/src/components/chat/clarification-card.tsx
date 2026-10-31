@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Questionnaire as Q } from '@shadcn/react/questionnaire'
 import { Button } from '@/components/ui/button'
+import { TextInput } from '@/components/ui/text-input'
 import { answerError } from '@/clarification-contract'
 import type { Answer, PendingClarification } from '@/clarification-contract'
+
+const grammar = { enabled: true }
 
 export function ClarificationCard({
     pending,
@@ -21,13 +24,26 @@ export function ClarificationCard({
     const [item, setItem] = useState(pending.questions[0].id)
     const [errors, setErrors] = useState(() => new Map<string, string>())
     const form = useRef<HTMLFormElement>(null)
+    const prefix = useId()
     useEffect(() => {
         form.current
             ?.querySelector<HTMLElement>('fieldset[data-active]')
             ?.focus()
     }, [])
     const current = pending.questions.find((q) => q.id === item)!
+    function focusAnswer() {
+        requestAnimationFrame(() => {
+            const active = form.current?.querySelector<HTMLElement>(
+                'fieldset[data-active]',
+            )
+            const control = active?.querySelector<HTMLElement>(
+                '[role="textbox"], input:not([hidden]):not([type="hidden"]):not(:disabled)',
+            )
+            ;(control ?? active)?.focus()
+        })
+    }
     function update(answer: Answer | undefined, id: string) {
+        if (disabled) return
         const next = [
             ...answers.filter((a) => a.question_id !== id),
             ...(answer ? [answer] : []),
@@ -54,11 +70,7 @@ export function ClarificationCard({
         const first = pending.questions.find((q) => found.has(q.id))
         if (first) {
             setItem(first.id)
-            requestAnimationFrame(() =>
-                form.current
-                    ?.querySelector<HTMLElement>(`fieldset[data-active] input`)
-                    ?.focus(),
-            )
+            focusAnswer()
             return false
         }
         return true
@@ -81,6 +93,9 @@ export function ClarificationCard({
                 item={item}
                 onItemChange={setItem}
                 onKeyDownCapture={(event) => {
+                    // The editor and its grammar controls handle their own keys.
+                    if ((event.target as HTMLElement).closest('.text-input'))
+                        return
                     // Only activating the submit button dispatches answers. The
                     // headless form's Enter shortcut otherwise submits on choices.
                     if (
@@ -114,6 +129,16 @@ export function ClarificationCard({
                             required={q.required}
                             multiple={q.kind === 'multiple_choice'}
                             invalid={errors.has(q.id)}
+                            onKeyDown={(event) => {
+                                // Keep editor/review keys away from Root's navigation shortcuts,
+                                // including Ctrl/Cmd+Enter and arrows on grammar buttons.
+                                if (
+                                    (event.target as HTMLElement).closest(
+                                        '.text-input',
+                                    )
+                                )
+                                    event.stopPropagation()
+                            }}
                             className="min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             onStatusChange={(status) => {
                                 if (status === 'skipped')
@@ -131,12 +156,16 @@ export function ClarificationCard({
                             }}
                         >
                             <Q.Title className="mb-2 w-full font-medium wrap-anywhere">
-                                {q.prompt}
+                                <span id={`${prefix}-${q.id}-label`}>
+                                    {q.prompt}
+                                </span>
                             </Q.Title>
                             <Q.Description className="mb-3 text-sm text-muted-foreground">
-                                {q.required ? 'Required.' : 'Optional.'}{' '}
-                                {q.kind === 'multiple_choice' &&
-                                    `Choose ${q.min_selections} to ${q.max_selections} options.`}
+                                <span id={`${prefix}-${q.id}-description`}>
+                                    {q.required ? 'Required.' : 'Optional.'}{' '}
+                                    {q.kind === 'multiple_choice' &&
+                                        `Choose ${q.min_selections} to ${q.max_selections} options.`}
+                                </span>
                             </Q.Description>
                             <Q.Choices className="grid gap-2">
                                 {q.choices?.map((choice) => (
@@ -187,28 +216,55 @@ export function ClarificationCard({
                                     </Q.Choice>
                                 ))}
                                 {q.kind === 'freeform' && (
-                                    <Q.Input
-                                        aria-label={q.prompt}
-                                        disabled={disabled}
-                                        value={answer?.text ?? ''}
-                                        className="w-full min-w-0 rounded-md border bg-background p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                        onChange={(event) =>
-                                            update(
-                                                {
-                                                    question_id: q.id,
-                                                    text: event.target.value,
-                                                    choice_ids: [],
-                                                    skipped: false,
-                                                },
-                                                q.id,
-                                            )
-                                        }
-                                    />
+                                    <>
+                                        {/* Register answer status with the headless questionnaire.
+                                        TextInput owns editing; this value is never submitted natively. */}
+                                        <Q.Input
+                                            hidden
+                                            value={answer?.text ?? ''}
+                                            disabled={disabled}
+                                            readOnly
+                                        />
+                                        <TextInput
+                                            aria-labelledby={`${prefix}-${q.id}-label`}
+                                            aria-describedby={[
+                                                `${prefix}-${q.id}-description`,
+                                                errors.has(q.id)
+                                                    ? `${prefix}-${q.id}-error`
+                                                    : '',
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' ')}
+                                            aria-invalid={errors.has(q.id)}
+                                            disabled={disabled}
+                                            required={q.required}
+                                            maxLength={
+                                                q.max_freeform_chars ?? 1000
+                                            }
+                                            maxLengthUnit="codePoint"
+                                            grammar={grammar}
+                                            value={answer?.text ?? ''}
+                                            className="rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring"
+                                            onChange={(text) =>
+                                                update(
+                                                    {
+                                                        question_id: q.id,
+                                                        text,
+                                                        choice_ids: [],
+                                                        skipped: false,
+                                                    },
+                                                    q.id,
+                                                )
+                                            }
+                                        />
+                                    </>
                                 )}
                             </Q.Choices>
                             <Q.Error className="mt-2 text-sm text-destructive">
-                                {errors.get(q.id) ||
-                                    'Choose an answer to continue.'}
+                                <span id={`${prefix}-${q.id}-error`}>
+                                    {errors.get(q.id) ||
+                                        'Choose an answer to continue.'}
+                                </span>
                             </Q.Error>
                         </Q.Item>
                     )
@@ -237,6 +293,7 @@ export function ClarificationCard({
                                 setErrors((errors) =>
                                     new Map(errors).set(item, error),
                                 )
+                                focusAnswer()
                             }
                         }}
                     />

@@ -43,6 +43,18 @@ all form-submit events and invokes transport only when the user activates its
 Submit answers button. Selection, navigation, prefilled drafts, and skips never
 continue the agent.
 
+Freeform answers use the shared `TextInput` with Harper enabled, inline grammar
+controls, and suggestion review. They include no model selector or chat send
+controls. Corrections update the same answer draft as typing. A hidden read-only
+`Questionnaire.Input` mirrors the text only to register answered status with the
+installed headless component. Labels, descriptions, errors, and validation focus
+target the editable textbox. Questionnaire shortcuts do not receive editor or
+grammar-control key events. Enter and Shift+Enter insert newlines; grammar
+buttons retain Enter/Space activation, and Escape returns focus from review.
+Freeform limits count Unicode characters, including during composition and
+corrections. Restored over-limit text stays visible for correction and cannot be
+submitted. Disabling the card disables editing and grammar actions.
+
 ## Web submission and recovery
 
 The conversation snapshot remains authoritative for completed history, pending

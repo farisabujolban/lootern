@@ -1,5 +1,6 @@
-import { test, expect, scan } from './fixtures'
+import { test, expect, expectDraft, scan } from './fixtures'
 import type { Page } from '@playwright/test'
+import type { AnswerRequest } from '../../src/clarification-contract'
 
 async function begin(page: Page) {
     await page.goto('/')
@@ -28,6 +29,165 @@ async function fill(page: Page) {
         page.getByRole('button', { name: 'Submit answers' }),
     ).toBeVisible()
 }
+
+test('freeform Harper review saves corrections, restores drafts, and never submits or navigates through editor keys', async ({
+    page,
+    request,
+}, info) => {
+    await request.post('/__fixture/reset', {
+        data: { mode: 'clarification', memory: true },
+    })
+    const posts: string[] = []
+    page.on('request', (r) => {
+        if (r.url().endsWith('/clarification/answers'))
+            posts.push(r.postData()!)
+    })
+    await begin(page)
+    await fill(page)
+    const card = page.getByRole('region', { name: 'Clarification questions' })
+    expect(await card.getByRole('button', { name: /^Model:/ }).count()).toBe(0)
+    expect(
+        await card.getByRole('button', { name: 'Ask Lootern' }).count(),
+    ).toBe(0)
+    const field = card.getByRole('textbox', { name: 'Any constraints?' })
+    await field.fill('😀 This is a sentnce.')
+    await field.press('End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText('More')
+    await expectDraft(field, '😀 This is a sentnce.\nMore')
+    await field.press('ControlOrMeta+Enter')
+    await field.press('Shift+Enter')
+    await expectDraft(field, '😀 This is a sentnce.\nMore\n')
+    const grammar = card.getByRole('button', {
+        name: 'Grammar (1)',
+        exact: true,
+    })
+    await expect(grammar).toBeVisible({ timeout: 15_000 })
+    await field.press('Tab')
+    await expect(grammar).toBeFocused()
+    await grammar.press('ArrowLeft')
+    await expect(
+        card.getByRole('group', { name: 'Any constraints?' }),
+    ).toBeVisible()
+    await grammar.press('ControlOrMeta+Enter')
+    await expect(
+        card.getByRole('group', { name: 'Any constraints?' }),
+    ).toBeVisible()
+    await grammar.press('Enter')
+    const review = card.getByRole('region', { name: 'Grammar review' })
+    await expect(review).toBeFocused()
+    await expect(review.locator('[data-grammar-message]')).toContainText(
+        'sentnce',
+    )
+    await scan(page, info, 'clarification-grammar-review')
+    await page.keyboard.press('Tab')
+    await expect(
+        review.getByRole('button', { name: 'Close grammar review' }),
+    ).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(
+        review.getByRole('button', {
+            name: 'Replace with "sentence"',
+            exact: true,
+        }),
+    ).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expectDraft(field, '😀 This is a sentence.\nMore\n')
+    await review.press('Escape')
+    await expect(field).toBeFocused()
+    await field.press('ControlOrMeta+z')
+    await expectDraft(field, '😀 This is a sentnce.\nMore\n')
+    await field.press('ControlOrMeta+Shift+z')
+    await expectDraft(field, '😀 This is a sentence.\nMore\n')
+    expect(posts).toEqual([])
+    await expect(card.getByRole('progressbar')).toHaveAttribute(
+        'aria-valuenow',
+        '4',
+    )
+    await page.reload()
+    await fill(page)
+    await expectDraft(field, '') // fill explicitly skips the restored optional answer.
+    await field.fill('This is a sentnce.')
+    await expect(grammar).toBeVisible({ timeout: 15_000 })
+    await field.press('ControlOrMeta+Shift+m')
+    await review
+        .getByRole('button', { name: 'Replace with "sentence"', exact: true })
+        .click()
+    await review.getByRole('button', { name: 'Close grammar review' }).click()
+    await page.reload()
+    // Navigate back to the restored answer without editing or skipping it.
+    for (let i = 0; i < 3; i++)
+        await card.getByRole('button', { name: 'Next', exact: true }).click()
+    await expectDraft(field, 'This is a sentence.')
+    expect(posts).toEqual([])
+    await card.getByRole('button', { name: 'Submit answers' }).click()
+    await expect(page.getByRole('article', { name: 'Answer' })).toBeVisible()
+    expect(posts).toHaveLength(1)
+    expect((JSON.parse(posts[0]) as AnswerRequest).answers).toContainEqual({
+        question_id: 'optional',
+        choice_ids: [],
+        skipped: false,
+        text: 'This is a sentence.',
+    })
+})
+
+test('freeform limits, validation focus, and disabled editor/grammar controls survive submission', async ({
+    page,
+    request,
+}, info) => {
+    await request.post('/__fixture/reset', {
+        data: { mode: 'clarification', memory: true },
+    })
+    await begin(page)
+    await fill(page)
+    const card = page.getByRole('region', { name: 'Clarification questions' })
+    await card.getByRole('button', { name: 'Previous' }).click()
+    const field = card.getByRole('textbox', { name: 'Any details?' })
+    await field.fill('')
+    await card.getByRole('button', { name: 'Next' }).click()
+    await expect(field).toBeFocused()
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    await expect(field).toHaveAccessibleDescription(/Enter an answer/)
+    await scan(page, info, 'clarification-freeform-error')
+    await field.fill('😀'.repeat(11))
+    await expectDraft(field, '😀'.repeat(10))
+    await expect(field).toHaveAttribute('aria-invalid', 'false')
+    await field.press('ControlOrMeta+End')
+    await page.keyboard.insertText('X')
+    await expectDraft(field, '😀'.repeat(10))
+    await card.getByRole('button', { name: 'Next' }).click()
+    const optional = card.getByRole('textbox', { name: 'Any constraints?' })
+    await optional.fill('This is a sentnce.')
+    await expect(
+        card.getByRole('button', { name: 'Grammar (1)', exact: true }),
+    ).toBeVisible({ timeout: 15_000 })
+    await card.getByRole('button', { name: 'Grammar (1)', exact: true }).click()
+    const review = card.getByRole('region', { name: 'Grammar review' })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+        release = resolve
+    })
+    await page.route('**/clarification/answers', async (route) => {
+        await gate
+        await route.continue()
+    })
+    try {
+        await card.getByRole('button', { name: 'Submit answers' }).click()
+        await expect(optional).toHaveAttribute('contenteditable', 'false')
+        await expect(optional).toHaveAttribute('aria-disabled', 'true')
+        await expect(
+            card.getByRole('button', { name: /^Grammar \(/ }),
+        ).toBeDisabled()
+        await expect(review).toBeHidden()
+        await expect(
+            card.getByRole('button', { name: 'Submit answers' }),
+        ).toBeDisabled()
+        await scan(page, info, 'clarification-freeform-disabled')
+    } finally {
+        release()
+    }
+    await expect(page.getByRole('article', { name: 'Answer' })).toBeVisible()
+})
 
 test('questionnaire keyboard, validation, refresh, explicit skip, completion and table rendering', async ({
     page,

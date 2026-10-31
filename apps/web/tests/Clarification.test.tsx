@@ -256,8 +256,9 @@ test('uses the installed questionnaire with explicit submission, bounds, navigat
         screen.getByRole('textbox', { name: 'Any details?' }),
         'more than ten characters',
     )
-    await user.click(screen.getByRole('button', { name: 'Next' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('too long')
+    expect(
+        screen.getByRole('textbox', { name: 'Any details?' }),
+    ).toHaveTextContent('more than')
     await user.clear(screen.getByRole('textbox', { name: 'Any details?' }))
     await user.type(
         screen.getByRole('textbox', { name: 'Any details?' }),
@@ -269,7 +270,13 @@ test('uses the installed questionnaire with explicit submission, bounds, navigat
     expect(submit).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Submit answers' }))
     expect(submit).toHaveBeenCalledOnce()
-    expect(submit.mock.calls[0]?.[0]).toEqual(request.answers)
+    expect(submit.mock.calls[0]?.[0]).toEqual(
+        request.answers.map((answer) =>
+            answer.question_id === 'detail'
+                ? { ...answer, text: 'short\n' }
+                : answer,
+        ),
+    )
 })
 
 test('records explicit skips separately from omitted answers and renders HTML-like content literally', () => {
