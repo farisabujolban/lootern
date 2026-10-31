@@ -130,6 +130,23 @@ export function ClarificationCard({
                             multiple={q.kind === 'multiple_choice'}
                             invalid={errors.has(q.id)}
                             onKeyDown={(event) => {
+                                // The registered input only tracks answer status.
+                                // Fieldset navigation must focus the visible editor.
+                                if (
+                                    q.kind === 'freeform' &&
+                                    !disabled &&
+                                    !event.defaultPrevented &&
+                                    !event.nativeEvent.isComposing &&
+                                    !event.metaKey &&
+                                    !event.ctrlKey &&
+                                    !event.altKey &&
+                                    event.target === event.currentTarget &&
+                                    (event.key === 'ArrowUp' ||
+                                        event.key === 'ArrowDown')
+                                ) {
+                                    event.preventDefault()
+                                    focusAnswer()
+                                }
                                 // Keep editor/review keys away from Root's navigation shortcuts,
                                 // including Ctrl/Cmd+Enter and arrows on grammar buttons.
                                 if (
