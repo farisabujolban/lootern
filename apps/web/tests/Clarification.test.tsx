@@ -62,6 +62,170 @@ function envelope(snapshot: Snapshot, id = request.submission_id) {
     }
 }
 
+function retainedClarifications(currentControls: number) {
+    const turns = Array.from({ length: 10 }, (_, index) => ({
+        ...completed().turns[0],
+        submission_id: `retained-${index}`,
+        revision: (index + 1) * 7,
+    }))
+    const controls = [
+        ...turns.map((turn) => turn.submission_id),
+        control.original,
+    ].flatMap((original, index) =>
+        Array.from(
+            { length: index < 10 ? 3 : currentControls },
+            (_, round) => ({
+                ...control,
+                original,
+                accepted: true,
+                pending: { ...pending, round: round + 1 },
+                request: { ...request, submission_id: `${original}-${round}` },
+            }),
+        ),
+    )
+    const snapshot: Snapshot = {
+        ...waiting,
+        revision: 75,
+        turns,
+        attempt: {
+            ...waiting.attempt!,
+            status:
+                currentControls === 3 ? 'running' : 'awaiting_clarification',
+            continuation_status: currentControls === 3 ? 'active' : null,
+            clarification: {
+                ...pending,
+                round: 3,
+                questions: [pending.questions[0]],
+            },
+        },
+    }
+    return { controls, snapshot }
+}
+
+test.each(['answer', 'cancel'] as const)(
+    'restores a third-round %s with ten retained three-round turns and retries its exact request',
+    async (operation) => {
+        vi.useFakeTimers()
+        const { controls, snapshot } = retainedClarifications(
+            operation === 'answer' ? 2 : 3,
+        )
+        const key = `lootern-clarification:${handle.conversation_id}`
+        sessionStorage.setItem(key, JSON.stringify({ controls }))
+        const posts: string[] = []
+        fetchMock.mockImplementation(async (_path, options) => {
+            await Promise.resolve()
+            if (options?.method !== 'POST') return Response.json(snapshot)
+            posts.push(options.body as string)
+            if (posts.length === 1) return new Promise<Response>(() => {})
+            const body = JSON.parse(posts[0]) as { submission_id: string }
+            const final = {
+                ...completed(body.submission_id),
+                revision: snapshot.revision + 2,
+                turns: [
+                    ...snapshot.turns.slice(1),
+                    {
+                        ...completed().turns[0],
+                        revision: snapshot.revision + 2,
+                    },
+                ],
+            }
+            return Response.json(envelope(final, body.submission_id))
+        })
+        const { unmount } = render(<Harness initial={snapshot} />)
+        await act(async () => {
+            if (operation === 'answer') {
+                fireEvent.click(screen.getByRole('radio', { name: 'Linux' }))
+                fireEvent.click(
+                    screen.getByRole('button', { name: 'Submit answers' }),
+                )
+            } else {
+                fireEvent.click(
+                    screen.getByRole('button', { name: 'Cancel request' }),
+                )
+            }
+            await Promise.resolve()
+        })
+        expect(posts).toHaveLength(1)
+        const frozen = JSON.parse(sessionStorage.getItem(key)!) as {
+            controls: typeof controls
+            unresolved: string
+        }
+        expect(frozen.controls).toHaveLength(operation === 'answer' ? 33 : 34)
+        expect(frozen.controls.at(-1)?.request).toEqual(JSON.parse(posts[0]))
+        expect(frozen.unresolved).toBe(
+            frozen.controls.at(-1)?.request.submission_id,
+        )
+        unmount()
+        render(<Harness initial={snapshot} />)
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(
+            screen.getAllByRole('region', {
+                name: 'Submitted clarification answers',
+            }),
+        ).toHaveLength(controls.length)
+        await act(() => vi.advanceTimersByTimeAsync(5000))
+        expect(posts).toEqual([posts[0], posts[0]])
+        expect(screen.getByText('completed')).toBeVisible()
+    },
+)
+
+test('bounds persisted controls while preserving the unresolved cancellation across reload', async () => {
+    vi.useFakeTimers()
+    const { controls, snapshot } = retainedClarifications(3)
+    // A prior cancellation lost before acceptance can coexist with the answers.
+    const prior = {
+        ...control,
+        operation: 'cancel',
+        request: {
+            conversation_id: handle.conversation_id,
+            clarification_id: pending.id,
+            expected_revision: snapshot.revision,
+            submission_id: 'prior-cancel',
+        },
+    }
+    const key = `lootern-clarification:${handle.conversation_id}`
+    sessionStorage.setItem(
+        key,
+        JSON.stringify({
+            controls: [...controls, prior],
+            unresolved: prior.request.submission_id,
+        }),
+    )
+    const posts: string[] = []
+    fetchMock.mockImplementation(async (_path, options) => {
+        await Promise.resolve()
+        if (options?.method !== 'POST') return Response.json(snapshot)
+        posts.push(options.body as string)
+        return new Promise<Response>(() => {})
+    })
+    const { unmount } = render(<Harness initial={snapshot} />)
+    await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }))
+        await Promise.resolve()
+    })
+    expect(posts).toHaveLength(1)
+    const frozen = JSON.parse(sessionStorage.getItem(key)!) as {
+        controls: typeof controls
+        unresolved: string
+    }
+    expect(frozen.controls).toHaveLength(34)
+    expect(
+        frozen.controls.some(
+            (c) =>
+                c.request.submission_id === controls[0].request.submission_id,
+        ),
+    ).toBe(false)
+    expect(frozen.controls.at(-1)?.request).toEqual(JSON.parse(posts[0]))
+    expect(frozen.unresolved).toBe(
+        frozen.controls.at(-1)?.request.submission_id,
+    )
+    unmount()
+    render(<Harness initial={snapshot} />)
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    expect(posts).toEqual([posts[0], posts[0]])
+})
+
 test('uses the installed questionnaire with explicit submission, bounds, navigation, skips, and exact IDs', async () => {
     const submit = vi.fn()
     const user = userEvent.setup()
