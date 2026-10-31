@@ -12,6 +12,7 @@ export UV_NO_SYNC=1 LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false
 
 uv run --locked --no-sync pre-commit validate-config
 pnpm check
+pnpm lint:oxlint:verify
 pnpm api:types:verify
 pnpm knip
 pnpm knip:verify

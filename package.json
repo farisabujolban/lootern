@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
-    "check": "pnpm api:types:check && pnpm browser:check && turbo run check",
+    "check": "pnpm api:types:check && pnpm lint:oxlint && pnpm browser:check && turbo run check",
     "knip": "knip",
     "knip:verify": "node --test scripts/knip-config.test.mjs",
     "react-doctor": "pnpm --filter @lootern/web react-doctor",
@@ -44,16 +44,20 @@
     "docker:scan": "uv run --locked python scripts/scan_image.py",
     "security:scan": "uv run --locked python scripts/scan_code.py",
     "security:scan:verify": "uv run --locked python scripts/scan_code.py --verify",
-    "security:zap": "uv run --locked python scripts/scan_zap.py"
+    "security:zap": "uv run --locked python scripts/scan_zap.py",
+    "lint:oxlint": "oxlint --config oxlint.anti-slop.json --deny-warnings .",
+    "lint:oxlint:verify": "node --test scripts/oxlint-config.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
     "@lhci/cli": "0.15.1",
+    "@oxlint/plugins": "1.90.0",
     "@puppeteer/browsers": "3.2.5",
     "eslint": "9.39.5",
     "globals": "17.13.0",
     "knip": "6.41.0",
     "openapi-typescript": "7.13.0",
+    "oxlint": "1.90.0",
     "prettier": "3.9.10",
     "proxy-agent": "8.0.2",
     "turbo": "2.11.8",
