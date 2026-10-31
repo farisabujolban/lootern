@@ -55,6 +55,7 @@ RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
 AVAILABILITY_STATUSES = {408, 500, 502, 503, 504}
 CIRCUIT_FAILURE_THRESHOLD = 5
 CIRCUIT_COOLDOWN_SECONDS = 30
+CIRCUIT_COOLDOWN_JITTER_SECONDS = 6
 
 
 @dataclass(frozen=True)
@@ -71,12 +72,19 @@ class ModelCircuitBreaker:
     and prevent old retry loops from joining a recovered circuit.
     """
 
-    def __init__(self, *, clock: Callable[[], float] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] | None = None,
+        random_uniform: Callable[[float, float], float] | None = None,
+    ) -> None:
         self.clock = clock or (lambda: time.monotonic())
+        self.random_uniform = random_uniform or random.SystemRandom().uniform
         self.state: Literal["closed", "open", "half_open"] = "closed"
         self.failures = 0
         self.generation = 0
         self.opened_at = 0.0
+        self.cooldown_seconds = float(CIRCUIT_COOLDOWN_SECONDS)
         self.lock = Lock()
 
     def transition(
@@ -87,6 +95,11 @@ class ModelCircuitBreaker:
         self.generation += 1
         if state == "open":
             self.opened_at = self.clock()
+            # Sample once per opening, independently of previous probe outcomes.
+            self.cooldown_seconds = self.random_uniform(
+                CIRCUIT_COOLDOWN_SECONDS - CIRCUIT_COOLDOWN_JITTER_SECONDS,
+                CIRCUIT_COOLDOWN_SECONDS + CIRCUIT_COOLDOWN_JITTER_SECONDS,
+            )
         execution_event(
             "model_circuit_transition",
             previous_state=previous,
@@ -109,7 +122,7 @@ class ModelCircuitBreaker:
             if generation is not None and generation != self.generation:
                 self.reject("stale_retry")
             if self.state == "open":
-                if self.clock() - self.opened_at < CIRCUIT_COOLDOWN_SECONDS:
+                if self.clock() - self.opened_at < self.cooldown_seconds:
                     self.reject("cooldown")
                 self.transition("half_open", "cooldown_elapsed")
                 return CircuitPermit(self.generation, probe=True)

@@ -652,7 +652,13 @@ provider work across repeated submissions during sustained availability failures
 It does not establish that Gemini is down.
 
 Initial policy constants in `model_execution.py` are five qualifying physical
-attempt failures and a 30-second cooldown. Count attempts, including retries,
+attempt failures and a cooldown centered on 30 seconds. Each time the circuit
+opens, sample a uniform cooldown between 24 and 36 seconds, a bounded 20% jitter
+that spreads recovery probes across processes while preserving the 30-second mean.
+Store that sample for the entire open period; admission checks never resample it.
+Every reopening uses the same range, regardless of how many probes have failed.
+There is no incremental or exponential cooldown. Model retry backoff keeps its
+existing independent randomized behavior. Count attempts, including retries,
 rather than logical invocations so the breaker bounds actual provider traffic.
 One exhausted invocation can contribute at most three failures and cannot alone
 open a fresh circuit. Without a successful call, the next failing submission can
@@ -668,7 +674,7 @@ output or tool validation; an unusable answer is not an availability failure.
 | State | Admission and transition |
 | --- | --- |
 | Closed | Admit calls under existing admission, retry and deadline limits. Five qualifying failures since the last success open the circuit. |
-| Open | Reject immediately without a provider call, retry or backoff. At least 30 seconds after opening, the next eligible caller atomically reserves the single half-open probe. |
+| Open | Reject immediately without a provider call, retry or backoff. Once the sampled cooldown of 24 to 36 seconds has elapsed since opening, the next eligible caller atomically reserves the single half-open probe. |
 | Half-open | Allow that one physical attempt with SDK retries disabled and no application retry. Reject every other call promptly. Success clears history and closes; a qualifying failure reopens with a fresh cooldown. |
 
 Count only trusted provider statuses 408, 500, 502, 503 and 504, HTTPX connect
@@ -687,8 +693,8 @@ transport timeout remains qualifying even if the request budget has also elapsed
 
 If a half-open probe ends in an excluded error, expired local budget or
 cancellation, join its work before releasing the reservation, then return to
-open with a fresh 30-second cooldown. Preserve its original safe error or
-cancellation and leave the failure count unchanged. This releases ownership
+open with a newly sampled cooldown of 24 to 36 seconds. Preserve its original safe
+error or cancellation and leave the failure count unchanged. This releases ownership
 without declaring recovery or allowing a rapid sequence of inconclusive probes.
 The next eligible caller can probe after that cooldown. Insufficient budget
 before reservation acquires no probe at all.
@@ -729,11 +735,15 @@ One module-owned breaker covers both paths and all services in a Python process.
 It resets on process restart; multiple API workers or replicas have independent
 counters, cooldowns and probes. The supported single-worker deployment shares one
 breaker. This adds no Redis, persistence, service, dependency or deployment setting.
-Independent workers can each send a probe, and already admitted calls can finish
-after opening. Remote cancellation and provider billing remain outside this bound.
+Independent workers can each send a probe. Jitter reduces synchronized probes
+but provides no cross-process coordination or global probe limit; samples can
+coincide. Already admitted calls can finish after opening. Remote cancellation
+and provider billing remain outside this bound.
 
 Deterministic tests isolate breaker state between cases and use fake monotonic
-time and controlled provider outcomes. They cover the threshold and reset rule,
+time, injected random samples, and controlled provider outcomes. They cover the
+24 to 36 second bounds, stable cooldowns while open, fresh samples on reopening
+without escalation, admission at expiry, the threshold and reset rule,
 excluded outcomes and 429s, zero-call/zero-retry rejection, one concurrent probe,
 probe success/failure/exclusion/cancellation, cancellation joins, late completions,
 old retries after recovery, thread-safe admission, deadlines, both agent paths,

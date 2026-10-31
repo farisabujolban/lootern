@@ -3,6 +3,8 @@
 import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
+from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx
@@ -12,6 +14,7 @@ from app.agent import ChatService
 from app.contracts import AppError
 from app.factory import create_app
 from app.model_execution import (
+    CIRCUIT_COOLDOWN_JITTER_SECONDS,
     CIRCUIT_COOLDOWN_SECONDS,
     CIRCUIT_FAILURE_THRESHOLD,
     ModelCircuitBreaker,
@@ -44,6 +47,61 @@ def unavailable(error):
     assert error.code == "model_temporarily_unavailable"
     assert error.message == MESSAGE and error.retryable
     assert error.provider_status is None
+
+
+@pytest.mark.parametrize("fraction,expected", [(0, 24), (0.5, 30), (1, 36)])
+def test_cooldown_bounds_stability_and_probe_admission(clock, fraction, expected):
+    random_uniform = Mock(side_effect=lambda low, high: low + fraction * (high - low))
+    circuit = ModelCircuitBreaker(clock=clock.monotonic, random_uniform=random_uniform)
+    assert CIRCUIT_COOLDOWN_JITTER_SECONDS == 6
+    assert not random_uniform.called
+    open_circuit(circuit)
+    opened_at = clock.now
+    assert circuit.cooldown_seconds == expected
+    random_uniform.assert_called_once_with(24, 36)
+
+    for elapsed in (0, expected / 2, expected - 0.001):
+        clock.now = opened_at + elapsed
+        with pytest.raises(AppError) as caught:
+            circuit.acquire()
+        unavailable(caught.value)
+        assert circuit.state == "open" and circuit.cooldown_seconds == expected
+        random_uniform.assert_called_once_with(24, 36)
+
+    clock.now = opened_at + expected
+    permit = circuit.acquire()
+    assert permit.probe and circuit.state == "half_open"
+    for _ in range(20):
+        with pytest.raises(AppError) as caught:
+            circuit.acquire()
+        unavailable(caught.value)
+    random_uniform.assert_called_once_with(24, 36)
+    circuit.complete(permit, "success")
+    assert circuit.state == "closed" and circuit.failures == 0
+    random_uniform.assert_called_once_with(24, 36)
+
+
+def test_reopening_samples_fresh_cooldowns_without_escalation(clock):
+    random_uniform = Mock(side_effect=[30, 36, 24, 30])
+    circuit = ModelCircuitBreaker(clock=clock.monotonic, random_uniform=random_uniform)
+    open_circuit(circuit)
+    outcomes: list[tuple[Literal["failure", "excluded"], int]] = [
+        ("failure", 36),
+        ("failure", 24),
+        ("excluded", 30),
+    ]
+    for count, (outcome, expected) in enumerate(outcomes, start=2):
+        clock.now += circuit.cooldown_seconds
+        probe = circuit.acquire()
+        assert probe.probe
+        circuit.complete(probe, outcome)
+        assert circuit.state == "open" and circuit.opened_at == clock.now
+        assert circuit.cooldown_seconds == expected
+        assert circuit.failures == CIRCUIT_FAILURE_THRESHOLD
+        with pytest.raises(AppError):
+            circuit.acquire()
+        assert random_uniform.call_count == count
+        assert all(call.args == (24, 36) for call in random_uniform.call_args_list)
 
 
 @pytest.mark.parametrize(
