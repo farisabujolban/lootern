@@ -3,6 +3,12 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import App from '../src/App'
+import type { Snapshot } from '../src/api'
+import {
+    completed,
+    handle as clarificationHandle,
+    waiting,
+} from './clarification-fixtures'
 
 const handle = { conversation_id: 'conversation', capability: 'secret' }
 const empty = {
@@ -246,6 +252,11 @@ test.each([true, false])(
             ),
         ).toBeNull()
         expect(fetchMock).toHaveBeenCalledTimes(1)
+        edit('Compare their columns instead.')
+        await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+        expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe(
+            'Compare their columns instead.',
+        )
     },
 )
 
@@ -463,10 +474,126 @@ test('a rejected new question keeps its draft when reconciliation returns the pr
     edit('And its columns?')
     await userEvent.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Try later.')
+    // Let ClarificationFlow reapply the reconciled snapshot after the error
+    // handler has released the rejected request's transport identity.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
     expect(
         EditorView.findFromDOM(
             screen.getByRole('textbox', { name: 'Your question' }),
         )!.state.doc.toString(),
     ).toBe('And its columns?')
     expect(screen.getByText('Remembered table.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Ask Lootern' })).toBeEnabled()
+    expect(
+        sessionStorage.getItem(
+            `lootern-chat-submission:${handle.conversation_id}`,
+        ),
+    ).toBeNull()
+
+    const rejected = chatBody(
+        fetchMock.mock.calls.find(([path]) => path === '/api/chat')?.[1]?.body,
+    )
+    let retryId = ''
+    fetchMock.mockImplementationOnce(async (_path, options) => {
+        const body = chatBody(options?.body)
+        retryId = body.submission_id
+        return await Promise.resolve(
+            Response.json({
+                ...result,
+                submission_id: body.submission_id,
+                revision: 2,
+                answer: 'The columns.',
+            }),
+        )
+    })
+    fetchMock.mockImplementationOnce(async () =>
+        Promise.resolve(
+            Response.json({
+                ...saved,
+                revision: 2,
+                turns: [
+                    ...saved.turns,
+                    {
+                        ...result,
+                        submission_id: retryId,
+                        revision: 2,
+                        message: 'And its columns?',
+                        answer: 'The columns.',
+                    },
+                ],
+            }),
+        ),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+    expect(await screen.findByText('The columns.')).toBeVisible()
+    const retried = chatBody(
+        fetchMock.mock.calls.findLast(([path]) => path === '/api/chat')?.[1]
+            ?.body,
+    )
+    expect(retried).toMatchObject({
+        message: 'And its columns?',
+        expected_revision: 1,
+    })
+    expect(retried.submission_id).not.toBe(rejected.submission_id)
 })
+
+test.each(['completed', 'failed', 'cancelled', 'expired'] as const)(
+    'rechecking a %s clarification preserves subsequent draft edits',
+    async (status) => {
+        sessionStorage.setItem(
+            'lootern-conversation',
+            JSON.stringify(clarificationHandle),
+        )
+        let latest: Snapshot = {
+            ...waiting,
+            attempt: {
+                ...waiting.attempt!,
+                clarification: {
+                    ...waiting.attempt!.clarification!,
+                    questions: [waiting.attempt!.clarification!.questions[0]],
+                },
+            },
+        }
+        fetchMock.mockImplementation(async (_path, options) => {
+            await Promise.resolve()
+            if (options?.method !== 'POST') return Response.json(latest)
+            const body = chatBody(options.body)
+            const final = completed(body.submission_id)
+            latest = {
+                ...final,
+                turns: status === 'completed' ? final.turns : [],
+                attempt: { ...final.attempt!, status },
+                outcomes: final.outcomes!.map((outcome) => ({
+                    ...outcome,
+                    status,
+                })),
+            }
+            throw new TypeError('Disconnected')
+        })
+        const user = userEvent.setup()
+        render(<App />)
+        await user.click(await screen.findByRole('radio', { name: 'Linux' }))
+        await user.click(screen.getByRole('button', { name: 'Submit answers' }))
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+            'Disconnected',
+        )
+        const input = screen.getByRole('textbox', { name: 'Your question' })
+        await waitFor(() =>
+            expect(input).not.toHaveAttribute('contenteditable', 'false'),
+        )
+        edit('Compare their columns instead.')
+        await user.click(
+            screen.getByRole('button', { name: 'Check status and retry' }),
+        )
+        await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+        await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+        expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe(
+            'Compare their columns instead.',
+        )
+        expect(
+            fetchMock.mock.calls.filter(
+                ([, options]) => options?.method === 'POST',
+            ),
+        ).toHaveLength(1)
+    },
+)
