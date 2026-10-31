@@ -11,7 +11,7 @@ Import `TextInput` from `@/components/ui/text-input`. It edits a controlled stri
 and requires `aria-label` or `aria-labelledby`. Contenteditable cannot use a
 native `label[for]`; put an ID on visible label text and pass `aria-labelledby`.
 `aria-describedby`, `id`, placeholder, required, and disabled reach the editable
-textbox. `required` supplies ARIA semantics; a host form must also reject blank
+textbox. Hosts can pass `aria-invalid` for their validation errors. `required` supplies ARIA semantics; a host form must also reject blank
 and over-limit values. Invalid external values remain visible with `aria-invalid`.
 
 ```tsx
@@ -78,7 +78,10 @@ no gutters, line numbers, completion, automatic brackets, formatting, or code
 indentation shortcuts. Undo/redo use normal platform bindings. React echoes
 cause no document replacement. An external empty replacement resets draft
 history so Undo cannot restore a successfully sent question; failed sends retain
-it. Limits count UTF-16 units. Oversized insertions preserve existing text and
+it. Limits count UTF-16 units by default. `maxLengthUnit="codePoint"` counts Unicode
+characters for hosts such as clarification questionnaires whose server contract
+uses that unit. Editing, composition, and grammar corrections share this setting.
+Oversized insertions preserve existing text and
 clip only the inserted part without splitting a surrogate pair. Composition is
 normalized after commit; external replacements wait until composition ends.
 Native IME testing is still required for each supported browser/input method.
@@ -96,7 +99,8 @@ exact original word and rechecks the whole draft. Neither action changes text or
 undo history. Words and ignored contexts are per-input memory, survive worker
 restarts/dialect changes, and reset on destruction or reload. Grammar enablement
 is host-owned; Lootern keeps it enabled. No draft/analysis/dictionary is
-persisted or added to the chat payload. Harper currently checks English; game
+persisted by the grammar infrastructure or added to the chat payload. The questionnaire
+host persists answer text through its existing same-tab draft recovery. Harper currently checks English; game
 names and domain terms may be flagged.
 
 Disable clears findings and terminates the worker. Re-enable checks the current

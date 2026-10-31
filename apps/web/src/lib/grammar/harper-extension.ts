@@ -12,7 +12,8 @@ import {
     setDiagnosticsEffect,
 } from '@codemirror/lint'
 import type { Action, Diagnostic } from '@codemirror/lint'
-import { proseRange } from '../editor/input-extensions'
+import { proseRange, textLength } from '../editor/input-extensions'
+import type { LengthUnit } from '../editor/input-extensions'
 import { HarperClient } from './harper-client'
 import { sameIdentity, validWord } from './types'
 import type {
@@ -28,6 +29,7 @@ type Configuration = Omit<GrammarSettings, 'onEnabledChange'> & {
     parser: 'plaintext' | 'markdown'
     disabled: boolean
     maxLength: number
+    maxLengthUnit?: LengthUnit
     syntaxGeneration?: number
 }
 const initial: Configuration = {
@@ -333,8 +335,12 @@ export class HarperController {
             apply: (view, from, to) => {
                 if (!validate(view, from, to)) return
                 if (
-                    text.length - (edit.to - edit.from) + edit.insert.length >
-                    this.settings.maxLength
+                    textLength(
+                        text.slice(0, edit.from) +
+                            edit.insert +
+                            text.slice(edit.to),
+                        this.settings.maxLengthUnit,
+                    ) > this.settings.maxLength
                 ) {
                     this.report(
                         'ready',
