@@ -558,7 +558,7 @@ export interface operations {
                     'application/json': components['schemas']['ApiError']
                 }
             }
-            /** @description Service Unavailable */
+            /** @description Service/configuration unavailable, or model circuit open (model_temporarily_unavailable). AI chat is temporarily unavailable. Please try again shortly. */
             503: {
                 headers: {
                     [name: string]: unknown

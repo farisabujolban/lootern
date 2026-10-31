@@ -9,6 +9,7 @@ from asyncio import sleep, wait_for
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Literal, TypeVar
 from uuid import uuid4
 
@@ -51,6 +52,115 @@ MAX_ATTEMPT_SECONDS = 25
 DEADLINE_RESERVE = 0.5
 MIN_RETRY_TIMEOUT = 5
 RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
+AVAILABILITY_STATUSES = {408, 500, 502, 503, 504}
+CIRCUIT_FAILURE_THRESHOLD = 5
+CIRCUIT_COOLDOWN_SECONDS = 30
+CIRCUIT_COOLDOWN_JITTER_SECONDS = 6
+
+
+@dataclass(frozen=True)
+class CircuitPermit:
+    generation: int
+    probe: bool = False
+
+
+class ModelCircuitBreaker:
+    """Process-local physical-attempt accounting, shared by both agent paths.
+
+    Every state operation is synchronous under a thread lock, including when
+    multiple event loops use this process. Generations discard late completions
+    and prevent old retry loops from joining a recovered circuit.
+    """
+
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] | None = None,
+        random_uniform: Callable[[float, float], float] | None = None,
+    ) -> None:
+        self.clock = clock or (lambda: time.monotonic())
+        self.random_uniform = random_uniform or random.SystemRandom().uniform
+        self.state: Literal["closed", "open", "half_open"] = "closed"
+        self.failures = 0
+        self.generation = 0
+        self.opened_at = 0.0
+        self.cooldown_seconds = float(CIRCUIT_COOLDOWN_SECONDS)
+        self.lock = Lock()
+
+    def transition(
+        self, state: Literal["closed", "open", "half_open"], reason: str
+    ) -> None:
+        previous = self.state
+        self.state = state
+        self.generation += 1
+        if state == "open":
+            self.opened_at = self.clock()
+            # Sample once per opening, independently of previous probe outcomes.
+            self.cooldown_seconds = self.random_uniform(
+                CIRCUIT_COOLDOWN_SECONDS - CIRCUIT_COOLDOWN_JITTER_SECONDS,
+                CIRCUIT_COOLDOWN_SECONDS + CIRCUIT_COOLDOWN_JITTER_SECONDS,
+            )
+        execution_event(
+            "model_circuit_transition",
+            previous_state=previous,
+            state=state,
+            reason=reason,
+            qualifying_failures=self.failures,
+        )
+
+    def reject(self, reason: str) -> None:
+        execution_event("model_circuit_rejected", state=self.state, reason=reason)
+        raise AppError(
+            "model_temporarily_unavailable",
+            "AI chat is temporarily unavailable. Please try again shortly.",
+            503,
+            True,
+        )
+
+    def acquire(self, generation: int | None = None) -> CircuitPermit:
+        with self.lock:
+            if generation is not None and generation != self.generation:
+                self.reject("stale_retry")
+            if self.state == "open":
+                if self.clock() - self.opened_at < self.cooldown_seconds:
+                    self.reject("cooldown")
+                self.transition("half_open", "cooldown_elapsed")
+                return CircuitPermit(self.generation, probe=True)
+            if self.state == "half_open":
+                self.reject("probe_in_flight")
+            return CircuitPermit(self.generation)
+
+    def check_retry(self, permit: CircuitPermit) -> None:
+        """Refuse before scheduling backoff as well as before the next attempt."""
+        with self.lock:
+            if self.state != "closed" or permit.generation != self.generation:
+                self.reject("retry_blocked")
+
+    def complete(
+        self,
+        permit: CircuitPermit,
+        outcome: Literal["success", "failure", "excluded"],
+    ) -> None:
+        with self.lock:
+            if permit.generation != self.generation:
+                return
+            if permit.probe:
+                if outcome == "success":
+                    self.failures = 0
+                    self.transition("closed", "probe_succeeded")
+                else:
+                    # Cancellation/excluded outcomes release the single reservation
+                    # and wait a fresh cooldown without counting an outage failure.
+                    self.transition("open", "probe_" + outcome)
+            elif outcome == "success":
+                self.failures = 0
+            elif outcome == "failure":
+                self.failures += 1
+                if self.failures >= CIRCUIT_FAILURE_THRESHOLD:
+                    self.transition("open", "failure_threshold")
+
+
+MODEL_CIRCUIT = ModelCircuitBreaker()
 
 
 @dataclass
@@ -128,6 +238,15 @@ class Failure:
     provider_status: int | None = None
     retry_after: float = 0
     blocked_hint: bool = False
+
+    @property
+    def availability_failure(self) -> bool:
+        # 429 includes caller/model rate budgets and exhausted quota. Neither is
+        # evidence of provider availability; retain its separate retry policy.
+        return self.provider_status in AVAILABILITY_STATUSES or self.kind in {
+            "transport_connect",
+            "transport_timeout",
+        }
 
     @property
     def retryable(self) -> bool:
@@ -267,6 +386,7 @@ class ModelRetries:
     attempt_started: float = 0
     observed_expires_at: float | None = None
     phase: Literal["model", "backoff"] = "model"
+    circuit: ModelCircuitBreaker = field(default_factory=lambda: MODEL_CIRCUIT)
 
     def budget_remaining(self) -> float:
         try:
@@ -318,6 +438,22 @@ class ModelRetries:
             return False
         return True
 
+    def check_circuit_retry(self, permit: CircuitPermit, failure: Failure) -> None:
+        if permit.probe:
+            self.retry_stop(failure, "half_open_probe")
+            if failure.availability_failure:
+                self.circuit.check_retry(permit)
+            raise public_error(failure) from None
+        self.circuit.check_retry(permit)
+
+    def start_attempt(self, attempt: int, timeout: int) -> None:
+        if attempt > 1:
+            self.retries += 1
+        self.attempt = attempt
+        self.phase = "model"
+        self.attempt_started = time.monotonic()
+        self.event("model_attempt_started", timeout_seconds=timeout)
+
     def timeout(self) -> int:
         return math.floor(
             min(MAX_ATTEMPT_SECONDS, self.budget_remaining() - DEADLINE_RESERVE)
@@ -362,14 +498,15 @@ def propagate_interrupt(error: Exception) -> None:
 async def run_model_stage(
     retries: ModelRetries, invoke: Callable[[int], Awaitable[T]]
 ) -> T:
+    generation: int | None = None
     for attempt in range(1, MAX_STAGE_ATTEMPTS + 1):
         timeout = retries.timeout()
         if timeout < 1:
             raise retries.timeout_error
-        retries.attempt = attempt
-        retries.phase = "model"
-        retries.attempt_started = time.monotonic()
-        retries.event("model_attempt_started", timeout_seconds=timeout)
+        permit = retries.circuit.acquire(generation)
+        generation = permit.generation
+        outcome: Literal["success", "failure", "excluded"] = "excluded"
+        retries.start_attempt(attempt, timeout)
         try:
             result = await joined(invoke(timeout))
         except AppError:
@@ -380,8 +517,9 @@ async def run_model_stage(
             raise
         except Exception as error:
             propagate_interrupt(error)
-            retries.budget_remaining()
             failure = classify(error)
+            outcome = "failure" if failure.availability_failure else "excluded"
+            retries.budget_remaining()
             retries.event(
                 "model_attempt_failed",
                 failure_kind=failure.kind,
@@ -390,7 +528,11 @@ async def run_model_stage(
         else:
             retries.budget_remaining()
             retries.event("model_attempt_succeeded")
+            outcome = "success"
             return result
+        finally:
+            retries.circuit.complete(permit, outcome)
+        retries.check_circuit_retry(permit, failure)
         if retries.stopped(failure, attempt):
             raise public_error(failure) from None
         cap = min(4, 2 * 2 ** (attempt - 1))
@@ -410,8 +552,8 @@ async def run_model_stage(
             backoff_delay_ms=delay * 1000,
         )
         await joined(sleep(delay))
+        retries.circuit.check_retry(permit)
         if retries.timeout() < MIN_RETRY_TIMEOUT:
             retries.retry_stop(failure, "remaining_budget_after_backoff")
             raise public_error(failure) from None
-        retries.retries += 1
     raise AssertionError("Unreachable attempt state")

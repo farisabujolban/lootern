@@ -643,6 +643,112 @@ query tables and conversation replay. A mock HTTP transport checks actual SDK
 request counts and timeout conversion with SDK retries disabled. These tests
 require no live Gemini requests or developer database.
 
+### Model availability circuit
+
+The shared `invoke_model` helper also owns a process-local Gemini circuit breaker.
+Both the schema middleware and the analytical graph use it, including conversation
+continuations. Bounded retries help one submission recover; the breaker limits
+provider work across repeated submissions during sustained availability failures.
+It does not establish that Gemini is down.
+
+Initial policy constants in `model_execution.py` are five qualifying physical
+attempt failures and a cooldown centered on 30 seconds. Each time the circuit
+opens, sample a uniform cooldown between 24 and 36 seconds, a bounded 20% jitter
+that spreads recovery probes across processes while preserving the 30-second mean.
+Store that sample for the entire open period; admission checks never resample it.
+Every reopening uses the same range, regardless of how many probes have failed.
+There is no incremental or exponential cooldown. Model retry backoff keeps its
+existing independent randomized behavior. Count attempts, including retries,
+rather than logical invocations so the breaker bounds actual provider traffic.
+One exhausted invocation can contribute at most three failures and cannot alone
+open a fresh circuit. Without a successful call, the next failing submission can
+open it after two more attempts. These conservative starting values tolerate an
+isolated failed submission while limiting repeated traffic; operational evidence
+may justify later changes through review. There is no rolling window or background
+probe timer. A successful physical call resets closed-state history to zero.
+Account for outcomes in completion order. Excluded outcomes neither increment
+nor reset that history.
+An on-time completed provider response counts as success before downstream
+output or tool validation; an unusable answer is not an availability failure.
+
+| State | Admission and transition |
+| --- | --- |
+| Closed | Admit calls under existing admission, retry and deadline limits. Five qualifying failures since the last success open the circuit. |
+| Open | Reject immediately without a provider call, retry or backoff. Once the sampled cooldown of 24 to 36 seconds has elapsed since opening, the next eligible caller atomically reserves the single half-open probe. |
+| Half-open | Allow that one physical attempt with SDK retries disabled and no application retry. Reject every other call promptly. Success clears history and closes; a qualifying failure reopens with a fresh cooldown. |
+
+Count only trusted provider statuses 408, 500, 502, 503 and 504, HTTPX connect
+errors, and HTTPX connect/read/write timeouts. Use the existing bounded trusted
+exception classifier, never exception text or provider bodies. All 429s are
+excluded, including transient provider rate limits and exhausted quota. Their
+shared HTTP status cannot safely distinguish those conditions, and neither is
+evidence of an availability outage. Their existing bounded retry policy and
+`provider_rate_limited` public error remain in effect while closed.
+Invalid requests, authentication/permission/configuration errors, unknown errors,
+tool/database errors, local admission and execution limits,
+local connection-pool exhaustion, and caller cancellation are excluded.
+Other I/O/protocol exceptions remain unclassified and excluded under the existing
+classifier. A local outer request deadline is cancellation, not a provider timeout. A trusted
+transport timeout remains qualifying even if the request budget has also elapsed.
+
+If a half-open probe ends in an excluded error, expired local budget or
+cancellation, join its work before releasing the reservation, then return to
+open with a newly sampled cooldown of 24 to 36 seconds. Preserve its original safe
+error or cancellation and leave the failure count unchanged. This releases ownership
+without declaring recovery or allowing a rapid sequence of inconclusive probes.
+The next eligible caller can probe after that cooldown. Insufficient budget
+before reservation acquires no probe at all.
+
+The breaker checks before every physical attempt, before scheduling retry backoff,
+and after backoff. Opening blocks remaining retries, including retries already
+sleeping. It does not cancel already admitted provider work. A sleeping retry
+may finish its already-scheduled delay, then must reject. A generation number
+invalidates old retry loops even if the circuit has since recovered, and ignores
+late completions from a previous generation. A synchronous thread lock protects
+state, counters, and probe ownership across concurrent requests and event loops;
+no lock spans an await. Cooldowns use a monotonic clock. Existing request
+deadlines, cancellation joins, stage/run attempt limits, SDK timeouts, tool
+results, and conversation publication checks remain in force. A successful probe
+can be followed by another model stage under normal closed-state limits; it
+never restarts an agent or tool dispatch.
+
+Short-circuit errors return HTTP 503, `model_temporarily_unavailable`,
+`retryable: true`, and exactly "AI chat is temporarily unavailable. Please try
+again shortly." They omit `provider_status` and `Retry-After` because no provider
+response establishes those values. A qualifying failure that opens the circuit
+uses the same error if request budget remains. Local deadline/cancellation errors
+retain precedence. Failed assistant responses and tables never publish; committed
+turns and the input remain available under the existing failure/replay rules.
+The browser displays the server message and preserves the draft for deliberate
+manual retry with a fresh submission identity. It adds no automatic browser
+resubmission. Configuration, health, conversation reads/reset, and other unrelated
+features remain independent of model availability. Existing error fields support
+this code; OpenAPI's chat 503 description and generated frontend types document it.
+
+`model_circuit_transition` logs previous/new state, a fixed reason and the
+qualifying failure count. `model_circuit_rejected` logs state and a fixed rejection
+reason. They use the existing safe INFO key/value logger, with no prompts, tool
+results, provider errors, credentials, conversation identifiers or request content.
+Logging failures do not affect state or cleanup.
+
+One module-owned breaker covers both paths and all services in a Python process.
+It resets on process restart; multiple API workers or replicas have independent
+counters, cooldowns and probes. The supported single-worker deployment shares one
+breaker. This adds no Redis, persistence, service, dependency or deployment setting.
+Independent workers can each send a probe. Jitter reduces synchronized probes
+but provides no cross-process coordination or global probe limit; samples can
+coincide. Already admitted calls can finish after opening. Remote cancellation
+and provider billing remain outside this bound.
+
+Deterministic tests isolate breaker state between cases and use fake monotonic
+time, injected random samples, and controlled provider outcomes. They cover the
+24 to 36 second bounds, stable cooldowns while open, fresh samples on reopening
+without escalation, admission at expiry, the threshold and reset rule,
+excluded outcomes and 429s, zero-call/zero-retry rejection, one concurrent probe,
+probe success/failure/exclusion/cancellation, cancellation joins, late completions,
+old retries after recovery, thread-safe admission, deadlines, both agent paths,
+safe logs, conversation preservation/replay, and frontend manual retry messaging.
+
 ### Agent lifetimes, bounds, and fresh evidence
 
 [factory.py](../../apps/api/app/factory.py) already creates a `ChatService`

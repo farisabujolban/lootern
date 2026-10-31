@@ -121,6 +121,11 @@ test('prevents duplicate sends while pending and renders an answer', async () =>
 test.each([
     [503, 'provider_busy', 'AI is temporarily busy.'],
     [
+        503,
+        'model_temporarily_unavailable',
+        'AI chat is temporarily unavailable. Please try again shortly.',
+    ],
+    [
         429,
         'rate_limited',
         'Too many requests. Please wait before trying again.',

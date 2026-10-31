@@ -319,9 +319,20 @@ def test_provider_status_survives_original_response_and_failure_replay(
             for value in entry.failures[payload["submission_id"]]
         )
         stateless = client.post("/api/chat", json={"message": PRIVATE_MARKER})
-        assert stateless.status_code == http_status
-        assert stateless.json()["error"] == first.json()["error"]
-        assert model.calls == (6 if retryable else 2)
+        if classify(provider(status)).availability_failure:
+            # Both submissions share the breaker. The second opens it at physical
+            # failure five; replay above adds no failures or provider attempts.
+            assert stateless.status_code == 503
+            assert stateless.json()["error"] == {
+                "code": "model_temporarily_unavailable",
+                "message": "AI chat is temporarily unavailable. Please try again shortly.",
+                "retryable": True,
+            }
+            assert model.calls == 5
+        else:
+            assert stateless.status_code == http_status
+            assert stateless.json()["error"] == first.json()["error"]
+            assert model.calls == (6 if retryable else 2)
     assert PRIVATE_MARKER not in json.dumps(first.json())
     assert PRIVATE_MARKER not in caplog.text
 

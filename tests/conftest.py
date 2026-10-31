@@ -4,11 +4,23 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+from app import model_execution
 from app.settings import Settings
 from psycopg import sql
 
 from scripts.database import migrate
 from tests.fixtures.database import seed_games
+
+
+@pytest.fixture(autouse=True)
+def isolated_model_circuit(monkeypatch):
+    # The application shares one process-local circuit; no test inherits its state.
+    # Keep the default cooldown at its midpoint, independent of retry randomness.
+    circuit = model_execution.ModelCircuitBreaker(
+        random_uniform=lambda low, high: (low + high) / 2
+    )
+    monkeypatch.setattr(model_execution, "MODEL_CIRCUIT", circuit)
+    return circuit
 
 
 @contextmanager
