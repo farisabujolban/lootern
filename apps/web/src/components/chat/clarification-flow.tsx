@@ -29,6 +29,9 @@ type Saved = {
     unresolved?: string
     draft?: { id: string; answers: Answer[] }
 }
+// Ten retained turns and the current attempt can each have three answers.
+// Leave one more slot for a cancellation of the current attempt.
+const maxSavedControls = (10 + 1) * 3 + 1
 const storageKey = (handle: Handle) =>
     `lootern-clarification:${handle.conversation_id}`
 
@@ -38,7 +41,10 @@ function readSaved(handle: Handle): Saved {
     // Local storage is untrusted. A corrupt recovery record must never silently
     // become a fresh submission with a replacement identity.
     const value = JSON.parse(text) as Saved
-    if (!Array.isArray(value.controls) || value.controls.length > 32)
+    if (
+        !Array.isArray(value.controls) ||
+        value.controls.length > maxSavedControls
+    )
         throw new Error(
             'Invalid saved clarification. Reset the chat to continue safely.',
         )
@@ -204,6 +210,19 @@ export function ClarificationFlow({
         }
     }, [])
     function save(next: Saved) {
+        // Repeated cancellation attempts can outgrow the display history budget.
+        // Drop oldest records first, but always retain the exact unresolved body.
+        let excess = next.controls.length - maxSavedControls
+        const controls = next.controls.filter((control) => {
+            if (
+                excess <= 0 ||
+                control.request.submission_id === next.unresolved
+            )
+                return true
+            excess -= 1
+            return false
+        })
+        next = { ...next, controls }
         // Persist before transport. If storage is full, do not send an
         // unrecoverable request. Never edit an existing control's request.
         sessionStorage.setItem(storageKey(handle), JSON.stringify(next))

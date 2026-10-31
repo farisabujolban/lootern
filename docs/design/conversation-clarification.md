@@ -73,6 +73,10 @@ A later questionnaire invalidates the old form and starts
 a new draft. A confirmed accepted answer becomes a read-only record with explicit
 Skipped and Not answered labels. Its frozen request remains available for dispatch
 recovery even while its form is gone. Local records are pruned with retained turns.
+Persistence and restoration share a 34-control limit: three answers for each of
+ten retained turns and the current attempt, plus one cancellation. Additional
+controls discard the oldest local records while preserving the unresolved
+request's exact body and identity.
 They are same-tab recovery data, not durable cross-device history.
 
 Automatic recovery is limited to twelve network actions, at least five seconds
