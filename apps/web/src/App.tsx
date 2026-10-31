@@ -61,6 +61,10 @@ export default function App() {
     const [snapshot, setSnapshot] = useState<Snapshot | undefined>()
     const [truncated, setTruncated] = useState(false)
     const submission = useRef<PendingSubmission | undefined>(undefined)
+    // Releasing a transport identity must not give an older attempt ownership
+    // of the current draft. Terminal snapshots may also be applied repeatedly.
+    const draftOwner = useRef<string | undefined>(undefined)
+    const reconciledTerminal = useRef<string | undefined>(undefined)
     const sending = useRef(false)
     const resetting = useRef(false)
     const initializing = useRef(false)
@@ -69,22 +73,26 @@ export default function App() {
     function restore(snapshot: Snapshot) {
         setSnapshot(snapshot)
         const attempt = snapshot.attempt
-        const ownsSubmission =
-            !submission.current ||
-            submission.current.submission_id === attempt?.submission_id
-        if (
+        const ownsDraft =
+            !draftOwner.current || draftOwner.current === attempt?.submission_id
+        const active =
             attempt &&
             ['running', 'awaiting_clarification'].includes(attempt.status)
-        )
-            setMessage('')
-        if (
+        const reconcileTerminal =
             attempt &&
-            ['completed', 'cancelled', 'expired', 'failed'].includes(
-                attempt.status,
-            )
-        )
+            !active &&
+            ownsDraft &&
+            reconciledTerminal.current !== attempt.submission_id
+        if (active) {
+            draftOwner.current = attempt.submission_id
+            setMessage('')
+        }
+        if (reconcileTerminal) {
+            draftOwner.current = attempt.submission_id
+            reconciledTerminal.current = attempt.submission_id
             focusOnReady.current = true
-        if (attempt?.status === 'completed' && ownsSubmission) {
+        }
+        if (attempt?.status === 'completed' && reconcileTerminal) {
             setActiveQuestion(null)
             setMessage('')
             submission.current = undefined
@@ -94,10 +102,7 @@ export default function App() {
         }
         if (
             attempt &&
-            (ownsSubmission ||
-                ['running', 'awaiting_clarification'].includes(
-                    attempt.status,
-                )) &&
+            (active || reconcileTerminal) &&
             !snapshot.turns.some(
                 (turn) => turn.submission_id === attempt.submission_id,
             )
@@ -139,6 +144,7 @@ export default function App() {
                     turn.submission_id === submission.current?.submission_id,
             )
         ) {
+            reconciledTerminal.current = submission.current?.submission_id
             submission.current = undefined
             sessionStorage.removeItem(
                 `lootern-chat-submission:${snapshot.conversation_id}`,
@@ -163,6 +169,7 @@ export default function App() {
                     'Invalid saved question. Reset the chat to continue.',
                 )
             submission.current = pending
+            draftOwner.current = pending.submission_id
             setMessage(pending.message)
             setActiveQuestion({
                 id: pending.submission_id,
@@ -277,6 +284,8 @@ export default function App() {
                 )
             setActiveQuestion(null)
             submission.current = undefined
+            draftOwner.current = undefined
+            reconciledTerminal.current = undefined
             setMessage('')
             await initialize()
         } catch (failure) {
@@ -335,6 +344,7 @@ export default function App() {
             text: text.trim(),
             sentAt: new Date().toISOString(),
         }
+        draftOwner.current = identity.submission_id
         setMessage(text)
         setActiveQuestion(question)
         setPending(true)
@@ -372,6 +382,7 @@ export default function App() {
                 setRevision(result.revision!)
                 setTruncated(result.context_truncated!)
             }
+            reconciledTerminal.current = identity.submission_id
             submission.current = undefined
             if (handle)
                 sessionStorage.removeItem(
