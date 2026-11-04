@@ -32,13 +32,17 @@ const storedControls = z.looseObject({
     ),
     unresolved: z.string().optional(),
 })
+
 const fetchMock = vi.fn<typeof fetch>()
+
 beforeEach(() => {
     sessionStorage.clear()
     fetchMock.mockReset()
     vi.stubGlobal('fetch', fetchMock)
 })
+
 afterEach(() => vi.useRealTimers())
+
 function saved() {
     sessionStorage.setItem(
         `lootern-clarification:${handle.conversation_id}`,
@@ -48,8 +52,10 @@ function saved() {
         }),
     )
 }
+
 function Harness({ initial = waiting }: { initial?: Snapshot }) {
     const [snapshot, setSnapshot] = useState(initial)
+
     return (
         <>
             <p>{snapshot.attempt?.status}</p>
@@ -61,6 +67,7 @@ function Harness({ initial = waiting }: { initial?: Snapshot }) {
         </>
     )
 }
+
 function envelope(snapshot: Snapshot, id = request.submission_id) {
     return {
         request_id: 'http',
@@ -77,6 +84,7 @@ function retainedClarifications(currentControls: number) {
         submission_id: `retained-${index}`,
         revision: (index + 1) * 7,
     }))
+
     const controls = [
         ...turns.map((turn) => turn.submission_id),
         control.original,
@@ -92,6 +100,7 @@ function retainedClarifications(currentControls: number) {
             }),
         ),
     )
+
     const snapshot: Snapshot = {
         ...waiting,
         revision: 75,
@@ -108,6 +117,7 @@ function retainedClarifications(currentControls: number) {
             },
         },
     }
+
     return { controls, snapshot }
 }
 
@@ -115,20 +125,26 @@ test.each(['answer', 'cancel'] as const)(
     'restores a third-round %s with ten retained three-round turns and retries its exact request',
     async (operation) => {
         vi.useFakeTimers()
+
         const { controls, snapshot } = retainedClarifications(
             operation === 'answer' ? 2 : 3,
         )
+
         const key = `lootern-clarification:${handle.conversation_id}`
         sessionStorage.setItem(key, JSON.stringify({ controls }))
         const posts: string[] = []
         fetchMock.mockImplementation(async (_path, options) => {
             await Promise.resolve()
+
             if (options?.method !== 'POST') return Response.json(snapshot)
             posts.push(z.string().parse(options.body))
+
             if (posts.length === 1) return new Promise<Response>(() => {})
+
             const body = z
                 .object({ submission_id: z.string() })
                 .parse(JSON.parse(posts[0]))
+
             const final = {
                 ...completed(body.submission_id),
                 revision: snapshot.revision + 2,
@@ -140,6 +156,7 @@ test.each(['answer', 'cancel'] as const)(
                     },
                 ],
             }
+
             return Response.json(envelope(final, body.submission_id))
         })
         const { unmount } = render(<Harness initial={snapshot} />)
@@ -154,12 +171,15 @@ test.each(['answer', 'cancel'] as const)(
                     screen.getByRole('button', { name: 'Cancel request' }),
                 )
             }
+
             await Promise.resolve()
         })
         expect(posts).toHaveLength(1)
+
         const frozen = storedControls.parse(
             JSON.parse(sessionStorage.getItem(key)!),
         )
+
         expect(frozen.controls).toHaveLength(operation === 'answer' ? 33 : 34)
         expect(frozen.controls.at(-1)?.request).toEqual(JSON.parse(posts[0]))
         expect(frozen.unresolved).toBe(
@@ -182,6 +202,7 @@ test.each(['answer', 'cancel'] as const)(
 test('bounds persisted controls while preserving the unresolved cancellation across reload', async () => {
     vi.useFakeTimers()
     const { controls, snapshot } = retainedClarifications(3)
+
     // A prior cancellation lost before acceptance can coexist with the answers.
     const prior = {
         ...control,
@@ -193,6 +214,7 @@ test('bounds persisted controls while preserving the unresolved cancellation acr
             submission_id: 'prior-cancel',
         },
     }
+
     const key = `lootern-clarification:${handle.conversation_id}`
     sessionStorage.setItem(
         key,
@@ -204,8 +226,10 @@ test('bounds persisted controls while preserving the unresolved cancellation acr
     const posts: string[] = []
     fetchMock.mockImplementation(async (_path, options) => {
         await Promise.resolve()
+
         if (options?.method !== 'POST') return Response.json(snapshot)
         posts.push(z.string().parse(options.body))
+
         return new Promise<Response>(() => {})
     })
     const { unmount } = render(<Harness initial={snapshot} />)
@@ -214,9 +238,11 @@ test('bounds persisted controls while preserving the unresolved cancellation acr
         await Promise.resolve()
     })
     expect(posts).toHaveLength(1)
+
     const frozen = storedControls.parse(
         JSON.parse(sessionStorage.getItem(key)!),
     )
+
     expect(frozen.controls).toHaveLength(34)
     expect(
         frozen.controls.some(
@@ -425,10 +451,13 @@ test('recovers a lost response after acceptance and retries the identical persis
     const posts: string[] = []
     fetchMock.mockImplementation(async (_path, options) => {
         await Promise.resolve()
+
         if (options?.method === 'POST') {
             posts.push(z.string().parse(options.body))
+
             return Response.json(envelope(completed()))
         }
+
         return Response.json(accepted())
     })
     render(<Harness initial={accepted()} />)
@@ -452,6 +481,7 @@ test.each(['before', 'accepted', 'active', 'completed'] as const)(
     async (stage) => {
         vi.useFakeTimers()
         saved()
+
         const initial =
             stage === 'before'
                 ? waiting
@@ -460,6 +490,7 @@ test.each(['before', 'accepted', 'active', 'completed'] as const)(
                   : stage === 'active'
                     ? accepted('active')
                     : completed()
+
         fetchMock.mockImplementation((_path, options) =>
             Promise.resolve(
                 options?.method === 'POST'
@@ -470,12 +501,15 @@ test.each(['before', 'accepted', 'active', 'completed'] as const)(
         render(<Harness initial={initial} />)
         await act(() => Promise.resolve())
         await act(() => vi.advanceTimersByTimeAsync(5000))
+
         const posts = fetchMock.mock.calls.filter(
             ([, options]) => options?.method === 'POST',
         )
+
         expect(posts).toHaveLength(
             stage === 'before' || stage === 'accepted' ? 1 : 0,
         )
+
         if (posts.length)
             expect(posts[0]?.[1]?.body).toBe(JSON.stringify(request))
         expect(screen.getByText('completed')).toBeVisible()
@@ -484,6 +518,7 @@ test.each(['before', 'accepted', 'active', 'completed'] as const)(
 
 test('server validation preserves the draft and enables a corrected explicit submission', async () => {
     const user = userEvent.setup()
+
     const one = {
         ...waiting,
         attempt: {
@@ -491,6 +526,7 @@ test('server validation preserves the draft and enables a corrected explicit sub
             clarification: { ...pending, questions: [pending.questions[0]] },
         },
     }
+
     fetchMock.mockImplementation((_path, options) =>
         Promise.resolve(
             options?.method === 'POST'
@@ -525,6 +561,7 @@ test('server validation preserves the draft and enables a corrected explicit sub
 
 test('invalidates a replaced or accepted questionnaire', async () => {
     const onSnapshot = vi.fn()
+
     const { rerender } = render(
         <ClarificationFlow
             handle={handle}
@@ -532,7 +569,9 @@ test('invalidates a replaced or accepted questionnaire', async () => {
             onSnapshot={onSnapshot}
         />,
     )
+
     await userEvent.click(screen.getByRole('radio', { name: 'Linux' }))
+
     const replacement = {
         ...waiting,
         revision: 3,
@@ -547,6 +586,7 @@ test('invalidates a replaced or accepted questionnaire', async () => {
             },
         },
     }
+
     rerender(
         <ClarificationFlow
             handle={handle}
@@ -609,8 +649,10 @@ test('admission rejection accepts answers once and an identical retry dispatches
     const posts: string[] = []
     fetchMock.mockImplementation(async (_path, options) => {
         await Promise.resolve()
+
         if (options?.method !== 'POST') return Response.json(accepted())
         posts.push(z.string().parse(options.body))
+
         return posts.length === 1
             ? Response.json(
                   {
@@ -666,6 +708,7 @@ test('active continuation is observed with bounded polling and no POST', async (
         Promise.resolve(Response.json(accepted('active'))),
     )
     render(<Harness initial={accepted('active')} />)
+
     for (let i = 0; i < 20; i++)
         await act(() => vi.advanceTimersByTimeAsync(5000))
     expect(fetchMock).toHaveBeenCalledTimes(12)
@@ -683,8 +726,10 @@ test('Retry-After delays retry without changing submitted content', async () => 
     let posts = 0
     fetchMock.mockImplementation(async (_path, options) => {
         await Promise.resolve()
+
         if (options?.method !== 'POST') return Response.json(waiting)
         posts++
+
         return Response.json(
             {
                 request_id: 'rate',
@@ -708,6 +753,7 @@ test('Retry-After delays retry without changing submitted content', async () => 
 
 test('expiration removes pending controls and announces the terminal outcome', async () => {
     vi.useFakeTimers()
+
     const expiring = {
         ...waiting,
         attempt: {
@@ -718,6 +764,7 @@ test('expiration removes pending controls and announces the terminal outcome', a
             },
         },
     }
+
     fetchMock.mockResolvedValue(
         Response.json({
             ...waiting,
@@ -742,10 +789,13 @@ test('cancels an accepted continuation and retains the submitted answers', async
     let snapshot = accepted('active')
     fetchMock.mockImplementation(async (_path, options) => {
         await Promise.resolve()
+
         if (options?.method !== 'POST') return Response.json(snapshot)
+
         const body = z
             .object({ submission_id: z.string() })
             .parse(JSON.parse(z.string().parse(options.body)))
+
         snapshot = {
             ...snapshot,
             revision: 3,
@@ -769,6 +819,7 @@ test('cancels an accepted continuation and retains the submitted answers', async
                 },
             ],
         }
+
         return Response.json(envelope(snapshot, body.submission_id))
     })
     render(<Harness initial={snapshot} />)
@@ -846,6 +897,7 @@ test.each([
                 expected_revision: revision,
             },
         }
+
         expect(recoveryAction(snapshot, cancellation)).toBe(action)
         expect(
             recoveryAction(snapshot, { ...cancellation, conflicted: true }),
@@ -883,12 +935,16 @@ test.each([
         const posts: { path: unknown; body: string }[] = []
         fetchMock.mockImplementation(async (path, options) => {
             await Promise.resolve()
+
             if (options?.method !== 'POST') return Response.json(snapshot)
             posts.push({ path, body: z.string().parse(options.body) })
+
             if (posts.length === 1) throw new TypeError('Disconnected')
+
             const body = z
                 .object({ submission_id: z.string() })
                 .parse(JSON.parse(z.string().parse(options.body)))
+
             const cancelled: Snapshot = {
                 ...snapshot,
                 revision: 3,
@@ -912,6 +968,7 @@ test.each([
                     },
                 ],
             }
+
             return Response.json(envelope(cancelled, body.submission_id))
         })
         const { unmount } = render(<Harness initial={snapshot} />)
@@ -922,9 +979,11 @@ test.each([
             await Promise.resolve()
         })
         expect(posts).toHaveLength(1)
+
         const frozen = z
             .object({ submission_id: z.string() })
             .parse(JSON.parse(posts[0].body))
+
         expect(
             JSON.parse(
                 sessionStorage.getItem(
@@ -938,10 +997,12 @@ test.each([
                 { operation: 'cancel', request: frozen },
             ],
         })
+
         if (remount) {
             unmount()
             render(<Harness initial={snapshot} />)
         }
+
         await act(() => vi.advanceTimersByTimeAsync(5000))
         expect(posts).toHaveLength(2)
         expect(posts[1]).toEqual(posts[0])
@@ -971,6 +1032,7 @@ test.each([
 test('an accepted round is non-interactive when a subsequent clarification arrives', async () => {
     saved()
     const onSnapshot = vi.fn()
+
     const second = {
         ...accepted(),
         revision: 3,
@@ -984,6 +1046,7 @@ test('an accepted round is non-interactive when a subsequent clarification arriv
             status: 'awaiting_clarification' as const,
         })),
     }
+
     render(
         <ClarificationFlow
             handle={handle}
@@ -1008,12 +1071,14 @@ test.each(['revision_conflict', 'submission_conflict'] as const)(
         saved()
         fetchMock.mockImplementation(async (_path, options) => {
             await Promise.resolve()
+
             if (options?.method !== 'POST')
                 return Response.json(
                     code === 'revision_conflict'
                         ? { ...waiting, revision: 2 }
                         : accepted('active'),
                 )
+
             return Response.json(
                 {
                     request_id: 'conflict',
@@ -1025,6 +1090,7 @@ test.each(['revision_conflict', 'submission_conflict'] as const)(
         render(<Harness />)
         await act(() => vi.advanceTimersByTimeAsync(5000))
         expect(screen.getByRole('alert')).toHaveTextContent('Conflict.')
+
         if (code === 'revision_conflict')
             expect(screen.getByRole('radio', { name: 'Linux' })).toBeEnabled()
         else

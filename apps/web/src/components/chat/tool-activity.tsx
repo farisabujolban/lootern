@@ -22,6 +22,7 @@ export function ToolActivity({
     calls: NonNullable<ChatResponse['tool_calls']>
 }) {
     if (calls.length === 0) return null
+
     return (
         <Trace role="group" aria-label="Tools used">
             {calls.map((call, index) => (

@@ -21,39 +21,54 @@ import {
 } from '@/components/ui/table'
 
 type Row = TableAttachment['rows'][number]
+
 type Cell = Row[string]
 
 function display(value: Cell, format: string): string {
     if (value === null) return 'Unknown'
+
     if (format === 'boolean') {
         if (value === true) return 'Yes'
+
         if (value === false) return 'No'
     }
+
     // No locale, timezone, rounding, or numeric-string coercion.
     return String(value)
 }
 
 const numericCell = z.number()
+
 function sortValue(value: Exclude<Cell, null>) {
     const number = numericCell.safeParse(value)
+
     if (number.success) return { rank: 0, number: number.data }
+
     return { rank: value === true || value === false ? 1 : 2 }
 }
+
 function compare(left: Cell, right: Cell): number {
     if (left === right) return 0
+
     if (left === null) return 1
+
     if (right === null) return -1
+
     const a = sortValue(left)
     const b = sortValue(right)
+
     if (a.rank !== b.rank) return a.rank - b.rank
+
     if (a.number !== undefined && b.number !== undefined)
         return a.number - b.number
+
     return String(left) < String(right) ? -1 : 1
 }
 
 export function DataTable({ attachment }: { attachment: TableAttachment }) {
     const descriptionId = useId()
     const [sorting, setSorting] = useState<SortingState>([])
+
     const columns = useMemo<ColumnDef<Row>[]>(
         () =>
             attachment.columns.map((column, index) => ({
@@ -84,6 +99,7 @@ export function DataTable({ attachment }: { attachment: TableAttachment }) {
             })),
         [attachment.columns],
     )
+
     // TanStack v8 manages only the supplied data; no transport callbacks are used.
     // eslint-disable-next-line react-hooks/incompatible-library
     const table = useReactTable({
@@ -97,8 +113,10 @@ export function DataTable({ attachment }: { attachment: TableAttachment }) {
         initialState: { pagination: { pageSize: 10 } },
         enableMultiSort: false,
     })
+
     const pagination = table.getState().pagination
     const name = attachment.title ?? 'Query result'
+
     return (
         <section aria-label={name} className="min-w-0 space-y-2">
             <p id={descriptionId} className="text-sm text-muted-foreground">

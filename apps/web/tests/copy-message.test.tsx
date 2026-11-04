@@ -30,10 +30,12 @@ test('copies the selected message literally without changing another message', a
 
 test('reports clipboard failure and lets the user retry', async () => {
     const user = userEvent.setup()
+
     const write = vi
         .spyOn(navigator.clipboard, 'writeText')
         .mockRejectedValueOnce(new Error('Clipboard denied'))
         .mockResolvedValueOnce(undefined)
+
     render(<CopyMessage text="Answer text" label="Copy answer" />)
     const copy = screen.getByRole('button', { name: 'Copy answer' })
     await user.click(copy)

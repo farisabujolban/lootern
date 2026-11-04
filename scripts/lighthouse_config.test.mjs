@@ -7,6 +7,7 @@ import { profiles } from '../lighthouse.config.mjs'
 // Resolve with the exact Lighthouse dependency that the pinned LHCI CLI runs.
 const require = createRequire(import.meta.url)
 const lhciRequire = createRequire(require.resolve('@lhci/cli/package.json'))
+
 const { resolveSettings } = await import(
     pathToFileURL(
         lhciRequire.resolve('lighthouse/core/config/config-helpers.js'),

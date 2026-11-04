@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { summarize } from './lighthouse_reports.mjs'
 
 const url = 'http://127.0.0.1:1234/'
+
 function report(score) {
     return {
         finalDisplayedUrl: url,

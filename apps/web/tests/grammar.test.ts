@@ -50,18 +50,22 @@ class FakeAnalyzer implements Analyzer {
         this.disposed = true
     }
 }
+
 const views: EditorView[] = []
 let analyzers: FakeAnalyzer[], statuses: GrammarStatus[]
+
 beforeEach(() => {
     vi.useFakeTimers()
     analyzers = []
     statuses = []
 })
+
 afterEach(() => {
     views.forEach((view) => view.destroy())
     views.length = 0
     vi.useRealTimers()
 })
+
 function setup(
     text = '😀 sentnce sentnce',
     parser: 'plaintext' | 'markdown' = 'plaintext',
@@ -73,9 +77,11 @@ function setup(
         () => {
             const analyzer = new FakeAnalyzer()
             analyzers.push(analyzer)
+
             return analyzer
         },
     )
+
     const view = new EditorView({
         parent: document.body,
         state: EditorState.create({
@@ -96,7 +102,9 @@ function setup(
             ],
         }),
     })
+
     views.push(view)
+
     const config = {
         enabled: true,
         parser,
@@ -105,12 +113,16 @@ function setup(
         maxLengthUnit,
         delayMs: 10,
     }
+
     controller.configure(config)
+
     return { controller, view, config }
 }
+
 async function tick() {
     await vi.advanceTimersByTimeAsync(12)
 }
+
 function finding(from = 3, to = 10, original = 'sentnce'): Finding {
     return {
         from,
@@ -122,11 +134,14 @@ function finding(from = 3, to = 10, original = 'sentnce'): Finding {
         edits: [{ from, to, insert: 'sentence' }],
     }
 }
+
 function diagnostics(view: EditorView) {
     const found: Diagnostic[] = []
     forEachDiagnostic(view.state, (diagnostic) => found.push(diagnostic))
+
     return found
 }
+
 function apply(view: EditorView, diagnostic: Diagnostic, name = 'Replace') {
     diagnostic
         .actions!.find((action) => action.name.startsWith(name))!
@@ -165,6 +180,7 @@ test.each([0, 5, 17])(
 test('coalesces analysis during typing and drops obsolete responses, including clears', async () => {
     const { view } = setup()
     await tick()
+
     for (let i = 0; i < 10; i++)
         view.dispatch({ changes: { from: view.state.doc.length, insert: 'x' } })
     await tick()
@@ -186,6 +202,7 @@ test.each(['disable', 'parser', 'dialect', 'rules', 'unmount'])(
     async (change) => {
         const { view, controller, config } = setup()
         await tick()
+
         if (change === 'unmount') view.destroy()
         else
             controller.configure({
@@ -200,6 +217,7 @@ test.each(['disable', 'parser', 'dialect', 'rules', 'unmount'])(
             })
         analyzers[0].complete([finding()])
         await tick()
+
         if (change !== 'unmount') expect(diagnostics(view)).toHaveLength(0)
         expect(analyzers[0].disposed).toBe(true)
     },
@@ -250,6 +268,7 @@ test('grammar findings and multiword spelling ranges have no dictionary action',
         finding(0, 9, 'bad words'),
     ])
     await tick()
+
     for (const diagnostic of diagnostics(view))
         expect(
             diagnostic.actions?.some(
@@ -266,12 +285,14 @@ test.each(['Remove', 'InsertAfter', 'Replace'])(
         view.dispatch({ changes: { from: 4, insert: 's' } })
         analyzers[0].complete()
         await tick()
+
         const edit =
             variant === 'Remove'
                 ? { from: 0, to: 5, insert: '' }
                 : variant === 'InsertAfter'
                   ? { from: 5, to: 5, insert: '!' }
                   : { from: 0, to: 5, insert: 'text' }
+
         analyzers[0].complete([{ ...finding(0, 5, 'words'), edits: [edit] }])
         await tick()
         const diagnostic = diagnostics(view)[0]
@@ -311,6 +332,7 @@ test.each([9, 10])(
         expect(view.state.doc.toString()).toBe(
             max === 10 ? '😀 sentence' : '😀 sentnce',
         )
+
         if (max === 9)
             expect(statuses.at(-1)?.message).toContain('character limit')
     },

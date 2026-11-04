@@ -9,6 +9,7 @@ import { sameIdentity } from './types'
 import { z } from 'zod'
 
 const integer = z.number().refine(Number.isInteger)
+
 const responseSchema = z.object({
     identity: z.object({
         session: integer,
@@ -43,9 +44,11 @@ const responseSchema = z.object({
         }),
     ]),
 })
+
 function response(value: unknown): value is WorkerResponse {
     return responseSchema.safeParse(value).success
 }
+
 export interface GrammarWorker {
     onmessage?: ((event: MessageEvent<unknown>) => void) | null
     onerror?: ((event: ErrorEvent) => void) | null
@@ -78,24 +81,31 @@ export class HarperClient implements Analyzer {
         this.worker = worker
         worker.onmessage = (event: MessageEvent<unknown>) => {
             const pending = this.pending
+
             if (!pending) {
                 this.fail(new Error('Unexpected grammar response.'))
+
                 return
             }
+
             if (
                 !response(event.data) ||
                 !sameIdentity(event.data.identity, pending.identity)
             ) {
                 this.fail(new Error('Invalid grammar response.'))
+
                 return
             }
+
             const body = event.data.body
+
             const expected = {
                 setup: 'ready',
                 lint: 'diagnostics',
                 ignore: 'ignored',
                 dictionary: 'dictionary',
             }[pending.kind]
+
             if (body.kind === 'error' || body.kind !== expected) {
                 this.fail(
                     new Error(
@@ -104,12 +114,15 @@ export class HarperClient implements Analyzer {
                             : 'Invalid grammar response.',
                     ),
                 )
+
                 return
             }
+
             clearTimeout(pending.timer)
             this.pending = undefined
             pending.resolve(event.data)
         }
+
         worker.onerror = () =>
             this.fail(new Error('Local grammar worker stopped.'))
         worker.onmessageerror = () =>
@@ -120,12 +133,15 @@ export class HarperClient implements Analyzer {
             return Promise.reject(
                 new Error('Grammar worker is unavailable or busy.'),
             )
+
         return new Promise((resolve, reject) => {
             const timer = setTimeout(
                 () => this.fail(new Error('Local grammar checking timed out.')),
                 body.kind === 'setup' ? 10_000 : 5_000,
             )
+
             this.pending = { identity, kind: body.kind, resolve, reject, timer }
+
             try {
                 this.worker.postMessage({ identity, body })
             } catch {
@@ -139,10 +155,12 @@ export class HarperClient implements Analyzer {
         this.worker.terminate()
         const pending = this.pending
         this.pending = undefined
+
         if (pending) {
             clearTimeout(pending.timer)
             pending.reject(error)
         }
+
         if (notify) this.onFailure?.(error)
     }
     dispose() {

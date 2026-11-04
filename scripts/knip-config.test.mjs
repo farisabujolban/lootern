@@ -14,8 +14,10 @@ function scan() {
         encoding: 'utf8',
         timeout: 60_000,
     })
+
     assert.equal(result.error, undefined)
     assert.ok([0, 1].includes(result.status), result.stderr || result.stdout)
+
     return { status: result.status, ...JSON.parse(result.stdout) }
 }
 
@@ -25,15 +27,18 @@ test('Knip covers app, tooling, and test entries and rejects unused code and bro
     assert.deepEqual(clean.issues, [])
 
     const directories = []
+
     try {
         const source = await mkdtemp(path.join(web, 'src/knip-check-'))
         directories.push(source)
         const tests = await mkdtemp(path.join(web, 'tests/knip-check-'))
         directories.push(tests)
+
         const relativeSource = path
             .relative(tests, source)
             .split(path.sep)
             .join('/')
+
         await writeFile(
             path.join(source, 'orphan.ts'),
             'export const orphan = 1\n',
@@ -52,12 +57,15 @@ console.log(usedByTest)
         )
         const result = scan()
         assert.equal(result.status, 1)
+
         const relative = (file) =>
             path.relative(root, file).split(path.sep).join('/')
+
         const helper = result.issues.find(
             (issue) =>
                 issue.file === relative(path.join(source, 'reachable.ts')),
         )
+
         assert.ok(helper, JSON.stringify(result))
         assert.deepEqual(
             helper.exports.map((item) => item.name),
@@ -75,10 +83,12 @@ console.log(usedByTest)
             ),
             'Missing unused-file report',
         )
+
         const entry = result.issues.find(
             (issue) =>
                 issue.file === relative(path.join(tests, 'entry.test.mjs')),
         )
+
         assert.ok(entry, 'Test entry was not analyzed')
         assert.ok(
             entry.unlisted.some(

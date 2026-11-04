@@ -2,6 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { RequestError, sendMessage } from '../src/api'
 
 const fetchMock = vi.fn<typeof fetch>()
+
 const safeError = {
     code: 'provider_request_timeout',
     message: 'The AI provider timed out. Please try again.',
@@ -25,7 +26,9 @@ test.each([400, 401, 408, 429, 500, 503, 504, 599])(
                 { status: 504 },
             ),
         )
+
         const response = sendMessage('Schema')
+
         await expect(response).rejects.toBeInstanceOf(RequestError)
         await expect(response).rejects.toMatchObject({
             ...safeError,
@@ -46,7 +49,9 @@ test.each([undefined, null, '503', true, 503.5, 399, 600, { code: 503 }])(
                 { status: 504 },
             ),
         )
+
         const response = sendMessage('Schema')
+
         await expect(response).rejects.toBeInstanceOf(RequestError)
         await expect(response).rejects.toMatchObject(safeError)
         await expect(response).rejects.toHaveProperty(

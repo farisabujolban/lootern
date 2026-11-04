@@ -34,8 +34,10 @@ test('Markdown checks prose around configured and unknown fenced code and keeps 
 }) => {
     await page.goto('/__fixture/editor?mode=markdown')
     const field = page.getByRole('textbox', { name: 'Example input' })
+
     const source =
         '😀 A sentnce.\n\n```js\nconst sentnce = 1;\n```\n\nAnother sentnce.\n\n~~~unknown\nsentnce\n~~~\n\nFinal sentnce. Inline `sentnce`.'
+
     await field.fill(source)
     await expect(
         field

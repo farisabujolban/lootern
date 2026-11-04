@@ -20,8 +20,10 @@ test('memory survives refresh, replays a lost response, and resets explicitly', 
         const payload = z
             .object({ submission_id: z.string() })
             .parse(route.request().postDataJSON())
+
         submissions.push(String(payload.submission_id))
         const response = await route.fetch()
+
         if (!dropped) {
             dropped = true
             await route.abort('failed')

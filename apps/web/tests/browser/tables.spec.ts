@@ -19,10 +19,12 @@ test('fixed text and tables survive refresh, sort and paginate locally with keyb
     await expect(
         page.getByRole('button', { name: 'Display table · Completed' }),
     ).toHaveCount(2)
+
     const table = page.getByRole('region', {
         name: 'Stored query rows',
         exact: true,
     })
+
     await expect(table.getByRole('table')).toBeVisible()
     await expect(
         table.getByRole('cell', {
@@ -57,12 +59,15 @@ test('fixed text and tables survive refresh, sort and paginate locally with keyb
     await expect(
         table.getByRole('cell', { name: '100', exact: true }),
     ).toBeVisible()
+
     const scroll = table.getByRole('region', {
         name: 'Stored query rows scroll area',
     })
+
     await scroll.focus()
     await expect(scroll).toBeFocused()
     await page.keyboard.press('ArrowRight')
+
     if (info.project.name === 'narrow') {
         expect(
             await scroll.evaluate(
@@ -73,6 +78,7 @@ test('fixed text and tables survive refresh, sort and paginate locally with keyb
             .poll(() => scroll.evaluate((node) => node.scrollLeft))
             .toBeGreaterThan(0)
     }
+
     expect(
         await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth,

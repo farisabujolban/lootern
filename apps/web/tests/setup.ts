@@ -7,7 +7,9 @@ Range.prototype.getClientRects = () => ({
     item: () => null,
     [Symbol.iterator]: () => [][Symbol.iterator](),
 })
+
 Range.prototype.getBoundingClientRect = () => new DOMRect()
+
 HTMLElement.prototype.scrollIntoView = () => {}
 
 afterEach(() => {

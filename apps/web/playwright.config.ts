@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
+
 const buildMetadata = z.object({
     commit: z.string(),
     dirty: z.boolean(),

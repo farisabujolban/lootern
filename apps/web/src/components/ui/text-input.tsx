@@ -63,18 +63,22 @@ type Instance = {
     deferredValue?: string
     languageGeneration: number
 }
+
 const plain: InputMode = { kind: 'plain' }
 
 export function TextInput(props: TextInputProps) {
     const host = useRef<HTMLDivElement>(null)
     const latest = useRef(props)
     const instance = useRef<Instance | null>(null)
+
     const [status, setStatus] = useState<GrammarStatus>({
         phase: 'off',
         count: 0,
     })
+
     const [reviewOpen, setReviewOpen] = useState(false)
     const [reviewSide, setReviewSide] = useState<'above' | 'below'>('above')
+
     const showReview = useCallback(() => {
         setReviewSide(
             (host.current?.getBoundingClientRect().top ?? 0) >=
@@ -84,28 +88,35 @@ export function TextInput(props: TextInputProps) {
         )
         setReviewOpen(true)
     }, [])
+
     const [reviewItems, setReviewItems] = useState<
         { diagnostic: Diagnostic; from: number; to: number }[]
     >([])
+
     const reviewPanel = useRef<HTMLElement>(null)
     const description = useId()
+
     const ariaLabel = props['aria-label'],
         ariaLabelledby = props['aria-labelledby'],
         ariaDescribedby = props['aria-describedby'],
         ariaInvalid = props['aria-invalid']
+
     useLayoutEffect(() => {
         latest.current = props
     })
     useEffect(() => {
         if (!host.current) return
+
         const controller = new HarperController(
             (status) => {
                 setStatus(status)
+
                 const items: {
                     diagnostic: Diagnostic
                     from: number
                     to: number
                 }[] = []
+
                 if (instance.current)
                     forEachDiagnostic(
                         instance.current.view.state,
@@ -113,17 +124,21 @@ export function TextInput(props: TextInputProps) {
                             items.push({ diagnostic, from, to }),
                     )
                 setReviewItems(items)
+
                 if (status.phase === 'off') setReviewOpen(false)
             },
             undefined,
             showReview,
         )
+
         const attributes = new Compartment(),
             editing = new Compartment(),
             language = new Compartment()
+
         const limits = new Compartment(),
             undo = new Compartment(),
             hint = new Compartment()
+
         const view = new EditorView({
             parent: host.current,
             state: EditorState.create({
@@ -158,26 +173,32 @@ export function TextInput(props: TextInputProps) {
                     EditorView.domEventHandlers({
                         compositionstart: () => {
                             const current = instance.current
+
                             if (current) {
                                 current.composing = true
                                 current.compositionBase =
                                     current.view.state.doc.toString()
                             }
+
                             return false
                         },
                         compositionend: () => {
                             // Let CodeMirror commit the browser's composition before normalizing or accepting React replacements.
                             setTimeout(() => {
                                 const current = instance.current
+
                                 if (!current || current.view !== view) return
                                 current.composing = false
                                 const text = view.state.doc.toString()
+
                                 const change = replacement(
                                     current.compositionBase,
                                     text,
                                 )
+
                                 const max = latest.current.maxLength ?? Infinity
                                 const unit = latest.current.maxLengthUnit
+
                                 const available = Math.max(
                                     0,
                                     max -
@@ -193,11 +214,13 @@ export function TextInput(props: TextInputProps) {
                                                 unit,
                                             )),
                                 )
+
                                 const insert = safePrefix(
                                     change.insert,
                                     available,
                                     unit,
                                 )
+
                                 if (insert !== change.insert)
                                     view.dispatch({
                                         changes: {
@@ -214,6 +237,7 @@ export function TextInput(props: TextInputProps) {
                                             ),
                                         ],
                                     })
+
                                 if (current.deferredValue !== undefined) {
                                     syncValue(current, current.deferredValue)
                                     current.deferredValue = undefined
@@ -223,12 +247,14 @@ export function TextInput(props: TextInputProps) {
                                     )
                                 controller.compositionEnded()
                             }, 0)
+
                             return false
                         },
                     }),
                 ],
             }),
         })
+
         instance.current = {
             view,
             controller,
@@ -242,6 +268,7 @@ export function TextInput(props: TextInputProps) {
             compositionBase: '',
             languageGeneration: 0,
         }
+
         return () => {
             instance.current = null
             view.destroy()
@@ -249,14 +276,18 @@ export function TextInput(props: TextInputProps) {
     }, [showReview])
     useEffect(() => {
         const current = instance.current
+
         if (!current) return
+
         if (current.composing || current.view.compositionStarted)
             current.deferredValue = props.value
         else syncValue(current, props.value)
     }, [props.value])
     useEffect(() => {
         const current = instance.current
+
         if (!current) return
+
         const attrs = {
             role: 'textbox',
             'aria-multiline': 'true',
@@ -276,8 +307,11 @@ export function TextInput(props: TextInputProps) {
                 .filter(Boolean)
                 .join(' '),
         }
+
         if (props.id) Object.assign(attrs, { id: props.id })
+
         if (ariaLabel) Object.assign(attrs, { 'aria-label': ariaLabel })
+
         if (ariaLabelledby)
             Object.assign(attrs, { 'aria-labelledby': ariaLabelledby })
         current.view.dispatch({
@@ -325,10 +359,12 @@ export function TextInput(props: TextInputProps) {
     ])
     useEffect(() => {
         const current = instance.current
+
         if (!current) return
         const mode = props.mode ?? plain
         const generation = ++current.languageGeneration
         current.view.dispatch({ effects: current.language.reconfigure([]) })
+
         const install = (support: LanguageSupport) => {
             if (
                 instance.current !== current ||
@@ -344,6 +380,7 @@ export function TextInput(props: TextInputProps) {
             })
             current.controller.compositionEnded()
         }
+
         if (mode.kind === 'code') {
             if (mode.language instanceof LanguageDescription)
                 void mode.language
@@ -382,7 +419,9 @@ export function TextInput(props: TextInputProps) {
                                             name.toLowerCase(),
                                         ),
                                 )
+
                                 const result = results[index]
+
                                 return result?.status === 'fulfilled'
                                     ? result.value.language
                                     : null
@@ -415,8 +454,10 @@ export function TextInput(props: TextInputProps) {
     ])
     useEffect(() => {
         const panel = reviewPanel.current
+
         if (!reviewOpen || !panel) return
         panel.focus()
+
         const escape = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 event.preventDefault()
@@ -424,13 +465,17 @@ export function TextInput(props: TextInputProps) {
                 instance.current?.view.focus()
             }
         }
+
         panel.addEventListener('keydown', escape)
+
         return () => panel.removeEventListener('keydown', escape)
     }, [reviewOpen])
+
     function closeReview() {
         setReviewOpen(false)
         instance.current?.view.focus()
     }
+
     const controls =
         props.grammar && props.mode?.kind !== 'code' ? (
             <div data-grammar-controls="" data-grammar-state={status.phase}>
@@ -474,6 +519,7 @@ export function TextInput(props: TextInputProps) {
                 )}
             </div>
         ) : null
+
     return (
         <div
             className={['text-input', props.className]
@@ -573,9 +619,12 @@ export function TextInput(props: TextInputProps) {
         </div>
     )
 }
+
 function syncValue(current: Instance, value: string) {
     const view = current.view
+
     if (view.state.doc.toString() === value) return
+
     if (value === '') view.dispatch({ effects: current.undo.reconfigure([]) })
     view.dispatch({
         changes: replacement(view.state.doc.toString(), value),
@@ -584,6 +633,7 @@ function syncValue(current: Instance, value: string) {
             Transaction.addToHistory.of(false),
         ],
     })
+
     if (value === '')
         view.dispatch({ effects: current.undo.reconfigure(history()) })
 }

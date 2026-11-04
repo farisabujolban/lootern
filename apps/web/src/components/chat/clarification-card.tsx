@@ -31,31 +31,39 @@ export function ClarificationCard({
             ?.focus()
     }, [])
     const current = pending.questions.find((q) => q.id === item)!
+
     function focusAnswer() {
         requestAnimationFrame(() => {
             const active = form.current?.querySelector<HTMLElement>(
                 'fieldset[data-active]',
             )
+
             const control = active?.querySelector<HTMLElement>(
                 '[role="textbox"], input:not([hidden]):not([type="hidden"]):not(:disabled)',
             )
+
             ;(control ?? active)?.focus()
         })
     }
+
     function update(answer: Answer | undefined, id: string) {
         if (disabled) return
+
         const next = [
             ...answers.filter((a) => a.question_id !== id),
             ...(answer ? [answer] : []),
         ]
+
         setAnswers(next)
         setErrors((previous) => {
             const next = new Map(previous)
             next.delete(id)
+
             return next
         })
         onDraft(next)
     }
+
     function validate() {
         const found = new Map<string, string>(
             pending.questions.flatMap((q) => {
@@ -63,18 +71,24 @@ export function ClarificationCard({
                     q,
                     answers.find((a) => a.question_id === q.id),
                 )
+
                 return error ? [[q.id, error]] : []
             }),
         )
+
         setErrors(found)
         const first = pending.questions.find((q) => found.has(q.id))
+
         if (first) {
             setItem(first.id)
             focusAnswer()
+
             return false
         }
+
         return true
     }
+
     return (
         <section
             aria-label="Clarification questions"
@@ -99,6 +113,7 @@ export function ClarificationCard({
                         event.target.closest('.text-input')
                     )
                         return
+
                     // Only activating the submit button dispatches answers. The
                     // headless form's Enter shortcut otherwise submits on choices.
                     if (
@@ -126,6 +141,7 @@ export function ClarificationCard({
                 />
                 {pending.questions.map((q) => {
                     const answer = answers.find((a) => a.question_id === q.id)
+
                     return (
                         <Q.Item
                             key={q.id}
@@ -151,6 +167,7 @@ export function ClarificationCard({
                                     event.preventDefault()
                                     focusAnswer()
                                 }
+
                                 // Keep editor/review keys away from Root's navigation shortcuts,
                                 // including Ctrl/Cmd+Enter and arrows on grammar buttons.
                                 if (
@@ -308,6 +325,7 @@ export function ClarificationCard({
                                 current,
                                 answers.find((a) => a.question_id === item),
                             )
+
                             if (error) {
                                 event.preventDefault()
                                 setErrors((errors) =>
@@ -329,6 +347,7 @@ export function ClarificationCard({
                                     const a = answers.find(
                                         (a) => a.question_id === q.id,
                                     )
+
                                     return a ? [a] : []
                                 }),
                             )
@@ -358,6 +377,7 @@ export function SubmittedAnswers({
             <dl className="space-y-3">
                 {pending.questions.map((q) => {
                     const a = answers.find((a) => a.question_id === q.id)
+
                     return (
                         <div key={q.id}>
                             <dt className="font-medium">{q.prompt}</dt>

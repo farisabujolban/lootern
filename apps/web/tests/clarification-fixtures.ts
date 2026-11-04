@@ -3,10 +3,12 @@ import type {
     AnswerRequest,
     PendingClarification,
 } from '../src/clarification-contract'
+
 export const handle: Handle = {
     conversation_id: '11111111-1111-4111-8111-111111111111',
     capability: 'test-secret',
 }
+
 export const pending: PendingClarification = {
     id: '22222222-2222-4222-8222-222222222222',
     expires_at: '2099-10-30T12:00:00Z',
@@ -51,6 +53,7 @@ export const pending: PendingClarification = {
         },
     ],
 }
+
 export const waiting: Snapshot = {
     conversation_id: handle.conversation_id,
     revision: 1,
@@ -69,6 +72,7 @@ export const waiting: Snapshot = {
     },
     outcomes: [],
 }
+
 export const request: AnswerRequest = {
     conversation_id: handle.conversation_id,
     clarification_id: pending.id,
@@ -96,6 +100,7 @@ export const request: AnswerRequest = {
         { question_id: 'optional', skipped: true, choice_ids: [], text: null },
     ],
 }
+
 export const control = {
     operation: 'answer' as const,
     request,
@@ -103,6 +108,7 @@ export const control = {
     original: waiting.attempt!.submission_id,
     accepted: false,
 }
+
 export function accepted(
     continuation: 'active' | 'awaiting_dispatch' = 'awaiting_dispatch',
     id = request.submission_id,
@@ -127,6 +133,7 @@ export function accepted(
         ],
     }
 }
+
 export function completed(id = request.submission_id): Snapshot {
     return {
         ...accepted('active', id),

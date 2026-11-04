@@ -4,24 +4,34 @@ import type { Handle, Snapshot } from './api'
 
 export type ClarificationResponse =
     components['schemas']['ClarificationResponse']
+
 export type AnswerRequest = components['schemas']['SubmitClarification']
+
 export type CancelRequest = components['schemas']['CancelClarification']
+
 export type PendingClarification = components['schemas']['PendingClarification']
+
 export type Question = components['schemas']['ClarificationQuestion']
+
 export type Answer = components['schemas']['QuestionAnswer']
 
 // Wrap a boundary schema so invalid external data keeps the existing UI error.
 export function contractSchema<T>(schema: z.ZodType<T>, message: string) {
     return z.unknown().transform((value) => {
         const parsed = schema.safeParse(value)
+
         if (!parsed.success) throw new Error(message)
+
         return parsed.data
     })
 }
+
 const invalidMessage =
     'The server returned an unexpected clarification response.'
+
 const text = (max = 4000) =>
     z.string().refine((value) => value.length > 0 && [...value].length <= max)
+
 const integer = (min: number, max: number) =>
     z
         .number()
@@ -29,7 +39,9 @@ const integer = (min: number, max: number) =>
             (value) =>
                 Number.isSafeInteger(value) && value >= min && value <= max,
         )
+
 const identifier = text(64).refine((value) => /^[A-Za-z0-9_-]+$/.test(value))
+
 const status = z.enum([
     'running',
     'awaiting_clarification',
@@ -38,7 +50,9 @@ const status = z.enum([
     'expired',
     'failed',
 ])
+
 const choice = z.object({ id: identifier, label: text(200) })
+
 const question = z
     .object({
         id: identifier,
@@ -68,6 +82,7 @@ const question = z
             q.max_selections < q.min_selections
         )
             return false
+
         return q.kind === 'freeform'
             ? q.choices.length === 0 &&
                   q.min_selections === 1 &&
@@ -76,6 +91,7 @@ const question = z
                   q.max_selections <= q.choices.length &&
                   (q.kind !== 'single_choice' || q.max_selections === 1)
     })
+
 export const pendingSchema = contractSchema(
     z
         .object({
@@ -100,7 +116,9 @@ export const pendingSchema = contractSchema(
         ),
     invalidMessage,
 )
+
 export const parsePending = pendingSchema.parse.bind(pendingSchema)
+
 export const snapshotMetadataSchema = z.object({
     attempt: z
         .object({
@@ -148,6 +166,7 @@ export const snapshotMetadataSchema = z.object({
                 outcomes.length,
         ),
 })
+
 export function lifecycleSchema(
     handle: Handle,
     submission: string,
@@ -174,26 +193,32 @@ export function answerError(
 ): string | undefined {
     if (!answer)
         return question.required ? 'Answer this required question.' : undefined
+
     if (answer.skipped)
         return question.allow_skip &&
             !answer.choice_ids?.length &&
             answer.text == null
             ? undefined
             : 'This question cannot be skipped.'
+
     if (question.kind === 'freeform') {
         if (answer.choice_ids?.length) return 'Enter text only.'
+
         if (!answer.text?.trim()) return 'Enter an answer.'
+
         if ([...answer.text].length > (question.max_freeform_chars ?? 1000))
             return 'Your answer is too long.'
     } else {
         if (answer.text != null) return 'Choose options only.'
         const choices = answer.choice_ids ?? []
+
         if (
             new Set(choices).size !== choices.length ||
             choices.some((id) => !question.choices?.some((c) => c.id === id))
         )
             return 'Choose valid options.'
         const count = choices.length
+
         if (
             count < (question.min_selections ?? 1) ||
             count > (question.max_selections ?? 1)

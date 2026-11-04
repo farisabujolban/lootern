@@ -13,10 +13,12 @@ import type { operations } from './generated/api'
 
 type ChatRequest =
     operations['chat']['requestBody']['content']['application/json']
+
 export type ChatResponse = Extract<
     operations['chat']['responses'][200]['content']['application/json'],
     { answer: string }
 >
+
 export type TableAttachment = NonNullable<ChatResponse['tables']>[number]
 
 export class RequestError extends Error {
@@ -40,8 +42,10 @@ export class RequestError extends Error {
 }
 
 export type Handle = { conversation_id: string; capability: string }
+
 export type Snapshot =
     operations['getConversation']['responses'][200]['content']['application/json']
+
 export type PendingSubmission = {
     submission_id: string
     expected_revision: number
@@ -49,12 +53,15 @@ export type PendingSubmission = {
 }
 
 const responseMessage = 'The server returned an unexpected response.'
+
 const revisionSchema = z
     .number()
     .refine((value) => Number.isSafeInteger(value) && value >= 0)
+
 const timestampSchema = z
     .string()
     .refine((value) => Number.isFinite(Date.parse(value)))
+
 const cellSchema = z.union([
     z.string(),
     z.boolean(),
@@ -67,11 +74,13 @@ const cellSchema = z.union([
         ),
     z.null(),
 ])
+
 const columnSchema = z.strictObject({
     key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
     label: z.string().min(1).max(200),
     format: z.enum(['text', 'number', 'boolean']).default('text'),
 })
+
 const tableSchema = z
     .object({
         id: z.string().min(1).max(100),
@@ -82,13 +91,16 @@ const tableSchema = z
     })
     .refine((table) => {
         const keys = new Set(table.columns.map((column) => column.key))
+
         if (keys.size !== table.columns.length) return false
+
         return table.rows.every(
             (row) =>
                 Object.keys(row).length === keys.size &&
                 Object.keys(row).every((key) => keys.has(key)) &&
                 table.columns.every((column) => {
                     const cell = row[column.key]
+
                     return (
                         cell === null ||
                         column.format === 'text' ||
@@ -99,6 +111,7 @@ const tableSchema = z
                 }),
         )
     })
+
 // Count original compact UTF-8 JSON before schemas strip extra fields. The server
 // uses RFC 8785, whose key ordering does not change the byte count.
 const tablesSchema = contractSchema(
@@ -121,6 +134,7 @@ const tablesSchema = contractSchema(
         .default([]),
     'The server returned an unexpected table attachment.',
 )
+
 const toolActivitySchema = z
     .array(
         z.object({
@@ -138,6 +152,7 @@ const toolActivitySchema = z
     )
     .max(8)
     .default([])
+
 const chatFields = {
     request_id: z.string(),
     answer: z.string(),
@@ -145,6 +160,7 @@ const chatFields = {
     tool_calls: toolActivitySchema,
     tables: tablesSchema.prefault([]),
 }
+
 const conversationFields = {
     conversation_id: z.string(),
     submission_id: z.string(),
@@ -154,22 +170,28 @@ const conversationFields = {
     context_truncated: z.boolean(),
     retained_from_revision: revisionSchema,
 }
+
 const conversationChatSchema = z.object({
     ...chatFields,
     ...conversationFields,
 })
+
 const independentChatSchema = z
     .object({ ...chatFields, conversation_id: z.null().optional() })
     .transform(({ conversation_id, ...result }) => {
         void conversation_id
+
         return result
     })
+
 const chatSchema = z.union([conversationChatSchema, independentChatSchema])
+
 const turnSchema = z.object({
     ...chatFields,
     ...conversationFields,
     message: z.string(),
 })
+
 const snapshotSchema = contractSchema(
     z
         .object({
@@ -193,7 +215,9 @@ const snapshotSchema = contractSchema(
         ),
     responseMessage,
 )
+
 export const parseSnapshot = snapshotSchema.parse.bind(snapshotSchema)
+
 const apiErrorSchema = z.object({
     request_id: z.string(),
     error: z.object({
@@ -209,8 +233,10 @@ const apiErrorSchema = z.object({
             .catch(undefined),
     }),
 })
+
 type RequestBody =
     ChatRequest | AnswerRequest | CancelRequest | Record<string, never>
+
 async function request<T>(
     path: string,
     method: string,
@@ -219,16 +245,21 @@ async function request<T>(
     handle?: Handle,
 ): Promise<T> {
     const headers: HeadersInit = { 'Content-Type': 'application/json' }
+
     if (handle) headers.Authorization = `Bearer ${handle.capability}`
+
     const options: RequestInit = {
         method,
         signal: AbortSignal.timeout(70_000),
         headers,
     }
+
     if (body !== undefined) options.body = JSON.stringify(body)
     const response = await fetch(path, options)
+
     if (response.status === 204) return schema.parse(null)
     const data: unknown = await response.json()
+
     if (!response.ok) {
         const parsed = apiErrorSchema.safeParse(data)
         const error = parsed.success ? parsed.data.error : undefined
@@ -242,6 +273,7 @@ async function request<T>(
                 : undefined,
         )
     }
+
     return schema.parse(data)
 }
 
@@ -266,12 +298,14 @@ export async function sendMessage(
                   expected_revision: pending.expected_revision,
               }
             : { message, history: [] }
+
     // The presence of a snapshot selects the lifecycle contract, even if other
     // fields happen to resemble an answer.
     const completed = z
         .object({ snapshot: z.never().optional() })
         .passthrough()
         .pipe(chatSchema)
+
     const schema =
         handle && pending
             ? z.union([
@@ -283,6 +317,7 @@ export async function sendMessage(
                   ),
               ])
             : completed
+
     const result: ChatResponse | ClarificationResponse = await request(
         '/api/chat',
         'POST',
@@ -290,7 +325,9 @@ export async function sendMessage(
         body,
         handle,
     )
+
     if ('snapshot' in result) return result
+
     if (
         handle &&
         (!pending ||
@@ -302,6 +339,7 @@ export async function sendMessage(
             !result.answer_at)
     )
         throw new Error(responseMessage)
+
     return result
 }
 
@@ -319,6 +357,7 @@ export async function createConversation(): Promise<{
             },
             snapshot: parseSnapshot(body),
         }))
+
     return request(
         '/api/conversations',
         'POST',
@@ -335,8 +374,10 @@ export async function getConversation(handle: Handle): Promise<Snapshot> {
         undefined,
         handle,
     )
+
     if (snapshot.conversation_id !== handle.conversation_id)
         throw new Error('Unexpected conversation identity.')
+
     return snapshot
 }
 

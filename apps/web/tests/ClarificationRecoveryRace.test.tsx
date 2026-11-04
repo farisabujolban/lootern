@@ -21,15 +21,19 @@ const storedControls = z.looseObject({
     ),
     unresolved: z.string().optional(),
 })
+
 const key = `lootern-clarification:${handle.conversation_id}`
+
 beforeEach(() => {
     vi.useFakeTimers()
     sessionStorage.clear()
 })
+
 afterEach(() => vi.useRealTimers())
 
 function Harness({ initial = waiting }: { initial?: Snapshot }) {
     const [snapshot, setSnapshot] = useState(initial)
+
     return (
         <>
             <p>{snapshot.attempt?.status}</p>
@@ -75,19 +79,24 @@ test.each([
             'fetch',
             vi.fn(async (path: string, options?: RequestInit) => {
                 if (options?.method !== 'POST') return Response.json(server)
+
                 if (path.endsWith('/answers')) {
                     answers.push(z.string().parse(options.body))
+
                     if (answers.length === 1)
                         return new Promise<Response>((resolve) => {
                             finishAnswer = resolve
                         })
                     server = completed()
+
                     return answerResponse(server)
                 }
+
                 cancellations.push(z.string().parse(options.body))
                 // Cancellation read revision 1. Answer acceptance won the race,
                 // but admission rejected dispatch before cancellation arrived.
                 server = accepted('awaiting_dispatch')
+
                 return Response.json(
                     {
                         request_id: 'cancel-conflict',
@@ -131,17 +140,21 @@ test.each([
             await Promise.resolve()
         })
         expect(server.attempt!.continuation_status).toBe('awaiting_dispatch')
+
         const persisted = storedControls.parse(
             JSON.parse(sessionStorage.getItem(key)!),
         )
+
         expect(persisted.controls[0]).toMatchObject({
             ...control,
             accepted: true,
         })
+
         if (reload) {
             unmount()
             render(<Harness initial={server} />)
         }
+
         if (manual) {
             await act(() => vi.advanceTimersByTimeAsync(2000))
             await act(async () => {
@@ -153,6 +166,7 @@ test.each([
                 await Promise.resolve()
             })
         }
+
         await act(() => vi.advanceTimersByTimeAsync(5000))
         expect(answers).toEqual([
             JSON.stringify(request),
@@ -167,6 +181,7 @@ test.each([
         expect(answers).toHaveLength(2)
     },
 )
+
 const noReceipts: NonNullable<Snapshot['outcomes']> = []
 
 const cancellation = {
@@ -194,13 +209,18 @@ test('a retried cancellation conflict preserves restored answer recovery for man
         'fetch',
         vi.fn(async (path: string, options?: RequestInit) => {
             await Promise.resolve()
+
             if (options?.method !== 'POST') return Response.json(server)
             posts.push(z.string().parse(options.body))
+
             if (path.endsWith('/answers')) {
                 server = completed()
+
                 return answerResponse(server)
             }
+
             server = accepted()
+
             return Response.json(
                 {
                     request_id: 'cancel-conflict',
@@ -287,8 +307,10 @@ test.each([
             'fetch',
             vi.fn(async (_path, options?: RequestInit) => {
                 await Promise.resolve()
+
                 if (options?.method !== 'POST') return Response.json(snapshot)
                 posts.push(z.string().parse(options.body))
+
                 return answerResponse(completed())
             }),
         )

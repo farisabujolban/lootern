@@ -9,6 +9,7 @@ import type {
 } from '@playwright/test'
 
 export const initialQuestion = 'What tables and columns are available?'
+
 export const answer =
     'Synthetic schema: **game** <script>literal text</script>.'
 
@@ -46,9 +47,11 @@ export async function scenario(
 export async function calls(request: APIRequestContext) {
     const response = await request.get('/__fixture/state')
     expect(response.ok()).toBe(true)
+
     const state = z
         .object({ calls: z.array(z.string()) })
         .parse(await response.json())
+
     return state.calls
 }
 
@@ -68,11 +71,13 @@ export async function expectDraft(field: Locator, value: string) {
         .poll(() =>
             field.evaluate((node) => {
                 const copy = node.cloneNode(true)
+
                 if (!(copy instanceof HTMLElement))
                     throw new Error('Expected an editor element')
                 copy.querySelectorAll('.cm-placeholder').forEach((item) =>
                     item.remove(),
                 )
+
                 return [...copy.querySelectorAll('.cm-line')]
                     .map((line) => line.textContent ?? '')
                     .join('\n')
