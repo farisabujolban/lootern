@@ -166,15 +166,15 @@ export class HarperController {
             !this.view.compositionStarted
         )
     }
-    private fail(error: unknown, session: number) {
+    private fail(cause: unknown, session: number) {
         if (session !== this.session || this.dead) return
         this.stop()
         this.clear()
         this.report(
             'unavailable',
             0,
-            error instanceof Error
-                ? error.message
+            cause instanceof Error
+                ? cause.message
                 : 'Local grammar checking failed.',
         )
     }
@@ -208,7 +208,7 @@ export class HarperController {
                     this.busy = false
                     this.schedule()
                 })
-                .catch((error: unknown) => this.fail(error, session))
+                .catch((cause: unknown) => this.fail(cause, session))
         } catch (error) {
             this.fail(error, session)
         }

@@ -183,10 +183,10 @@ export default function App() {
         setError('')
     }
 
-    function initializationFailed(failure: unknown) {
+    function initializationFailed(cause: unknown) {
         if (
-            failure instanceof RequestError &&
-            failure.code === 'conversation_memory_disabled'
+            cause instanceof RequestError &&
+            cause.code === 'conversation_memory_disabled'
         ) {
             sessionStorage.removeItem('lootern-conversation')
             setHandle(undefined)
@@ -195,8 +195,8 @@ export default function App() {
         } else {
             setMode('unavailable')
             setError(
-                failure instanceof Error
-                    ? failure.message
+                cause instanceof Error
+                    ? cause.message
                     : 'Conversation unavailable.',
             )
         }

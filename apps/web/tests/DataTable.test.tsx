@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
+import { z } from 'zod'
 import { sendMessage, type TableAttachment } from '../src/api'
 import { Answer } from '../src/components/chat/answer'
 
@@ -19,7 +20,7 @@ const table: TableAttachment = {
     })),
     metadata: { query_truncated: true },
 }
-function mockResponse(tables: unknown) {
+function mockResponse(tables: z.infer<ReturnType<typeof z.json>>) {
     const mock = vi.fn<typeof fetch>().mockResolvedValue(
         Response.json({
             request_id: 'fixed',

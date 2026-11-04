@@ -25,11 +25,12 @@ test.each([400, 401, 408, 429, 500, 503, 504, 599])(
                 { status: 504 },
             ),
         )
-        const error: unknown = await sendMessage('Schema').catch(
-            (failure: unknown) => failure,
-        )
-        expect(error).toBeInstanceOf(RequestError)
-        expect(error).toMatchObject({ ...safeError, provider_status })
+        const response = sendMessage('Schema')
+        await expect(response).rejects.toBeInstanceOf(RequestError)
+        await expect(response).rejects.toMatchObject({
+            ...safeError,
+            provider_status,
+        })
     },
 )
 
@@ -45,11 +46,12 @@ test.each([undefined, null, '503', true, 503.5, 399, 600, { code: 503 }])(
                 { status: 504 },
             ),
         )
-        const error: unknown = await sendMessage('Schema').catch(
-            (failure: unknown) => failure,
+        const response = sendMessage('Schema')
+        await expect(response).rejects.toBeInstanceOf(RequestError)
+        await expect(response).rejects.toMatchObject(safeError)
+        await expect(response).rejects.toHaveProperty(
+            'provider_status',
+            undefined,
         )
-        expect(error).toBeInstanceOf(RequestError)
-        expect(error).toMatchObject(safeError)
-        expect(error).toHaveProperty('provider_status', undefined)
     },
 )

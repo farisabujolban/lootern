@@ -278,15 +278,15 @@ export function ClarificationFlow({
         save({ ...current, controls, unresolved })
         onSnapshot(next)
     }
-    function failed(failure: unknown) {
+    function failed(cause: unknown) {
         if (!mounted.current) return
-        if (failure instanceof RequestError) {
-            notBefore.current = Date.now() + (failure.retryAfter ?? 2) * 1000
-            mayRetry.current = failure.retryable
+        if (cause instanceof RequestError) {
+            notBefore.current = Date.now() + (cause.retryAfter ?? 2) * 1000
+            mayRetry.current = cause.retryable
         }
         setError(
-            failure instanceof Error
-                ? failure.message
+            cause instanceof Error
+                ? cause.message
                 : 'Clarification could not be completed.',
         )
     }
