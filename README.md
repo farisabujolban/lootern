@@ -730,7 +730,10 @@ skipped checks, reason, and alternative verification in the PR description.
 
 CI runs one `lint-and-test` job for Ruff lint/format and backend unit tests on
 pull requests targeting `main` or manual dispatch. It installs locked Python
-dependencies and uses provider substitutes, without PostgreSQL, Node, or Docker.
+dependencies and the web workspace's runtime dependencies with pinned Node and
+pnpm so backend contract tests can invoke the real frontend parsers. The web
+install skips development dependencies and lifecycle scripts. Tests use provider
+substitutes, without PostgreSQL or Docker.
 There is no push trigger; superseded runs are cancelled and each job has a
 three-minute timeout. CI does not replace the full local suite. Installed hooks
 and passing CI do not establish remote merge enforcement; see

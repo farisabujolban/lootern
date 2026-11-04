@@ -33,6 +33,10 @@ jobs:
       - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
         with:
           node-version-file: .node-version
+      - name: Install pnpm
+        run: npm install --global pnpm@11.28.7
+      - name: Install locked web runtime dependencies for contract tests
+        run: pnpm --filter @lootern/web install --prod --frozen-lockfile --ignore-scripts
       - name: Install locked Python dependencies
         run: uv sync --locked
       - name: Ruff lint and formatting
