@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { useState } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -23,6 +24,14 @@ import {
     waiting,
 } from './clarification-fixtures'
 
+const storedControls = z.looseObject({
+    controls: z.array(
+        z.looseObject({
+            request: z.looseObject({ submission_id: z.string() }),
+        }),
+    ),
+    unresolved: z.string().optional(),
+})
 const fetchMock = vi.fn<typeof fetch>()
 beforeEach(() => {
     sessionStorage.clear()
@@ -115,9 +124,11 @@ test.each(['answer', 'cancel'] as const)(
         fetchMock.mockImplementation(async (_path, options) => {
             await Promise.resolve()
             if (options?.method !== 'POST') return Response.json(snapshot)
-            posts.push(options.body as string)
+            posts.push(z.string().parse(options.body))
             if (posts.length === 1) return new Promise<Response>(() => {})
-            const body = JSON.parse(posts[0]) as { submission_id: string }
+            const body = z
+                .object({ submission_id: z.string() })
+                .parse(JSON.parse(posts[0]))
             const final = {
                 ...completed(body.submission_id),
                 revision: snapshot.revision + 2,
@@ -146,10 +157,9 @@ test.each(['answer', 'cancel'] as const)(
             await Promise.resolve()
         })
         expect(posts).toHaveLength(1)
-        const frozen = JSON.parse(sessionStorage.getItem(key)!) as {
-            controls: typeof controls
-            unresolved: string
-        }
+        const frozen = storedControls.parse(
+            JSON.parse(sessionStorage.getItem(key)!),
+        )
         expect(frozen.controls).toHaveLength(operation === 'answer' ? 33 : 34)
         expect(frozen.controls.at(-1)?.request).toEqual(JSON.parse(posts[0]))
         expect(frozen.unresolved).toBe(
@@ -195,7 +205,7 @@ test('bounds persisted controls while preserving the unresolved cancellation acr
     fetchMock.mockImplementation(async (_path, options) => {
         await Promise.resolve()
         if (options?.method !== 'POST') return Response.json(snapshot)
-        posts.push(options.body as string)
+        posts.push(z.string().parse(options.body))
         return new Promise<Response>(() => {})
     })
     const { unmount } = render(<Harness initial={snapshot} />)
@@ -204,10 +214,9 @@ test('bounds persisted controls while preserving the unresolved cancellation acr
         await Promise.resolve()
     })
     expect(posts).toHaveLength(1)
-    const frozen = JSON.parse(sessionStorage.getItem(key)!) as {
-        controls: typeof controls
-        unresolved: string
-    }
+    const frozen = storedControls.parse(
+        JSON.parse(sessionStorage.getItem(key)!),
+    )
     expect(frozen.controls).toHaveLength(34)
     expect(
         frozen.controls.some(
@@ -646,7 +655,7 @@ test('an unknown response and failed reconciliation keep the frozen request lock
             sessionStorage.getItem(
                 `lootern-clarification:${handle.conversation_id}`,
             )!,
-        ) as unknown,
+        ),
     ).toMatchObject({
         unresolved: request.submission_id,
         controls: [{ request }],
@@ -882,7 +891,9 @@ test.each([
                 throw new Error('Missing cancellation')
             posts.push({ path, body: options.body })
             if (posts.length === 1) throw new TypeError('Disconnected')
-            const body = JSON.parse(options.body) as { submission_id: string }
+            const body = z
+                .object({ submission_id: z.string() })
+                .parse(JSON.parse(z.string().parse(options.body)))
             const cancelled: Snapshot = {
                 ...snapshot,
                 revision: 3,
@@ -916,13 +927,15 @@ test.each([
             await Promise.resolve()
         })
         expect(posts).toHaveLength(1)
-        const frozen = JSON.parse(posts[0].body) as { submission_id: string }
+        const frozen = z
+            .object({ submission_id: z.string() })
+            .parse(JSON.parse(posts[0].body))
         expect(
             JSON.parse(
                 sessionStorage.getItem(
                     `lootern-clarification:${handle.conversation_id}`,
                 )!,
-            ) as unknown,
+            ),
         ).toMatchObject({
             unresolved: frozen.submission_id,
             controls: [
@@ -953,7 +966,7 @@ test.each([
                 sessionStorage.getItem(
                     `lootern-clarification:${handle.conversation_id}`,
                 )!,
-            ) as { unresolved?: string },
+            ),
         ).not.toHaveProperty('unresolved')
         await act(() => vi.advanceTimersByTimeAsync(60000))
         expect(posts).toHaveLength(2)

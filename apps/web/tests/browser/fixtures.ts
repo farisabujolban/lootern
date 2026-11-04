@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import AxeBuilder from '@axe-core/playwright'
 import { test as base, expect } from '@playwright/test'
 import type {
@@ -45,9 +46,10 @@ export async function scenario(
 export async function calls(request: APIRequestContext) {
     const response = await request.get('/__fixture/state')
     expect(response.ok()).toBe(true)
-    const state: unknown = await response.json()
-    expect(state).toHaveProperty('calls')
-    return (state as { calls: string[] }).calls
+    const state = z
+        .object({ calls: z.array(z.string()) })
+        .parse(await response.json())
+    return state.calls
 }
 
 export async function scan(page: Page, info: TestInfo, name: string) {
@@ -65,7 +67,9 @@ export async function expectDraft(field: Locator, value: string) {
     await expect
         .poll(() =>
             field.evaluate((node) => {
-                const copy = node.cloneNode(true) as HTMLElement
+                const copy = node.cloneNode(true)
+                if (!(copy instanceof HTMLElement))
+                    throw new Error('Expected an editor element')
                 copy.querySelectorAll('.cm-placeholder').forEach((item) =>
                     item.remove(),
                 )

@@ -94,13 +94,17 @@ export function ClarificationCard({
                 onItemChange={setItem}
                 onKeyDownCapture={(event) => {
                     // The editor and its grammar controls handle their own keys.
-                    if ((event.target as HTMLElement).closest('.text-input'))
+                    if (
+                        event.target instanceof Element &&
+                        event.target.closest('.text-input')
+                    )
                         return
                     // Only activating the submit button dispatches answers. The
                     // headless form's Enter shortcut otherwise submits on choices.
                     if (
                         event.key === 'Enter' &&
-                        (event.target as HTMLElement).tagName !== 'BUTTON'
+                        (!(event.target instanceof Element) ||
+                            event.target.tagName !== 'BUTTON')
                     )
                         event.preventDefault()
                 }}
@@ -150,9 +154,8 @@ export function ClarificationCard({
                                 // Keep editor/review keys away from Root's navigation shortcuts,
                                 // including Ctrl/Cmd+Enter and arrows on grammar buttons.
                                 if (
-                                    (event.target as HTMLElement).closest(
-                                        '.text-input',
-                                    )
+                                    event.target instanceof Element &&
+                                    event.target.closest('.text-input')
                                 )
                                     event.stopPropagation()
                             }}

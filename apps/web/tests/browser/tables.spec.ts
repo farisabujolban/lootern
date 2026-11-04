@@ -1,4 +1,4 @@
-import { test, expect, scan } from './fixtures'
+import { test, expect, scan, calls } from './fixtures'
 
 test('fixed text and tables survive refresh, sort and paginate locally with keyboard controls', async ({
     page,
@@ -91,6 +91,5 @@ test('fixed text and tables survive refresh, sort and paginate locally with keyb
         ),
     ).toBeVisible()
     await expect(table.getByText('Page 1 of 2')).toBeVisible()
-    const state = await request.get('/__fixture/state')
-    expect(((await state.json()) as { calls: string[] }).calls).toHaveLength(1)
+    expect(await calls(request)).toHaveLength(1)
 })

@@ -1,6 +1,6 @@
 import { test, expect, expectDraft, scan } from './fixtures'
 import type { Page } from '@playwright/test'
-import type { AnswerRequest } from '../../src/clarification-contract'
+import { z } from 'zod'
 
 async function begin(page: Page) {
     await page.goto('/')
@@ -171,7 +171,10 @@ test('freeform Harper review saves corrections, restores drafts, and never submi
     await card.getByRole('button', { name: 'Submit answers' }).click()
     await expect(page.getByRole('article', { name: 'Answer' })).toBeVisible()
     expect(posts).toHaveLength(1)
-    expect((JSON.parse(posts[0]) as AnswerRequest).answers).toContainEqual({
+    expect(
+        z.object({ answers: z.array(z.json()) }).parse(JSON.parse(posts[0]))
+            .answers,
+    ).toContainEqual({
         question_id: 'optional',
         choice_ids: [],
         skipped: false,

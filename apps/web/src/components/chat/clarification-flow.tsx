@@ -17,13 +17,14 @@ import { ClarificationCard, SubmittedAnswers } from './clarification-card'
 import { Button } from '@/components/ui/button'
 
 type SavedControl = {
-    operation: 'answer' | 'cancel'
-    request: AnswerRequest | CancelRequest
     pending: PendingClarification
     original: string
     accepted: boolean
     conflicted?: boolean
-}
+} & (
+    | { operation: 'answer'; request: AnswerRequest }
+    | { operation: 'cancel'; request: CancelRequest }
+)
 type Saved = {
     controls: SavedControl[]
     unresolved?: string
@@ -299,10 +300,7 @@ export function ClarificationFlow({
         try {
             const next =
                 control.operation === 'answer'
-                    ? await submitClarification(
-                          handle,
-                          control.request as AnswerRequest,
-                      )
+                    ? await submitClarification(handle, control.request)
                     : await cancelClarification(handle, control.request)
             apply(next)
         } catch (caught) {
@@ -564,7 +562,12 @@ export function ClarificationFlow({
     }, [expiresAt, working, checking, loaded.error])
     const terminal = snapshot.attempt?.status
     const accepted = saved.controls.filter(
-        (c) => c.accepted && c.operation === 'answer',
+        (
+            c,
+        ): c is SavedControl & {
+            operation: 'answer'
+            request: AnswerRequest
+        } => c.accepted && c.operation === 'answer',
     )
     return (
         <div className="grid min-w-0 gap-3">
@@ -572,7 +575,7 @@ export function ClarificationFlow({
                 <SubmittedAnswers
                     key={c.request.submission_id}
                     pending={c.pending}
-                    answers={(c.request as AnswerRequest).answers}
+                    answers={c.request.answers}
                 />
             ))}
             {pending && !unresolved?.accepted && !loaded.error && (
@@ -585,7 +588,7 @@ export function ClarificationFlow({
                             : unresolved?.operation === 'answer' &&
                                 unresolved.request.clarification_id ===
                                     pending.id
-                              ? (unresolved.request as AnswerRequest).answers
+                              ? unresolved.request.answers
                               : []
                     }
                     disabled={
