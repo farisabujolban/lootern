@@ -38,7 +38,7 @@ const result = {
     answer_at: '2026-10-28T10:00:01Z',
     context_truncated: false,
     retained_from_revision: 1,
-}
+} satisfies Omit<Snapshot['turns'][number], 'message'>
 const saved = {
     ...empty,
     revision: 1,
@@ -140,7 +140,7 @@ test.each([
 ])(
     'a %s failure restores the draft and retries with a fresh submission identity',
     async (code, message) => {
-        let latest: unknown = saved
+        let latest: Snapshot = saved
         const requests: ReturnType<typeof chatBody>[] = []
         fetchMock.mockImplementation(async (path, options) => {
             if (path !== '/api/chat')

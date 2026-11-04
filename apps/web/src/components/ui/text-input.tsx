@@ -257,7 +257,7 @@ export function TextInput(props: TextInputProps) {
     useEffect(() => {
         const current = instance.current
         if (!current) return
-        const attrs: Record<string, string> = {
+        const attrs = {
             role: 'textbox',
             'aria-multiline': 'true',
             'aria-required': String(!!props.required),
@@ -276,9 +276,10 @@ export function TextInput(props: TextInputProps) {
                 .filter(Boolean)
                 .join(' '),
         }
-        if (props.id) attrs.id = props.id
-        if (ariaLabel) attrs['aria-label'] = ariaLabel
-        if (ariaLabelledby) attrs['aria-labelledby'] = ariaLabelledby
+        if (props.id) Object.assign(attrs, { id: props.id })
+        if (ariaLabel) Object.assign(attrs, { 'aria-label': ariaLabel })
+        if (ariaLabelledby)
+            Object.assign(attrs, { 'aria-labelledby': ariaLabelledby })
         current.view.dispatch({
             effects: [
                 current.attributes.reconfigure(
