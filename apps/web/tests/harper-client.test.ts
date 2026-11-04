@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { HarperClient } from '../src/lib/grammar/harper-client'
-import type { Identity } from '../src/lib/grammar/types'
+import type { Identity, WorkerResponse } from '../src/lib/grammar/types'
 const identity: Identity = {
     session: 1,
     revision: 1,
@@ -13,8 +13,8 @@ class WorkerStub {
     onmessageerror?: () => void
     postMessage = vi.fn()
     terminate = vi.fn()
-    message(data: unknown) {
-        this.onmessage?.({ data } as MessageEvent<unknown>)
+    message(data: WorkerResponse | null) {
+        this.onmessage?.(new MessageEvent('message', { data }))
     }
 }
 afterEach(() => vi.useRealTimers())
@@ -24,7 +24,7 @@ function setup() {
     return {
         worker,
         failed,
-        client: new HarperClient(worker as unknown as Worker, failed),
+        client: new HarperClient(worker, failed),
     }
 }
 test.each(['malformed', 'identity', 'body', 'error', 'messageerror'])(

@@ -9,11 +9,9 @@ import type {
 } from './types'
 import { validWord } from './types'
 
-// This module runs only in the dedicated application worker. No Harper objects cross it.
-const scope = globalThis as unknown as {
-    onmessage: ((event: MessageEvent<WorkerRequest>) => void) | null
-    postMessage: (message: WorkerResponse) => void
-}
+// This entry point runs only in a dedicated worker. The DOM message methods
+// included by this TypeScript project also type its worker message operations.
+const scope = globalThis
 let linter: LocalLinter | undefined
 let lastLints: Lint[] = []
 let lastText = ''
@@ -94,7 +92,7 @@ async function handle({ body }: WorkerRequest): Promise<ResultBody> {
 }
 // Serialize initialization and mutations even if the host sends an unexpected overlap.
 let queue = Promise.resolve()
-scope.onmessage = (event) => {
+scope.onmessage = (event: MessageEvent<WorkerRequest>) => {
     queue = queue.then(async () => {
         const request = event.data
         let body: ResultBody
@@ -109,6 +107,9 @@ scope.onmessage = (event) => {
                     'Local grammar checking failed. See the browser console for details. Retry to start a fresh worker.',
             }
         }
-        scope.postMessage({ identity: request.identity, body })
+        scope.postMessage({
+            identity: request.identity,
+            body,
+        } satisfies WorkerResponse)
     })
 }

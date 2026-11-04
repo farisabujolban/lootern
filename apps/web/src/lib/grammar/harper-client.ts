@@ -4,6 +4,7 @@ import type {
     Identity,
     RequestBody,
     WorkerResponse,
+    WorkerRequest,
 } from './types'
 import { sameIdentity } from './types'
 
@@ -56,9 +57,16 @@ function response(value: unknown): value is WorkerResponse {
             return false
     }
 }
+export interface GrammarWorker {
+    onmessage?: ((event: MessageEvent<unknown>) => void) | null
+    onerror?: ((event: ErrorEvent) => void) | null
+    onmessageerror?: ((event: MessageEvent<unknown>) => void) | null
+    postMessage(request: WorkerRequest): void
+    terminate(): void
+}
 
 export class HarperClient implements Analyzer {
-    private worker: Worker
+    private worker: GrammarWorker
     private closed = false
     private pending?: {
         identity: Identity
@@ -69,9 +77,12 @@ export class HarperClient implements Analyzer {
     }
     private readonly onFailure?: (error: Error) => void
     constructor(
-        worker = new Worker(new URL('./harper.worker.ts', import.meta.url), {
-            type: 'module',
-        }),
+        worker: GrammarWorker = new Worker(
+            new URL('./harper.worker.ts', import.meta.url),
+            {
+                type: 'module',
+            },
+        ),
         onFailure?: (error: Error) => void,
     ) {
         this.onFailure = onFailure
