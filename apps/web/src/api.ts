@@ -1,6 +1,8 @@
+import { z } from 'zod'
 import {
-    parseLifecycle,
-    parseSnapshotMetadata,
+    contractSchema,
+    lifecycleSchema,
+    snapshotMetadataSchema,
 } from './clarification-contract.ts'
 import type {
     ClarificationResponse,
@@ -16,13 +18,6 @@ export type ChatResponse = Extract<
     { answer: string }
 >
 export type TableAttachment = NonNullable<ChatResponse['tables']>[number]
-
-type ApiError =
-    operations['chat']['responses'][429]['content']['application/json']
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null
-}
 
 export class RequestError extends Error {
     code: string
@@ -53,37 +48,201 @@ export type PendingSubmission = {
     message: string
 }
 
-async function request(
+const responseMessage = 'The server returned an unexpected response.'
+const revisionSchema = z
+    .number()
+    .refine((value) => Number.isSafeInteger(value) && value >= 0)
+const timestampSchema = z
+    .string()
+    .refine((value) => Number.isFinite(Date.parse(value)))
+const cellSchema = z.union([
+    z.string(),
+    z.boolean(),
+    z
+        .number()
+        .refine(
+            (value) =>
+                Number.isFinite(value) &&
+                (!Number.isInteger(value) || Number.isSafeInteger(value)),
+        ),
+    z.null(),
+])
+const columnSchema = z.strictObject({
+    key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
+    label: z.string().min(1).max(200),
+    format: z.enum(['text', 'number', 'boolean']).default('text'),
+})
+const tableSchema = z
+    .object({
+        id: z.string().min(1).max(100),
+        title: z.string().min(1).max(200).nullish(),
+        columns: z.array(columnSchema).min(1).max(32),
+        rows: z.array(z.record(z.string(), cellSchema)).max(50),
+        metadata: z.object({ query_truncated: z.boolean() }),
+    })
+    .refine((table) => {
+        const keys = new Set(table.columns.map((column) => column.key))
+        if (keys.size !== table.columns.length) return false
+        return table.rows.every(
+            (row) =>
+                Object.keys(row).length === keys.size &&
+                Object.keys(row).every((key) => keys.has(key)) &&
+                table.columns.every((column) => {
+                    const cell = row[column.key]
+                    return (
+                        cell === null ||
+                        column.format === 'text' ||
+                        (column.format === 'number'
+                            ? z.number().safeParse(cell).success
+                            : z.boolean().safeParse(cell).success)
+                    )
+                }),
+        )
+    })
+// Count original compact UTF-8 JSON before schemas strip extra fields. The server
+// uses RFC 8785, whose key ordering does not change the byte count.
+const tablesSchema = contractSchema(
+    z
+        .array(z.unknown())
+        .max(8)
+        .refine(
+            (value) =>
+                new TextEncoder().encode(JSON.stringify(value)).length <= 65536,
+        )
+        .pipe(
+            z
+                .array(tableSchema)
+                .refine(
+                    (tables) =>
+                        new Set(tables.map((table) => table.id)).size ===
+                        tables.length,
+                ),
+        )
+        .default([]),
+    'The server returned an unexpected table attachment.',
+)
+const toolActivitySchema = z
+    .array(
+        z.object({
+            name: z.enum([
+                'get_database_schema',
+                'search_games',
+                'execute_sql',
+                'display_table',
+                'unknown_tool',
+            ]),
+            status: z.enum(['success', 'error']),
+            summary: z.string(),
+            details: z.string().default(''),
+        }),
+    )
+    .max(8)
+    .default([])
+const chatFields = {
+    request_id: z.string(),
+    answer: z.string(),
+    limitations: z.array(z.string()),
+    tool_calls: toolActivitySchema,
+    tables: tablesSchema.prefault([]),
+}
+const conversationFields = {
+    conversation_id: z.string(),
+    submission_id: z.string(),
+    revision: revisionSchema,
+    question_at: timestampSchema,
+    answer_at: timestampSchema,
+    context_truncated: z.boolean(),
+    retained_from_revision: revisionSchema,
+}
+const conversationChatSchema = z.object({
+    ...chatFields,
+    ...conversationFields,
+})
+const independentChatSchema = z
+    .object({ ...chatFields, conversation_id: z.null().optional() })
+    .transform(({ conversation_id, ...result }) => {
+        void conversation_id
+        return result
+    })
+const chatSchema = z.union([conversationChatSchema, independentChatSchema])
+const turnSchema = z.object({
+    ...chatFields,
+    ...conversationFields,
+    message: z.string(),
+})
+const snapshotSchema = contractSchema(
+    z
+        .object({
+            conversation_id: z.string(),
+            revision: revisionSchema,
+            turns: z.array(turnSchema).max(10),
+            expires_at: timestampSchema,
+            context_truncated: z.boolean(),
+            retained_from_revision: revisionSchema,
+            ...snapshotMetadataSchema.shape,
+        })
+        .refine((snapshot) =>
+            snapshot.turns.every(
+                (turn, index) =>
+                    turn.conversation_id === snapshot.conversation_id &&
+                    turn.revision >= 1 &&
+                    turn.revision <= snapshot.revision &&
+                    (index === 0 ||
+                        turn.revision > snapshot.turns[index - 1].revision),
+            ),
+        ),
+    responseMessage,
+)
+export const parseSnapshot = snapshotSchema.parse.bind(snapshotSchema)
+const apiErrorSchema = z.object({
+    request_id: z.string(),
+    error: z.object({
+        code: z.string(),
+        message: z.string(),
+        retryable: z.boolean(),
+        provider_status: z
+            .number()
+            .int()
+            .min(400)
+            .max(599)
+            .optional()
+            .catch(undefined),
+    }),
+})
+type RequestBody =
+    ChatRequest | AnswerRequest | CancelRequest | Record<string, never>
+async function request<T>(
     path: string,
     method: string,
-    body?: unknown,
+    schema: z.ZodType<T>,
+    body?: RequestBody,
     handle?: Handle,
-): Promise<unknown> {
-    const response = await fetch(path, {
+): Promise<T> {
+    const headers: HeadersInit = { 'Content-Type': 'application/json' }
+    if (handle) headers.Authorization = `Bearer ${handle.capability}`
+    const options: RequestInit = {
         method,
         signal: AbortSignal.timeout(70_000),
-        headers: {
-            'Content-Type': 'application/json',
-            ...(handle ? { Authorization: `Bearer ${handle.capability}` } : {}),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    })
-    if (response.status === 204) return null
+        headers,
+    }
+    if (body !== undefined) options.body = JSON.stringify(body)
+    const response = await fetch(path, options)
+    if (response.status === 204) return schema.parse(null)
     const data: unknown = await response.json()
     if (!response.ok) {
-        const error = parseApiError(data)
+        const parsed = apiErrorSchema.safeParse(data)
+        const error = parsed.success ? parsed.data.error : undefined
         throw new RequestError(
-            error?.error.message ??
-                'The server could not complete the request.',
-            error?.error.code ?? 'unexpected_response',
-            error?.error.retryable ?? false,
-            error?.error.provider_status ?? undefined,
+            error?.message ?? 'The server could not complete the request.',
+            error?.code ?? 'unexpected_response',
+            error?.retryable ?? false,
+            error?.provider_status,
             /^\d+$/.test(response.headers.get('Retry-After') ?? '')
                 ? Number(response.headers.get('Retry-After'))
                 : undefined,
         )
     }
-    return data
+    return schema.parse(data)
 }
 
 export function sendMessage(message: string): Promise<ChatResponse>
@@ -107,27 +266,42 @@ export async function sendMessage(
                   expected_revision: pending.expected_revision,
               }
             : { message, history: [] }
-    const data = await request('/api/chat', 'POST', body, handle)
-    if (isRecord(data) && 'snapshot' in data) {
-        if (!handle || !pending) throw new Error('Unexpected clarification.')
-        return parseLifecycle(
-            data,
-            handle,
-            pending.submission_id,
-            parseSnapshot,
-        )
-    }
-    const result = parseChatResponse(data)
+    // The presence of a snapshot selects the lifecycle contract, even if other
+    // fields happen to resemble an answer.
+    const completed = z
+        .object({ snapshot: z.never().optional() })
+        .passthrough()
+        .pipe(chatSchema)
+    const schema =
+        handle && pending
+            ? z.union([
+                  completed,
+                  lifecycleSchema(
+                      handle,
+                      pending.submission_id,
+                      snapshotSchema,
+                  ),
+              ])
+            : completed
+    const result: ChatResponse | ClarificationResponse = await request(
+        '/api/chat',
+        'POST',
+        contractSchema(schema, responseMessage),
+        body,
+        handle,
+    )
+    if ('snapshot' in result) return result
     if (
         handle &&
-        (!result.submission_id ||
+        (!pending ||
+            !result.submission_id ||
             result.conversation_id !== handle.conversation_id ||
             result.submission_id !== pending?.submission_id ||
             (result.revision ?? -1) <= pending.expected_revision ||
             !result.question_at ||
             !result.answer_at)
     )
-        throw new Error('The server returned an unexpected response.')
+        throw new Error(responseMessage)
     return result
 }
 
@@ -135,27 +309,31 @@ export async function createConversation(): Promise<{
     handle: Handle
     snapshot: Snapshot
 }> {
-    const body = await request('/api/conversations', 'POST', {})
-    if (!isRecord(body))
-        throw new Error('The server returned an unexpected response.')
-    const snapshot = parseSnapshot(body)
-    return {
-        handle: {
-            conversation_id: snapshot.conversation_id,
-            capability: readString(body.capability),
-        },
-        snapshot,
-    }
+    const schema = z
+        .object({ capability: z.string() })
+        .passthrough()
+        .transform((body) => ({
+            handle: {
+                conversation_id: parseSnapshot(body).conversation_id,
+                capability: body.capability,
+            },
+            snapshot: parseSnapshot(body),
+        }))
+    return request(
+        '/api/conversations',
+        'POST',
+        contractSchema(schema, responseMessage),
+        {},
+    )
 }
 
 export async function getConversation(handle: Handle): Promise<Snapshot> {
-    const snapshot = parseSnapshot(
-        await request(
-            `/api/conversations/${encodeURIComponent(handle.conversation_id)}`,
-            'GET',
-            undefined,
-            handle,
-        ),
+    const snapshot = await request(
+        `/api/conversations/${encodeURIComponent(handle.conversation_id)}`,
+        'GET',
+        snapshotSchema,
+        undefined,
+        handle,
     )
     if (snapshot.conversation_id !== handle.conversation_id)
         throw new Error('Unexpected conversation identity.')
@@ -166,286 +344,24 @@ export async function deleteConversation(handle: Handle): Promise<void> {
     await request(
         `/api/conversations/${encodeURIComponent(handle.conversation_id)}`,
         'DELETE',
+        z.null(),
         undefined,
         handle,
     )
-}
-
-function readRevision(value: unknown): number {
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
-        throw new Error('The server returned an unexpected response.')
-    return value
-}
-
-function readTimestamp(value: unknown): string {
-    const text = readString(value)
-    if (!Number.isFinite(Date.parse(text)))
-        throw new Error('The server returned an unexpected response.')
-    return text
-}
-
-export function parseSnapshot(body: unknown): Snapshot {
-    if (
-        !isRecord(body) ||
-        !Array.isArray(body.turns) ||
-        body.turns.length > 10 ||
-        typeof body.context_truncated !== 'boolean'
-    )
-        throw new Error('The server returned an unexpected response.')
-    const conversation_id = readString(body.conversation_id)
-    const revision = readRevision(body.revision)
-    const turns = body.turns.map((turn: unknown) => {
-        if (!isRecord(turn) || turn.conversation_id !== conversation_id)
-            throw new Error('The server returned an unexpected response.')
-        return {
-            ...parseChatResponse(turn),
-            conversation_id,
-            submission_id: readString(turn.submission_id),
-            revision: readRevision(turn.revision),
-            message: readString(turn.message),
-            question_at: readTimestamp(turn.question_at),
-            answer_at: readTimestamp(turn.answer_at),
-        }
-    })
-    if (
-        turns.some(
-            (turn, index) =>
-                turn.revision < 1 ||
-                turn.revision > revision ||
-                (index > 0 && turn.revision <= turns[index - 1].revision),
-        )
-    )
-        throw new Error('The server returned an unexpected response.')
-    return {
-        conversation_id,
-        revision,
-        turns,
-        expires_at: readTimestamp(body.expires_at),
-        context_truncated: body.context_truncated,
-        retained_from_revision: readRevision(body.retained_from_revision),
-        ...parseSnapshotMetadata(body),
-    }
-}
-
-function readString(value: unknown): string {
-    if (typeof value !== 'string') {
-        throw new Error('The server returned an unexpected response.')
-    }
-    return value
-}
-
-function readStringArray(value: unknown): string[] {
-    if (!Array.isArray(value)) {
-        throw new Error('The server returned an unexpected response.')
-    }
-    return value.map((item: unknown) => readString(item))
-}
-
-type ToolActivity = NonNullable<ChatResponse['tool_calls']>[number]
-
-function readToolActivity(value: unknown): ToolActivity[] {
-    if (value === undefined) return []
-    if (!Array.isArray(value) || value.length > 8) {
-        throw new Error('The server returned an unexpected response.')
-    }
-    return value.map((item: unknown): ToolActivity => {
-        if (
-            !isRecord(item) ||
-            (item.name !== 'get_database_schema' &&
-                item.name !== 'search_games' &&
-                item.name !== 'execute_sql' &&
-                item.name !== 'display_table' &&
-                item.name !== 'unknown_tool') ||
-            (item.status !== 'success' && item.status !== 'error')
-        ) {
-            throw new Error('The server returned an unexpected response.')
-        }
-        return {
-            name: item.name,
-            status: item.status,
-            summary: readString(item.summary),
-            details: item.details === undefined ? '' : readString(item.details),
-        }
-    })
-}
-
-function parseChatResponse(body: unknown): ChatResponse {
-    if (!isRecord(body)) {
-        throw new Error('The server returned an unexpected response.')
-    }
-    return {
-        ...(body.conversation_id === undefined || body.conversation_id === null
-            ? {}
-            : {
-                  conversation_id: readString(body.conversation_id),
-                  submission_id: readString(body.submission_id),
-                  revision: readRevision(body.revision),
-                  question_at: readTimestamp(body.question_at),
-                  answer_at: readTimestamp(body.answer_at),
-                  context_truncated: readBoolean(body.context_truncated),
-                  retained_from_revision: readRevision(
-                      body.retained_from_revision,
-                  ),
-              }),
-        request_id: readString(body.request_id),
-        answer: readString(body.answer),
-        limitations: readStringArray(body.limitations),
-        tool_calls: readToolActivity(body.tool_calls),
-        tables: readTables(body.tables),
-    }
-}
-
-function parseApiError(body: unknown): ApiError | null {
-    if (!isRecord(body) || !isRecord(body.error)) return null
-    const error = body.error
-    if (
-        typeof body.request_id !== 'string' ||
-        typeof error.code !== 'string' ||
-        typeof error.message !== 'string' ||
-        typeof error.retryable !== 'boolean'
-    )
-        return null
-    return {
-        request_id: body.request_id,
-        error: {
-            code: error.code,
-            message: error.message,
-            retryable: error.retryable,
-            ...(typeof error.provider_status === 'number' &&
-            Number.isInteger(error.provider_status) &&
-            error.provider_status >= 400 &&
-            error.provider_status <= 599
-                ? { provider_status: error.provider_status }
-                : {}),
-        },
-    }
-}
-
-function readBoolean(value: unknown): boolean {
-    if (typeof value !== 'boolean')
-        throw new Error('The server returned an unexpected response.')
-    return value
-}
-
-// Count compact UTF-8 JSON with ECMAScript number/string serialization.
-// The server uses RFC 8785, whose key ordering does not change the byte count.
-function readTables(value: unknown): TableAttachment[] {
-    if (value === undefined) return []
-    const invalid = () =>
-        new Error('The server returned an unexpected table attachment.')
-    if (
-        !Array.isArray(value) ||
-        value.length > 8 ||
-        new TextEncoder().encode(JSON.stringify(value)).length > 65536
-    )
-        throw invalid()
-    const ids = new Set<string>()
-    return value.map((item: unknown): TableAttachment => {
-        if (
-            !isRecord(item) ||
-            typeof item.id !== 'string' ||
-            !item.id.length ||
-            item.id.length > 100 ||
-            ids.has(item.id) ||
-            !Array.isArray(item.columns) ||
-            item.columns.length < 1 ||
-            item.columns.length > 32 ||
-            !Array.isArray(item.rows) ||
-            item.rows.length > 50 ||
-            !isRecord(item.metadata) ||
-            typeof item.metadata.query_truncated !== 'boolean' ||
-            (item.title !== undefined &&
-                item.title !== null &&
-                (typeof item.title !== 'string' ||
-                    !item.title.length ||
-                    item.title.length > 200))
-        )
-            throw invalid()
-        ids.add(item.id)
-        const keys = new Set<string>()
-        const columns = item.columns.map(
-            (column: unknown): TableAttachment['columns'][number] => {
-                if (
-                    !isRecord(column) ||
-                    typeof column.key !== 'string' ||
-                    !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(column.key) ||
-                    keys.has(column.key) ||
-                    typeof column.label !== 'string' ||
-                    !column.label.length ||
-                    column.label.length > 200 ||
-                    (column.format !== undefined &&
-                        column.format !== 'text' &&
-                        column.format !== 'number' &&
-                        column.format !== 'boolean') ||
-                    Object.keys(column).some(
-                        (key) => !['key', 'label', 'format'].includes(key),
-                    )
-                )
-                    throw invalid()
-                keys.add(column.key)
-                return {
-                    key: column.key,
-                    label: column.label,
-                    format: column.format ?? 'text',
-                }
-            },
-        )
-        const rows = item.rows.map((row: unknown) => {
-            if (
-                !isRecord(row) ||
-                Object.keys(row).length !== keys.size ||
-                Object.keys(row).some((key) => !keys.has(key))
-            )
-                throw invalid()
-            return Object.fromEntries<string | number | boolean | null>(
-                columns.map((column) => {
-                    const cell = row[column.key]
-                    if (
-                        cell !== null &&
-                        typeof cell !== 'string' &&
-                        typeof cell !== 'boolean' &&
-                        (typeof cell !== 'number' ||
-                            !Number.isFinite(cell) ||
-                            (Number.isInteger(cell) &&
-                                !Number.isSafeInteger(cell)))
-                    )
-                        throw invalid()
-                    if (
-                        cell !== null &&
-                        ((column.format === 'number' &&
-                            typeof cell !== 'number') ||
-                            (column.format === 'boolean' &&
-                                typeof cell !== 'boolean'))
-                    )
-                        throw invalid()
-                    return [column.key, cell]
-                }),
-            )
-        })
-        return {
-            id: item.id,
-            title: item.title,
-            columns,
-            rows,
-            metadata: { query_truncated: item.metadata.query_truncated },
-        }
-    })
 }
 
 export async function submitClarification(
     handle: Handle,
     body: AnswerRequest,
 ): Promise<Snapshot> {
-    return parseLifecycle(
+    return (
         await request(
             `/api/conversations/${encodeURIComponent(handle.conversation_id)}/clarification/answers`,
             'POST',
+            lifecycleSchema(handle, body.submission_id, snapshotSchema),
             body,
             handle,
-        ),
-        handle,
-        body.submission_id,
-        parseSnapshot,
+        )
     ).snapshot
 }
 
@@ -453,15 +369,13 @@ export async function cancelClarification(
     handle: Handle,
     body: CancelRequest,
 ): Promise<Snapshot> {
-    return parseLifecycle(
+    return (
         await request(
             `/api/conversations/${encodeURIComponent(handle.conversation_id)}/clarification/cancel`,
             'POST',
+            lifecycleSchema(handle, body.submission_id, snapshotSchema),
             body,
             handle,
-        ),
-        handle,
-        body.submission_id,
-        parseSnapshot,
+        )
     ).snapshot
 }

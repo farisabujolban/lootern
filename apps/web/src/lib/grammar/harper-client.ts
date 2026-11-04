@@ -1,61 +1,50 @@
 import type {
     Analyzer,
-    Finding,
     Identity,
     RequestBody,
     WorkerResponse,
     WorkerRequest,
 } from './types'
 import { sameIdentity } from './types'
+import { z } from 'zod'
 
-function record(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null
-}
-function finding(value: unknown): value is Finding {
-    return (
-        record(value) &&
-        Number.isInteger(value.from) &&
-        Number.isInteger(value.to) &&
-        typeof value.message === 'string' &&
-        typeof value.original === 'string' &&
-        typeof value.spelling === 'boolean' &&
-        typeof value.lintJSON === 'string' &&
-        Array.isArray(value.edits) &&
-        value.edits.every(
-            (edit: unknown) =>
-                record(edit) &&
-                Number.isInteger(edit.from) &&
-                Number.isInteger(edit.to) &&
-                typeof edit.insert === 'string',
-        )
-    )
-}
-function response(value: unknown): value is WorkerResponse {
-    if (!record(value) || !record(value.identity) || !record(value.body))
-        return false
-    if (
-        !['session', 'revision', 'generation', 'request'].every((key) =>
-            Number.isInteger(
-                value.identity &&
-                    (value.identity as Record<string, unknown>)[key],
+const integer = z.number().refine(Number.isInteger)
+const responseSchema = z.object({
+    identity: z.object({
+        session: integer,
+        revision: integer,
+        generation: integer,
+        request: integer,
+    }),
+    body: z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('ready') }),
+        z.object({ kind: z.literal('dictionary') }),
+        z.object({ kind: z.literal('ignored'), ignored: z.string() }),
+        z.object({ kind: z.literal('error'), message: z.string() }),
+        z.object({
+            kind: z.literal('diagnostics'),
+            findings: z.array(
+                z.object({
+                    from: integer,
+                    to: integer,
+                    message: z.string(),
+                    original: z.string(),
+                    spelling: z.boolean(),
+                    lintJSON: z.string(),
+                    edits: z.array(
+                        z.object({
+                            from: integer,
+                            to: integer,
+                            insert: z.string(),
+                        }),
+                    ),
+                }),
             ),
-        )
-    )
-        return false
-    const body = value.body
-    switch (body.kind) {
-        case 'ready':
-        case 'dictionary':
-            return true
-        case 'ignored':
-            return typeof body.ignored === 'string'
-        case 'error':
-            return typeof body.message === 'string'
-        case 'diagnostics':
-            return Array.isArray(body.findings) && body.findings.every(finding)
-        default:
-            return false
-    }
+        }),
+    ]),
+})
+function response(value: unknown): value is WorkerResponse {
+    return responseSchema.safeParse(value).success
 }
 export interface GrammarWorker {
     onmessage?: ((event: MessageEvent<unknown>) => void) | null

@@ -230,12 +230,15 @@ test('generation is deterministic, checks never write, and contract changes fail
             'false',
         ])
         assert.equal(responseFailure.status, 1, responseFailure.output)
-        assert.match(responseFailure.output, /src\/api.ts\(\d+,\d+\).*evidence/)
+        assert.match(
+            responseFailure.output,
+            /src\/api.ts\(\d+,\d+\)[\s\S]*Property 'evidence' is missing/,
+        )
         await writeFile(
             api,
             (await readFile(api, 'utf8')).replace(
-                'answer: readString(body.answer),',
-                'answer: readString(body.answer),\n        evidence: readString(body.evidence),',
+                'answer: z.string(),',
+                'answer: z.string(),\n    evidence: z.string(),',
             ),
         )
         compile(0)

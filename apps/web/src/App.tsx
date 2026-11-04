@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
     sendMessage,
@@ -159,15 +160,12 @@ export default function App() {
             `lootern-chat-submission:${value.handle.conversation_id}`,
         )
         if (saved) {
-            const pending = JSON.parse(saved) as PendingSubmission
-            if (
-                typeof pending.submission_id !== 'string' ||
-                typeof pending.message !== 'string' ||
-                !Number.isSafeInteger(pending.expected_revision)
-            )
+            const parsed = savedQuestionSchema.safeParse(JSON.parse(saved))
+            if (!parsed.success)
                 throw new Error(
                     'Invalid saved question. Reset the chat to continue.',
                 )
+            const pending = parsed.data
             submission.current = pending
             draftOwner.current = pending.submission_id
             setMessage(pending.message)
@@ -672,21 +670,21 @@ function readSavedHandle(): Handle | undefined {
     try {
         const saved = sessionStorage.getItem('lootern-conversation')
         if (!saved) return undefined
-        const value: unknown = JSON.parse(saved)
-        if (
-            typeof value === 'object' &&
-            value !== null &&
-            'conversation_id' in value &&
-            'capability' in value &&
-            typeof value.conversation_id === 'string' &&
-            typeof value.capability === 'string'
-        )
-            return {
-                conversation_id: value.conversation_id,
-                capability: value.capability,
-            }
+        const parsed = savedHandleSchema.safeParse(JSON.parse(saved))
+        if (parsed.success) return parsed.data
     } catch {
         return undefined
     }
     return undefined
 }
+const savedQuestionSchema = z
+    .object({
+        submission_id: z.string(),
+        message: z.string(),
+        expected_revision: z.number().refine(Number.isSafeInteger),
+    })
+    .passthrough()
+const savedHandleSchema = z.object({
+    conversation_id: z.string(),
+    capability: z.string(),
+})

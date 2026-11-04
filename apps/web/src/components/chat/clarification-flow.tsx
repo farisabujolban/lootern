@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
     cancelClarification,
@@ -6,7 +7,7 @@ import {
     submitClarification,
 } from '@/api'
 import type { Handle, Snapshot } from '@/api'
-import { answerError, parsePending } from '@/clarification-contract'
+import { answerError, pendingSchema } from '@/clarification-contract'
 import type {
     Answer,
     AnswerRequest,
@@ -36,74 +37,106 @@ const maxSavedControls = (10 + 1) * 3 + 1
 const storageKey = (handle: Handle) =>
     `lootern-clarification:${handle.conversation_id}`
 
+const answerSchema = z
+    .object({
+        question_id: z.string(),
+        text: z.string().nullish(),
+        choice_ids: z.array(z.string()).optional(),
+        skipped: z.boolean().optional(),
+    })
+    .passthrough()
+const requestFields = {
+    conversation_id: z.string(),
+    clarification_id: z.string(),
+    submission_id: z.string(),
+    expected_revision: z.number().refine(Number.isSafeInteger),
+}
+const answerRequestSchema = z
+    .object({
+        ...requestFields,
+        answers: z.array(answerSchema).max(8),
+    })
+    .passthrough()
+// Preserve the stored request's key order so retries send identical JSON bytes.
+const savedAnswerRequest = z.custom<AnswerRequest>(
+    (value) => answerRequestSchema.safeParse(value).success,
+)
+const savedCancelRequest = z.custom<CancelRequest>(
+    (value) => z.object(requestFields).safeParse(value).success,
+)
+const controlFields = {
+    pending: pendingSchema,
+    original: z.string(),
+    accepted: z.boolean(),
+    conflicted: z.boolean().optional(),
+}
+const savedSchema = z
+    .object({
+        controls: z
+            .array(
+                z.discriminatedUnion('operation', [
+                    z
+                        .object({
+                            ...controlFields,
+                            operation: z.literal('answer'),
+                            request: savedAnswerRequest,
+                        })
+                        .passthrough(),
+                    z
+                        .object({
+                            ...controlFields,
+                            operation: z.literal('cancel'),
+                            request: savedCancelRequest,
+                        })
+                        .passthrough(),
+                ]),
+            )
+            .max(maxSavedControls),
+        unresolved: z.string().optional(),
+        // Drafts can be incomplete. Validate their shape independently of the
+        // question rules used for already submitted answers.
+        draft: z
+            .object({ id: z.string(), answers: z.array(answerSchema).max(8) })
+            .passthrough()
+            .optional(),
+    })
+    .passthrough()
 function readSaved(handle: Handle): Saved {
     const text = sessionStorage.getItem(storageKey(handle))
     if (!text) return { controls: [] }
-    // Local storage is untrusted. A corrupt recovery record must never silently
-    // become a fresh submission with a replacement identity.
-    const value = JSON.parse(text) as Saved
-    if (
-        !Array.isArray(value.controls) ||
-        value.controls.length > maxSavedControls
-    )
+    // A corrupt recovery record must not become a new submission identity.
+    const parsed = savedSchema.safeParse(JSON.parse(text))
+    if (!parsed.success) {
+        const draftInvalid = parsed.error.issues.some(
+            (issue) => issue.path[0] === 'draft',
+        )
         throw new Error(
-            'Invalid saved clarification. Reset the chat to continue safely.',
+            draftInvalid
+                ? 'Invalid saved clarification draft. Reset the chat to continue safely.'
+                : 'Invalid saved clarification. Reset the chat to continue safely.',
         )
+    }
+    const value = parsed.data
     for (const control of value.controls) {
-        if (
-            !['answer', 'cancel'].includes(control.operation) ||
-            control.request.conversation_id !== handle.conversation_id ||
-            typeof control.request.submission_id !== 'string' ||
-            !Number.isSafeInteger(control.request.expected_revision) ||
-            typeof control.original !== 'string'
-        )
+        if (control.request.conversation_id !== handle.conversation_id)
             throw new Error(
                 'Invalid saved clarification. Reset the chat to continue safely.',
             )
-        control.pending = parsePending(control.pending)
         if (control.request.clarification_id !== control.pending.id)
             throw new Error('Invalid saved clarification.')
         if (control.operation === 'answer') {
-            if (
-                !('answers' in control.request) ||
-                !Array.isArray(control.request.answers) ||
-                control.request.answers.length > 8
-            )
-                throw new Error('Invalid saved answers.')
+            const answers = control.request.answers
             if (
                 control.pending.questions.some((q) =>
                     answerError(
                         q,
-                        (control.request as AnswerRequest).answers.find(
-                            (a) => a.question_id === q.id,
-                        ),
+                        answers.find((a) => a.question_id === q.id),
                     ),
                 )
             )
                 throw new Error('Invalid saved answers.')
         }
     }
-    if (
-        value.draft &&
-        (typeof value.draft.id !== 'string' ||
-            !Array.isArray(value.draft.answers) ||
-            value.draft.answers.length > 8 ||
-            value.draft.answers.some(
-                (a) =>
-                    !a ||
-                    typeof a.question_id !== 'string' ||
-                    (a.text != null && typeof a.text !== 'string') ||
-                    (a.choice_ids !== undefined &&
-                        (!Array.isArray(a.choice_ids) ||
-                            a.choice_ids.some(
-                                (id) => typeof id !== 'string',
-                            ))) ||
-                    (a.skipped !== undefined && typeof a.skipped !== 'boolean'),
-            ))
-    )
-        throw new Error(
-            'Invalid saved clarification draft. Reset the chat to continue safely.',
-        )
     if (
         value.unresolved &&
         !value.controls.some(

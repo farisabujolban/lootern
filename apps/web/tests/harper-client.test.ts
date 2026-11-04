@@ -96,3 +96,77 @@ test('idle crashes report unavailability and disposal rejects a pending request 
     expect(failed).not.toHaveBeenCalled()
     expect(worker.terminate).toHaveBeenCalledOnce()
 })
+test('delivers diagnostic edits and accepts another request after completion', async () => {
+    const { worker, client, failed } = setup()
+    const diagnostics: WorkerResponse = {
+        identity,
+        body: {
+            kind: 'diagnostics',
+            findings: [
+                {
+                    from: 0,
+                    to: 3,
+                    message: 'Use the correct spelling.',
+                    original: 'teh',
+                    spelling: true,
+                    lintJSON: '{}',
+                    edits: [{ from: 0, to: 3, insert: 'the' }],
+                },
+            ],
+        },
+    }
+    const pending = client.request(identity, {
+        kind: 'lint',
+        text: 'teh',
+        parser: 'plaintext',
+    })
+    worker.message(diagnostics)
+    await expect(pending).resolves.toBe(diagnostics)
+    const dictionary = client.request(identity, {
+        kind: 'dictionary',
+        word: 'Lootern',
+    })
+    worker.message({ identity, body: { kind: 'dictionary' } })
+    await expect(dictionary).resolves.toMatchObject({
+        body: { kind: 'dictionary' },
+    })
+    expect(worker.postMessage).toHaveBeenCalledTimes(2)
+    expect(worker.terminate).not.toHaveBeenCalled()
+    expect(failed).not.toHaveBeenCalled()
+    client.dispose()
+})
+test('rejects a diagnostic with a malformed nested edit', async () => {
+    const { worker, client, failed } = setup()
+    const pending = client.request(identity, {
+        kind: 'lint',
+        text: 'teh',
+        parser: 'plaintext',
+    })
+    const rejection = expect(pending).rejects.toThrow(
+        'Invalid grammar response',
+    )
+    worker.onmessage?.(
+        new MessageEvent('message', {
+            data: {
+                identity,
+                body: {
+                    kind: 'diagnostics',
+                    findings: [
+                        {
+                            from: 0,
+                            to: 3,
+                            message: 'Use the correct spelling.',
+                            original: 'teh',
+                            spelling: true,
+                            lintJSON: '{}',
+                            edits: [{ from: 0, to: 3, insert: 42 }],
+                        },
+                    ],
+                },
+            },
+        }),
+    )
+    await rejection
+    expect(worker.terminate).toHaveBeenCalledOnce()
+    expect(failed).toHaveBeenCalledOnce()
+})
