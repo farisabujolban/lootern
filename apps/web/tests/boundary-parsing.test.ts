@@ -129,3 +129,82 @@ test('counts table bytes before discarding unknown fields', async () => {
     )
     await expect(sendMessage('Question')).rejects.toThrow()
 })
+
+test('preserves a declared __proto__ table cell as an own property', async () => {
+    const attachment = {
+        ...table,
+        columns: [{ key: '__proto__', label: 'Value', format: 'number' }],
+        rows: [Object.fromEntries([['__proto__', 1]])],
+    }
+
+    vi.stubGlobal(
+        'fetch',
+        vi
+            .fn<typeof fetch>()
+            .mockResolvedValue(
+                Response.json({ ...answer, tables: [attachment] }),
+            ),
+    )
+
+    const response = await sendMessage('Question')
+    expect(response.tables).toEqual([attachment])
+
+    const row = response.tables![0].rows[0]
+    expect(Object.hasOwn(row, '__proto__')).toBe(true)
+    expect(row['__proto__']).toBe(1)
+    expect(Object.getPrototypeOf(row)).toBe(Object.prototype)
+})
+
+test.each([
+    {
+        columns: [{ key: '__proto__', label: 'Value', format: 'text' }],
+        cell: { polluted: true },
+    },
+    {
+        columns: [{ key: '__proto__', label: 'Value', format: 'number' }],
+        cell: '1',
+    },
+])('rejects an invalid __proto__ table cell %j', async ({ columns, cell }) => {
+    vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(
+            Response.json({
+                ...answer,
+                tables: [
+                    {
+                        ...table,
+                        columns,
+                        rows: [Object.fromEntries([['__proto__', cell]])],
+                    },
+                ],
+            }),
+        ),
+    )
+
+    await expect(sendMessage('Question')).rejects.toThrow()
+    expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false)
+})
+
+test('rejects an undeclared __proto__ table cell', async () => {
+    vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(
+            Response.json({
+                ...answer,
+                tables: [
+                    {
+                        ...table,
+                        rows: [
+                            Object.fromEntries([
+                                ['score', 1],
+                                ['__proto__', 2],
+                            ]),
+                        ],
+                    },
+                ],
+            }),
+        ),
+    )
+
+    await expect(sendMessage('Question')).rejects.toThrow()
+})

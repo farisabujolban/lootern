@@ -81,12 +81,27 @@ const columnSchema = z.strictObject({
     format: z.enum(['text', 'number', 'boolean']).default('text'),
 })
 
+const rowCellsSchema = z.record(z.string(), cellSchema)
+
+// Zod records strip __proto__. Validate that cell separately and retain the
+// original JSON row so column matching sees every own key.
+const rowSchema = z.custom<TableAttachment['rows'][number]>((value) => {
+    if (!rowCellsSchema.safeParse(value).success) return false
+
+    const prototypeCell = Object.getOwnPropertyDescriptor(value, '__proto__')
+
+    return (
+        prototypeCell === undefined ||
+        cellSchema.safeParse(prototypeCell.value).success
+    )
+})
+
 const tableSchema = z
     .object({
         id: z.string().min(1).max(100),
         title: z.string().min(1).max(200).nullish(),
         columns: z.array(columnSchema).min(1).max(32),
-        rows: z.array(z.record(z.string(), cellSchema)).max(50),
+        rows: z.array(rowSchema).max(50),
         metadata: z.object({ query_truncated: z.boolean() }),
     })
     .refine((table) => {
