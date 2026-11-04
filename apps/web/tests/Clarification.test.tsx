@@ -426,9 +426,7 @@ test('recovers a lost response after acceptance and retries the identical persis
     fetchMock.mockImplementation(async (_path, options) => {
         await Promise.resolve()
         if (options?.method === 'POST') {
-            if (typeof options.body !== 'string')
-                throw new Error('Missing body')
-            posts.push(options.body)
+            posts.push(z.string().parse(options.body))
             return Response.json(envelope(completed()))
         }
         return Response.json(accepted())
@@ -612,8 +610,7 @@ test('admission rejection accepts answers once and an identical retry dispatches
     fetchMock.mockImplementation(async (_path, options) => {
         await Promise.resolve()
         if (options?.method !== 'POST') return Response.json(accepted())
-        if (typeof options.body !== 'string') throw new Error('Missing payload')
-        posts.push(options.body)
+        posts.push(z.string().parse(options.body))
         return posts.length === 1
             ? Response.json(
                   {
@@ -746,9 +743,9 @@ test('cancels an accepted continuation and retains the submitted answers', async
     fetchMock.mockImplementation(async (_path, options) => {
         await Promise.resolve()
         if (options?.method !== 'POST') return Response.json(snapshot)
-        if (typeof options.body !== 'string')
-            throw new Error('Missing cancellation')
-        const body = JSON.parse(options.body) as { submission_id: string }
+        const body = z
+            .object({ submission_id: z.string() })
+            .parse(JSON.parse(z.string().parse(options.body)))
         snapshot = {
             ...snapshot,
             revision: 3,
@@ -887,9 +884,7 @@ test.each([
         fetchMock.mockImplementation(async (path, options) => {
             await Promise.resolve()
             if (options?.method !== 'POST') return Response.json(snapshot)
-            if (typeof options.body !== 'string')
-                throw new Error('Missing cancellation')
-            posts.push({ path, body: options.body })
+            posts.push({ path, body: z.string().parse(options.body) })
             if (posts.length === 1) throw new TypeError('Disconnected')
             const body = z
                 .object({ submission_id: z.string() })

@@ -267,9 +267,11 @@ export class HarperController {
             )
                 throw new Error('Invalid grammar analysis response.')
             if (this.current(identity, text)) {
-                const diagnostics = result.body.findings
-                    .filter((finding) => this.validFinding(finding, text))
-                    .map((finding) => this.diagnostic(finding, identity, text))
+                const diagnostics = result.body.findings.flatMap((finding) =>
+                    this.validFinding(finding, text)
+                        ? [this.diagnostic(finding, identity, text)]
+                        : [],
+                )
                 view.dispatch(setDiagnostics(view.state, diagnostics))
                 this.report('ready', diagnostics.length)
             }
@@ -303,8 +305,7 @@ export class HarperController {
                     Number.isInteger(edit.to) &&
                     edit.from >= finding.from &&
                     edit.to >= edit.from &&
-                    edit.to <= finding.to &&
-                    typeof edit.insert === 'string',
+                    edit.to <= finding.to,
             )
         )
     }

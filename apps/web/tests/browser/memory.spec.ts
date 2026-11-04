@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { test, expect, renderedAnswer, calls } from './fixtures'
 
 test('memory survives refresh, replays a lost response, and resets explicitly', async ({
@@ -16,13 +17,9 @@ test('memory survives refresh, replays a lost response, and resets explicitly', 
     let dropped = false
     const submissions: string[] = []
     await page.route('**/api/chat', async (route) => {
-        const payload: unknown = route.request().postDataJSON()
-        if (
-            typeof payload !== 'object' ||
-            payload === null ||
-            !('submission_id' in payload)
-        )
-            throw new Error('Missing submission')
+        const payload = z
+            .object({ submission_id: z.string() })
+            .parse(route.request().postDataJSON())
         submissions.push(String(payload.submission_id))
         const response = await route.fetch()
         if (!dropped) {

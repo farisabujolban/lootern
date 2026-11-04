@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import App from '../src/App'
 import type { Snapshot } from '../src/api'
+import { z } from 'zod'
 import {
     completed,
     handle as clarificationHandle,
@@ -46,13 +47,13 @@ const saved = {
 }
 const fetchMock = vi.fn<typeof fetch>()
 
-function chatBody(body: unknown) {
-    if (typeof body !== 'string') throw new Error('Missing body')
-    return JSON.parse(body) as {
-        submission_id: string
-        message: string
-        expected_revision: number
-    }
+const chatRequest = z.object({
+    submission_id: z.string(),
+    message: z.string(),
+    expected_revision: z.number().int(),
+})
+function chatBody(body: RequestInit['body']) {
+    return chatRequest.parse(JSON.parse(z.string().parse(body)))
 }
 
 function edit(text: string) {
@@ -99,15 +100,7 @@ test('a lost response reconciles one completed bubble without resubmitting', asy
                 Response.json({ ...empty, capability: handle.capability }),
             )
         if (path === '/api/chat') {
-            if (typeof options?.body !== 'string')
-                throw new Error('Missing body')
-            const body: unknown = JSON.parse(options.body)
-            if (
-                typeof body !== 'object' ||
-                body === null ||
-                !('submission_id' in body)
-            )
-                throw new Error('Missing identity')
+            const body = chatBody(options?.body)
             submissions.push(String(body.submission_id))
             const turn = {
                 ...result,
@@ -567,7 +560,9 @@ test.each(['completed', 'failed', 'cancelled', 'expired'] as const)(
         fetchMock.mockImplementation(async (_path, options) => {
             await Promise.resolve()
             if (options?.method !== 'POST') return Response.json(latest)
-            const body = chatBody(options.body)
+            const body = z
+                .object({ submission_id: z.string() })
+                .parse(JSON.parse(z.string().parse(options.body)))
             const final = completed(body.submission_id)
             latest = {
                 ...final,
