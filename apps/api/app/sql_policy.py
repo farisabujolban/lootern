@@ -81,7 +81,16 @@ FIELDS = {
     "List": {"items"},
     "String": {"sval"},
     "A_Const": {"ival", "fval", "sval", "boolval", "isnull", "location"},
-    "A_Expr": {"kind", "name", "lexpr", "rexpr", "location"},
+    "A_Expr": {
+        "kind",
+        "name",
+        "lexpr",
+        "rexpr",
+        "location",
+        # pglast 8 records source locations for IN/NOT IN list parentheses.
+        "rexpr_list_start",
+        "rexpr_list_end",
+    },
     "BoolExpr": {"boolop", "args", "location"},
     "NullTest": {"arg", "nulltesttype", "location"},
     "BooleanTest": {"arg", "booltesttype", "location"},
