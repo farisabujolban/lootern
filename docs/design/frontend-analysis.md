@@ -21,7 +21,7 @@ for Lighthouse conditions and limits.
 
 ## Reproduce the checks
 
-Use Node 22.22.0 and pnpm 11.28.7. Install with
+Use Node 22.23.4 and pnpm 11.28.7. Install with
 `pnpm install --frozen-lockfile`, then run from the repository root:
 
 ```sh
@@ -38,8 +38,8 @@ pnpm react-doctor --json --json-out /tmp/lootern-react-doctor.json
 
 Knip and React Doctor are exact development dependencies with committed lockfile entries:
 Knip 6.41.0 at the root and React Doctor 0.9.18 in `apps/web`. The root Node
-minimum is 22.19.0 to cover Lighthouse 13's requirement; the verified version
-remains 22.22.0. Neither command uses an unpinned download. The container's
+constraint is `^22.23.4 || ^24.15.0 || >=26.0.0`; the pinned setup uses
+22.23.4. Neither command uses an unpinned download. The container's
 final runtime remains Python plus built frontend assets.
 
 ## Type checking, lint, and formatting
@@ -90,16 +90,15 @@ checks; they do not establish that customized components are accessible.
 
 ## Behavior-test scope and dependencies
 
-`pnpm --filter @lootern/web test` uses Vitest 5.0.5, jsdom 29.0.0, and React
+`pnpm --filter @lootern/web test` uses Vitest 5.0.5, jsdom 30.1.3, and React
 Testing Library with user-event. It covers empty/blank input rejection, pending
 controls, duplicate sends, successful answers, typed errors and manual retry,
 malformed JSON/responses, and network errors. Empty/blank cases explicitly clear
 the initial question before supplying their test value. Every request has empty
 history; answers render as literal text, including Markdown and HTML-like strings.
 The test configuration reuses Vite plugins and aliases. Vitest 5 supports the
-pinned Vite 8 and Node 22.22.0. jsdom 29 supports that Node version; jsdom 30.1.3
-requires a newer Node release. Dependencies are pinned in the web manifest and
-pnpm lockfile. Tests and setup files receive the existing type-aware lint checks.
+pinned Vite 8 and Node 22.23.4. jsdom 30.1.3 supports this Node version.
+Dependencies are pinned in the web manifest and pnpm lockfile. Tests and setup files receive the existing type-aware lint checks.
 
 ## Clarification verification
 
