@@ -331,7 +331,7 @@ queries remain unimplemented; current application setup follows below.
 
 ## Application setup
 
-Use Node 22.22.0, pnpm 11.28.7, uv, and running Docker. From the repository root:
+Use Node 22.23.4, pnpm 11.28.7, uv, and running Docker. From the repository root:
 
 ```sh
 uv sync --locked
@@ -653,7 +653,7 @@ changes; use `uv sync` when intentionally updating dependency metadata.
 
 ## Git hooks and commit messages
 
-Python developer tools use uv. Frontend tools use Node 22.22.0 and pnpm 11.28.7.
+Python developer tools use uv. Frontend tools use Node 22.23.4 and pnpm 11.28.7.
 After cloning or pulling dependency changes, run from the repository root:
 
 ```sh
@@ -810,7 +810,7 @@ agent matching each profile's form factor. Reports retain individual
 scores, FCP, LCP, TBT, CLS, and per-profile medians. Collection errors, missing
 reports/metrics, missing Chrome, and unreachable pages block pre-push.
 Numeric performance scores remain advisory until a separate budget decision.
-Lighthouse 13 requires Node 22.19 or newer; the pinned setup remains Node 22.22.0.
+Lighthouse 13 requires Node 22.19 or newer; the pinned setup uses Node 22.23.4.
 Treat reports from Lighthouse 13 as a new baseline when comparing earlier
 Lighthouse 12 scores.
 
