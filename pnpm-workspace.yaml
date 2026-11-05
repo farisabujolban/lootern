@@ -1,6 +1,11 @@
 packages:
   - apps/*
 
+# Promptfoo includes esbuild's platform binary as an optional dependency. Its
+# postinstall download/validation is unnecessary for these Python-provider evals.
+allowBuilds:
+  esbuild: false
+
 # LHCI 0.15.1 still pins Lighthouse 12 and vulnerable browser/proxy/editor tools.
 # Lighthouse 13 uses Puppeteer 25, which removes extract-zip. Keep these until
 # upstream LHCI/get-uri/external-editor select the patched dependency versions.

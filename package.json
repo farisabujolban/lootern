@@ -47,7 +47,9 @@
     "security:scan:verify": "uv run --locked python scripts/scan_code.py --verify",
     "security:zap": "uv run --locked python scripts/scan_zap.py",
     "lint:oxlint": "oxlint --config oxlint.anti-slop.json --deny-warnings .",
-    "lint:oxlint:verify": "node --test scripts/oxlint-config.test.mjs"
+    "lint:oxlint:verify": "node --test scripts/oxlint-config.test.mjs",
+    "promptfoo:agent": "uv run --locked python -m scripts.run_promptfoo agent",
+    "promptfoo:redteam": "uv run --locked python -m scripts.run_promptfoo redteam"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
@@ -60,6 +62,7 @@
     "openapi-typescript": "7.13.0",
     "oxlint": "1.90.0",
     "prettier": "3.9.10",
+    "promptfoo": "0.125.1",
     "proxy-agent": "8.0.2",
     "turbo": "2.11.10",
     "typescript": "5.9.3"

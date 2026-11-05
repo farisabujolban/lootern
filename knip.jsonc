@@ -4,6 +4,8 @@
     ".": {
       "entry": ["scripts/*.{js,mjs,cjs}"],
       "project": ["scripts/**/*.{js,mjs,cjs}", "*.config.mjs"],
+      // scripts/run_promptfoo.py invokes this local CLI through pnpm exec.
+      "ignoreDependencies": ["promptfoo"],
       // Python tools belong to uv, outside the JavaScript dependency graph.
       // Root Prettier also checks the browser orchestration configuration.
       "ignoreBinaries": ["uv"]

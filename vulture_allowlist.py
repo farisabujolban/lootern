@@ -114,6 +114,14 @@ _ = (
     dynamic._agenerate,
     dynamic.stop,
     dynamic.run_manager,
+    # LangChain dispatches evaluation-local callbacks and reads these flags.
+    # scripts/promptfoo_adapter.py observes real model starts and graph outputs.
+    dynamic.on_chat_model_start,
+    dynamic.on_chain_end,
+    dynamic.run_inline,
+    dynamic.raise_error,
+    # Promptfoo loads its Python provider function by name from evals/promptfoo.yaml.
+    dynamic.call_api,
     # Pytest reads the module-level integration marker in tests/test_integration.py.
     dynamic.pytestmark,
     # FastAPI registers fixture-only routes in tests/browser_server.py.
