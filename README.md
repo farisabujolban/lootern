@@ -703,11 +703,13 @@ test, script, and configuration changes. The suite stops at the first failure:
 | Optional source security | `SCAN_CODE=1` runs the pinned local Semgrep CE scan. |
 | Tests | Backend unit/integration and frontend tests, once with coverage through `test:coverage`. |
 | Build and browser verification | Fresh frontend build; runner/report validation, Playwright/axe, and three Lighthouse runs per profile. |
+| Dockerfile validation | Hadolint 2.14.0 at warning threshold, then Docker BuildKit checks. |
 | Production startup | Production-image build and image startup checks; `SCAN_ZAP=1` runs a passive HTTP baseline against a disposable instance; `SCAN_IMAGE=1` scans the image with Trivy. |
 
 Tracked text files use LF endings through `.gitattributes`, including generated API types.
 
-Docker must be running. Install the pinned scanner with `pnpm secrets:install`,
+Docker must be running. Install [Hadolint and Buildx](#dockerfile-validation)
+for the required Dockerfile checks. Install the pinned scanner with `pnpm secrets:install`,
 use a full Git checkout, and provide network access for the dependency audits.
 Hooks reuse installed uv, pnpm, and the shared pinned Gitleaks binary. The runner
 disables automatic uv syncing, including inside Turborepo tasks; prepare
@@ -1150,6 +1152,74 @@ publishing an image. Ordinary pushes, `pnpm check`, builds, and application
 startup do not require Trivy. The
 [image-scan design](docs/design/chat-application.md#optional-local-image-vulnerability-scan)
 owns the workflow's scope and acceptance criteria.
+
+## Dockerfile validation
+
+`pnpm docker:check` runs native Hadolint 2.14.0 and Docker BuildKit checks
+against the root Dockerfile and build context. `pnpm verify:push` and the
+pre-push hook run it after browser/performance verification and before the
+production-image build. Missing tools, an unavailable builder, registry errors,
+and check violations stop the push. Checks run fresh outside Turborepo caching.
+The [validation design](docs/design/chat-application.md#dockerfile-validation)
+defines the policy and verification boundaries.
+
+Install the native Hadolint 2.14.0 binary for your platform from the
+[official release](https://github.com/hadolint/hadolint/releases/tag/v2.14.0),
+verify it against its release `.sha256` file, and place it on PATH or at
+`.tools/hadolint/hadolint`. The wrapper prefers that ignored local path and
+rejects other versions. Use the matching macOS binary on macOS and a Linux
+binary inside Linux or WSL 2. Follow the
+[upstream installation instructions](https://github.com/hadolint/hadolint#install)
+for platform details. Pushes never install tooling.
+
+Use Docker with a running builder, Buildx 0.15.0 or later, and Dockerfile
+frontend 1.8 or later. The root Dockerfile's `docker/dockerfile:1` syntax
+directive selects the stable frontend. The wrapper prints Hadolint and Buildx
+versions and checks Docker connectivity before linting. It preserves Docker
+context/host settings for the same builder selection as the production build.
+
+From the repository root:
+
+```sh
+pnpm docker:check
+# After changing the wrapper, configuration, or push wiring:
+uv run --locked pytest tests/test_dockerfile_checks.py tests/test_push_checks.py
+# Unit checks without installed Docker/Hadolint:
+uv run --locked pytest -m 'not integration' tests/test_dockerfile_checks.py tests/test_push_checks.py
+```
+
+The integration probes require the real pinned tools and registry access.
+They check harmless temporary Dockerfiles, including a Hadolint warning and
+a BuildKit violation, and create no application images. A valid fixture with
+`RUN false` verifies that validation executes no build steps. Unit probes cover
+missing tools, wrong versions, execution failures, user policy overrides, and
+push failure before image creation.
+
+The wrapper explicitly selects root `.hadolint.yaml`, passes a `warning`
+failure threshold, and removes `HADOLINT_*` environment overrides. Errors and
+warnings fail; informational and style findings remain visible. No rule
+exceptions are configured. Any future exception must name the rule and explain
+its reason beside the affected instruction or in project configuration.
+For equivalent direct commands with Hadolint on PATH:
+
+```sh
+hadolint --config .hadolint.yaml --failure-threshold warning --format tty Dockerfile
+docker build --check .
+```
+
+Direct Hadolint commands still honor personal environment overrides; use
+`pnpm docker:check` for enforced repository policy. BuildKit violations return
+nonzero and include rule identifiers and Dockerfile locations. The check runs
+no build steps but may contact registries for image metadata. Experimental
+checks stay disabled. If platform, target, or build arguments are added to the
+production build, give the check the same options. See the
+[Docker build checks documentation](https://docs.docker.com/build/checks/).
+
+These checks cover Dockerfile practices, inline shell code, and build
+configuration. Keep the image build and startup checks below and use the
+optional image vulnerability scan when needed. Standalone shell scripts need
+separate shell linting. Dockerfile validation adds no CI job and is outside
+`pnpm check`, ordinary builds, and application startup.
 
 ## Application tests and production startup checks
 

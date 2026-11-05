@@ -2021,6 +2021,63 @@ must not recreate or reset the database volume. The
 own current commands and settings; the [integration design](database-access.md#verification-boundaries-and-historical-evidence)
 links dated container checks and their limits.
 
+### Dockerfile validation
+
+`scripts/check_dockerfile.py` implements `pnpm docker:check`. The local
+pre-push suite runs it after browser/performance checks and before creating
+the production-image tag. This extends verification within
+[ADR 010](../decisions/010-containerize-built-application.md)'s existing
+delivery boundary. It adds no CI job or application-startup dependency.
+
+[Hadolint](https://github.com/hadolint/hadolint) checks Dockerfile practices
+and uses ShellCheck for shell code inside `RUN` instructions. It does not lint
+standalone shell scripts. Require native Hadolint 2.14.0 and pass an explicit
+`warning` failure threshold so errors and warnings block the check while
+informational and style findings remain visible. The wrapper explicitly passes
+root `.hadolint.yaml` and removes `HADOLINT_*` environment overrides so personal
+configuration cannot weaken enforcement. It prefers the ignored local binary
+at `.tools/hadolint/hadolint`, then PATH, and never installs tools.
+
+[Docker build checks](https://docs.docker.com/build/checks/) validate Dockerfile
+and build-option issues using `docker build --check .`. Require Buildx 0.15.0
+or later and Dockerfile frontend 1.8 or later. The existing
+`# syntax=docker/dockerfile:1` selects a compatible stable frontend. The check
+runs no build steps and creates no application image, but can resolve base-image
+metadata and need registry access. Violations under `--check` return nonzero.
+Experimental checks remain disabled.
+
+Both tools run from the repository root against the root Dockerfile and root
+build context. Docker context/host selection is preserved. Match the production
+build's platform, target, and build arguments if those options are introduced.
+Diagnostics retain rule identifiers and Dockerfile locations. A missing tool,
+unsupported version, unavailable builder, registry failure, or check violation
+blocks the push before image creation. Validation complements the existing
+image build, startup checks, and optional Trivy scan; it does not verify runtime
+behavior or vulnerabilities.
+
+The root Dockerfile requires no rule exceptions. Any future exception must name
+the specific rule and explain its reason beside the affected instruction or in
+project configuration. Review exceptions with the Dockerfile change; avoid
+blanket suppression or raising the failure threshold to hide findings. Review
+tool or frontend updates for new rules before rollout.
+
+`tests/test_dockerfile_checks.py` exercises prerequisite and execution failures,
+version policy, explicit repository configuration, and isolation from user
+Hadolint overrides. Real-engine integration probes use temporary Dockerfiles
+to verify a warning fails, a BuildKit violation fails, and informational Hadolint
+findings remain visible without failing. A valid `RUN false` fixture proves
+checks execute no build steps. `tests/test_push_checks.py` verifies a failed
+validation command stops the push before creating the image tag and that the
+successful check precedes the existing build and startup checks.
+The [root README](../../README.md#dockerfile-validation) owns installation and
+reproduction commands.
+
+Validation passed on macOS ARM64 with Hadolint 2.14.0, Docker client/server
+29.9.2, Buildx 0.38.1, and BuildKit 0.34.0. The stable `docker/dockerfile:1`
+frontend resolved to
+`sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e`.
+The native Hadolint binary was verified against its upstream release checksum.
+
 ### Optional local image vulnerability scan
 
 The local Trivy scan of the final application image complements dependency

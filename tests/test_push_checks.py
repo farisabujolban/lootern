@@ -74,6 +74,7 @@ def test_missing_docker_fails_before_running_checks(push_runner):
         "pnpm audit:python",
         "pnpm audit:javascript",
         "pnpm test:coverage",
+        "pnpm docker:check",
     ],
 )
 def test_quality_security_or_test_failure_blocks_build(push_runner, failure):
@@ -104,6 +105,11 @@ def test_success_cleans_generated_image(push_runner):
     assert "pnpm api:types:verify" in commands
     assert "pnpm knip" in commands
     assert "pnpm knip:verify" in commands
+    assert commands.index("pnpm test:performance --built") < commands.index(
+        "pnpm docker:check"
+    )
+    build = next(command for command in commands if command.startswith("docker build"))
+    assert commands.index("pnpm docker:check") < commands.index(build)
     assert not any("react-doctor" in command for command in commands)
     assert "scripts/check_image.py lootern-pre-push:run-" in commands[-2]
     assert commands[-1].startswith("docker image rm lootern-pre-push:run-")
