@@ -331,6 +331,11 @@ queries remain unimplemented; current application setup follows below.
 
 ## Application setup
 
+The root `.node-version` and `.nvmrc` both pin Node 22.23.4. With nvm, run
+`nvm install` once and `nvm use` when entering the checkout, or configure
+[nvm automatic directory switching](https://github.com/nvm-sh/nvm#zsh) in your
+shell. Keep both version files aligned when updating Node.
+
 Use Node 22.23.4, pnpm 11.28.7, uv, and running Docker. From the repository root:
 
 ```sh
