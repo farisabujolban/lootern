@@ -11,6 +11,7 @@ export function isGeneralDataLimitation(item: string) {
 
 export function DataNotes({ limitations }: { limitations: string[] }) {
     const notes = [...new Set(limitations.filter(isGeneralDataLimitation))]
+
     if (!notes.length) return null
 
     return (

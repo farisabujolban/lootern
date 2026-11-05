@@ -32,6 +32,7 @@ type Configuration = Omit<GrammarSettings, 'onEnabledChange'> & {
     maxLengthUnit?: LengthUnit
     syntaxGeneration?: number
 }
+
 const initial: Configuration = {
     enabled: false,
     parser: 'plaintext',
@@ -75,10 +76,13 @@ export class HarperController {
                     run: (view: EditorView) => {
                         if (!this.settings.enabled || this.settings.disabled)
                             return false
+
                         if (binding.run === openLintPanel && this.onReview) {
                             this.onReview()
+
                             return true
                         }
+
                         return binding.run?.(view) ?? false
                     },
                 })),
@@ -97,6 +101,7 @@ export class HarperController {
             ),
             ViewPlugin.define((view) => {
                 this.view = view
+
                 return {
                     update: (update) => {
                         if (update.docChanged) {
@@ -114,17 +119,23 @@ export class HarperController {
             ...settings,
             rules: Object.entries(settings.rules ?? {}).sort(),
         })
+
         this.settings = settings
+
         if (fingerprint === this.fingerprint) return
         this.fingerprint = fingerprint
         this.generation++
         this.stop()
         this.clear()
+
         if (!settings.enabled || settings.disabled) {
             this.report('off')
+
             if (!settings.enabled && this.view) closeLintPanel(this.view)
+
             return
         }
+
         this.start()
     }
     compositionEnded() {
@@ -132,6 +143,7 @@ export class HarperController {
     }
     private report(phase: GrammarStatus['phase'], count = 0, message?: string) {
         this.status = { phase, count, message }
+
         if (!this.dead) this.notify(this.status)
     }
     private clear() {
@@ -166,15 +178,15 @@ export class HarperController {
             !this.view.compositionStarted
         )
     }
-    private fail(error: unknown, session: number) {
+    private fail(cause: unknown, session: number) {
         if (session !== this.session || this.dead) return
         this.stop()
         this.clear()
         this.report(
             'unavailable',
             0,
-            error instanceof Error
-                ? error.message
+            cause instanceof Error
+                ? cause.message
                 : 'Local grammar checking failed.',
         )
     }
@@ -182,12 +194,14 @@ export class HarperController {
         const session = this.session
         this.report('loading')
         this.busy = true
+
         try {
             const analyzer =
                 this.createAnalyzer?.() ??
                 new HarperClient(undefined, (error) =>
                     this.fail(error, session),
                 )
+
             this.analyzer = analyzer
             const identity = this.identity()
             void analyzer
@@ -200,6 +214,7 @@ export class HarperController {
                 })
                 .then((result) => {
                     if (session !== this.session || this.dead) return
+
                     if (
                         !sameIdentity(result.identity, identity) ||
                         result.body.kind !== 'ready'
@@ -208,7 +223,7 @@ export class HarperController {
                     this.busy = false
                     this.schedule()
                 })
-                .catch((error: unknown) => this.fail(error, session))
+                .catch((cause: unknown) => this.fail(cause, session))
         } catch (error) {
             this.fail(error, session)
         }
@@ -223,6 +238,7 @@ export class HarperController {
     }
     private schedule() {
         clearTimeout(this.timer)
+
         if (
             !this.analyzer ||
             !this.view ||
@@ -233,6 +249,7 @@ export class HarperController {
             return
         this.dirty = true
         this.report(this.busy ? this.status.phase : 'checking')
+
         if (this.view.compositionStarted) return
         this.timer = setTimeout(() => {
             void this.analyze()
@@ -241,6 +258,7 @@ export class HarperController {
     private async analyze() {
         const view = this.view,
             analyzer = this.analyzer
+
         if (
             !view ||
             !analyzer ||
@@ -252,24 +270,32 @@ export class HarperController {
             return
         this.busy = true
         this.dirty = false
+
         const identity = this.identity(),
             text = view.state.doc.toString()
+
         this.report('checking')
+
         try {
             const result = await analyzer.request(identity, {
                 kind: 'lint',
                 text,
                 parser: this.settings.parser,
             })
+
             if (
                 !sameIdentity(identity, result.identity) ||
                 result.body.kind !== 'diagnostics'
             )
                 throw new Error('Invalid grammar analysis response.')
+
             if (this.current(identity, text)) {
-                const diagnostics = result.body.findings
-                    .filter((finding) => this.validFinding(finding, text))
-                    .map((finding) => this.diagnostic(finding, identity, text))
+                const diagnostics = result.body.findings.flatMap((finding) =>
+                    this.validFinding(finding, text)
+                        ? [this.diagnostic(finding, identity, text)]
+                        : [],
+                )
+
                 view.dispatch(setDiagnostics(view.state, diagnostics))
                 this.report('ready', diagnostics.length)
             }
@@ -278,6 +304,7 @@ export class HarperController {
         } finally {
             if (identity.session === this.session && !this.dead) {
                 this.busy = false
+
                 if (this.dirty) this.schedule()
             }
         }
@@ -303,8 +330,7 @@ export class HarperController {
                     Number.isInteger(edit.to) &&
                     edit.from >= finding.from &&
                     edit.to >= edit.from &&
-                    edit.to <= finding.to &&
-                    typeof edit.insert === 'string',
+                    edit.to <= finding.to,
             )
         )
     }
@@ -324,16 +350,20 @@ export class HarperController {
                 !this.allowed(from, to)
             ) {
                 this.schedule()
+
                 return false
             }
+
             return true
         }
+
         const actions: Action[] = finding.edits.map((edit) => ({
             name: edit.insert
                 ? `${edit.from === edit.to ? 'Insert' : 'Replace with'} "${edit.insert}"`
                 : 'Remove',
             apply: (view, from, to) => {
                 if (!validate(view, from, to)) return
+
                 if (
                     textLength(
                         text.slice(0, edit.from) +
@@ -347,12 +377,16 @@ export class HarperController {
                         this.status.count,
                         'This correction exceeds the character limit.',
                     )
+
                     return
                 }
+
                 if (!this.allowed(edit.from, edit.to)) {
                     this.schedule()
+
                     return
                 }
+
                 view.dispatch({
                     changes: edit,
                     annotations: [
@@ -362,6 +396,7 @@ export class HarperController {
                 })
             },
         }))
+
         actions.push({
             name: 'Ignore',
             apply: (view, from, to) => {
@@ -373,6 +408,7 @@ export class HarperController {
                     })
             },
         })
+
         if (
             this.settings.allowDictionaryAdd !== false &&
             finding.spelling &&
@@ -389,6 +425,7 @@ export class HarperController {
                 },
             })
         }
+
         return {
             from: finding.from,
             to: finding.to,
@@ -400,6 +437,7 @@ export class HarperController {
     }
     private async mutate(body: RequestBody) {
         const analyzer = this.analyzer
+
         if (!analyzer || this.busy) return
         clearTimeout(this.timer)
         this.generation++
@@ -408,11 +446,15 @@ export class HarperController {
         this.dirty = true
         const identity = this.identity()
         this.report('checking')
+
         try {
             const result = await analyzer.request(identity, body)
+
             if (identity.session !== this.session || this.dead) return
+
             if (!sameIdentity(identity, result.identity))
                 throw new Error('Invalid grammar action response.')
+
             if (body.kind === 'dictionary' && result.body.kind === 'dictionary')
                 this.words.add(body.word)
             else if (body.kind === 'ignore' && result.body.kind === 'ignored')

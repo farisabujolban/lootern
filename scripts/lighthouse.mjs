@@ -19,10 +19,13 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const require = createRequire(import.meta.url)
 const cli = require.resolve('@lhci/cli/src/cli.js')
 const base = new URL(process.env.LOOTERN_TEST_URL ?? '')
+
 if (base.hostname !== '127.0.0.1' || base.protocol !== 'http:') {
     throw new Error('Use pnpm test:performance with its owned loopback server.')
 }
+
 const url = base.href
+
 const chromePath =
     process.env.CHROME_PATH ||
     computeExecutablePath({
@@ -30,15 +33,18 @@ const chromePath =
         buildId: chromeBuild,
         cacheDir: path.join(root, '.tools/chrome'),
     })
+
 await access(chromePath, constants.X_OK).catch(() => {
     throw new Error(
         'Pinned Chrome is missing. Run pnpm browser:install:chrome.',
     )
 })
+
 const chromeVersion = execFileSync(chromePath, ['--version'], {
     encoding: 'utf8',
     timeout: 10_000,
 }).trim()
+
 if (!chromeVersion.endsWith(` ${chromeBuild}`))
     throw new Error(`Expected Chrome ${chromeBuild}, got ${chromeVersion}`)
 
@@ -47,11 +53,14 @@ const output = path.join(
     'artifacts/lighthouse',
     new Date().toISOString().replaceAll(':', '-'),
 )
+
 await mkdir(output, { recursive: true })
+
 await copyFile(
     process.env.LOOTERN_TEST_METADATA,
     path.join(output, 'build.json'),
 )
+
 await writeFile(
     path.join(output, 'metadata.json'),
     JSON.stringify(
@@ -75,6 +84,7 @@ await writeFile(
         2,
     ),
 )
+
 console.log(`Local Lighthouse reports: ${path.relative(root, output)}`)
 
 function collect(config, cwd) {
@@ -84,6 +94,7 @@ function collect(config, cwd) {
             ([key]) => !key.startsWith('LHCI_') && !key.startsWith('LHCITEST_'),
         ),
     )
+
     return new Promise((resolve, reject) => {
         const process = spawn(
             globalThis.process.execPath,
@@ -94,6 +105,7 @@ function collect(config, cwd) {
                 env: { ...environment, CHROME_PATH: chromePath },
             },
         )
+
         process.on('error', reject)
         process.on('exit', (code, signal) =>
             code === 0
@@ -104,6 +116,7 @@ function collect(config, cwd) {
 }
 
 const summary = {}
+
 for (const [profile, settings] of Object.entries(profiles)) {
     const directory = path.join(output, profile)
     await mkdir(directory)
@@ -130,6 +143,7 @@ for (const [profile, settings] of Object.entries(profiles)) {
     const reportDir = path.join(directory, '.lighthouseci')
     const files = await readdir(reportDir)
     const reports = files.filter((name) => /^lhr-.*\.json$/.test(name))
+
     if (files.filter((name) => /^lhr-.*\.html$/.test(name)).length !== 3)
         throw new Error('Missing Lighthouse HTML reports.')
     summary[profile] = summarize(
@@ -146,9 +160,11 @@ for (const [profile, settings] of Object.entries(profiles)) {
     )
     console.log(`${profile} medians: ${JSON.stringify(summary[profile])}`)
 }
+
 const state = await fetch(new URL('/__fixture/state', base)).then((response) =>
     response.json(),
 )
+
 if (JSON.stringify(state.calls) !== '[]')
     throw new Error(
         'Initial-page audits unexpectedly submitted a chat request.',

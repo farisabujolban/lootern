@@ -3,10 +3,13 @@ import type { operations } from '../src/generated/api'
 
 type ChatRequest =
     operations['chat']['requestBody']['content']['application/json']
+
 declare function acceptChatRequest(request: ChatRequest): void
 
 acceptChatRequest({ message: 'Hello', history: [] })
+
 acceptChatRequest({ message: 'Hello' })
+
 // @ts-expect-error History must be empty when supplied.
 acceptChatRequest({ message: 'Hello', history: [{}] })
 
@@ -16,8 +19,10 @@ acceptChatRequest({
     submission_id: 'submission',
     expected_revision: 0,
 })
+
 // @ts-expect-error All conversation fields are required together.
 acceptChatRequest({ message: 'Follow up', conversation_id: 'chat' })
+
 acceptChatRequest({
     message: 'Follow up',
     conversation_id: 'chat',
@@ -31,6 +36,7 @@ acceptChatRequest({ message: 'Hello', conversation_id: null })
 
 type ApiError =
     operations['chat']['responses'][502]['content']['application/json']
+
 declare function acceptApiError(error: ApiError['error']): void
 
 acceptApiError({
@@ -38,12 +44,14 @@ acceptApiError({
     message: 'Unavailable.',
     retryable: false,
 })
+
 acceptApiError({
     code: 'provider_unavailable',
     message: 'Unavailable.',
     retryable: true,
     provider_status: 500,
 })
+
 acceptApiError({
     code: 'provider_unavailable',
     message: 'Unavailable.',

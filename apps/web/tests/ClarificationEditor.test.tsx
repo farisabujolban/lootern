@@ -7,6 +7,7 @@ import { pending, request } from './clarification-fixtures'
 import type { Answer } from '../src/clarification-contract'
 
 const questionnaire = { ...pending, questions: [pending.questions[2]] }
+
 function edit(text: string) {
     const view = EditorView.findFromDOM(screen.getByRole('textbox'))!
     act(() =>
@@ -20,10 +21,13 @@ test('freeform editing restores drafts, caps Unicode characters, and submits onl
     const onSubmit = vi.fn(),
         onDraft = vi.fn<(answers: Answer[]) => void>(),
         user = userEvent.setup()
+
     const props = { pending: questionnaire, disabled: false, onSubmit, onDraft }
+
     const { unmount } = render(
         <ClarificationCard {...props} initialAnswers={[request.answers[2]]} />,
     )
+
     const field = screen.getByRole('textbox', { name: 'Any details?' })
     expect(field).toHaveTextContent('short')
     expect(field).toHaveAttribute('aria-required', 'true')
@@ -46,6 +50,7 @@ test('freeform editing restores drafts, caps Unicode characters, and submits onl
 test('validation associates errors and focuses a missing freeform answer from another question', async () => {
     const onSubmit = vi.fn(),
         user = userEvent.setup()
+
     render(
         <ClarificationCard
             pending={{
@@ -80,15 +85,18 @@ test('over-limit restored answers remain visible and invalid until edited; disab
     const onSubmit = vi.fn(),
         onDraft = vi.fn(),
         user = userEvent.setup()
+
     const props = {
         pending: questionnaire,
         onSubmit,
         onDraft,
         initialAnswers: [{ ...request.answers[2], text: 'a'.repeat(11) }],
     }
+
     const { rerender } = render(
         <ClarificationCard {...props} disabled={false} />,
     )
+
     const field = screen.getByRole('textbox')
     expect(field).toHaveTextContent('a'.repeat(11))
     await user.click(screen.getByRole('button', { name: 'Submit answers' }))

@@ -21,6 +21,7 @@ function edit(input: HTMLElement, text: string) {
 }
 
 const fetchMock = vi.fn<typeof fetch>()
+
 const answer = {
     request_id: 'request-1',
     answer: 'The game table is available.',
@@ -66,9 +67,11 @@ test.each(['', '   '])(
 
 test('prevents duplicate sends while pending and renders an answer', async () => {
     let resolve!: (response: Response) => void
+
     const response = new Promise<Response>((done) => {
         resolve = done
     })
+
     fetchMock.mockReturnValueOnce(response)
     const user = userEvent.setup()
     await renderApp()
@@ -250,8 +253,10 @@ test('a failed later question preserves completed turns and the draft for retry'
 test('deduplicates general data caveats and keeps response warnings on the answer', async () => {
     const caveat =
         'Results describe only loaded catalog data; empty results do not establish absence from Steam.'
+
     const warning =
         'The row limit omitted results; this subset cannot establish a global total.'
+
     fetchMock.mockImplementation(() =>
         Promise.resolve(
             Response.json({
@@ -286,16 +291,20 @@ test('deduplicates general data caveats and keeps response warnings on the answe
 
 test('starts empty and sends the suggestion once without restoring it after failure or success', async () => {
     let resolve!: (response: Response) => void
+
     const response = new Promise<Response>((done) => {
         resolve = done
     })
+
     fetchMock.mockReturnValueOnce(response)
     const user = userEvent.setup()
     await renderApp()
     const input = screen.getByRole('textbox', { name: 'Your question' })
+
     const suggestion = screen.getByRole('button', {
         name: 'What tables and columns are available?',
     })
+
     expect(EditorView.findFromDOM(input)!.state.doc.toString()).toBe('')
     expect(screen.getByRole('button', { name: 'Ask Lootern' })).toBeDisabled()
     expect(fetchMock).not.toHaveBeenCalled()
@@ -364,17 +373,21 @@ test('shows completed and failed tool calls with collapsible plain-text details'
         }),
     )
     const tools = await screen.findByRole('group', { name: 'Tools used' })
+
     const schema = within(tools).getByRole('button', {
         name: 'Inspect database schema · Completed',
     })
+
     expect(schema).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByText('Inspected 15 tables')).toBeNull()
     await user.click(schema)
     expect(screen.getByText('Inspected 15 tables')).toBeVisible()
     expect(screen.getByText('game category')).toBeVisible()
+
     const failure = within(tools).getByRole('button', {
         name: 'Execute SQL · Failed',
     })
+
     await user.click(failure)
     expect(screen.getByText('<script>alert(1)</script>')).toBeVisible()
     expect(tools.querySelector('script')).toBeNull()

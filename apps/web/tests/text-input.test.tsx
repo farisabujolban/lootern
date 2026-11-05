@@ -4,15 +4,18 @@ import { EditorView } from '@codemirror/view'
 import { undo } from '@codemirror/commands'
 import { javascript } from '@codemirror/lang-javascript'
 import { TextInput } from '../src/components/ui/text-input'
+
 function view() {
     return EditorView.findFromDOM(screen.getByRole('textbox'))!
 }
 
 test('React echoes and mode changes preserve selection/history; successful external clear resets undo', () => {
     const onChange = vi.fn()
+
     const { rerender } = render(
         <TextInput aria-label="Reusable" value="hello" onChange={onChange} />,
     )
+
     const editor = view()
     act(() =>
         editor.dispatch({
@@ -60,6 +63,7 @@ test('invalid external values remain visible and have ARIA invalid/required/disa
 
 test('synthetic composition publishes only the committed bounded text and defers external replacement', async () => {
     const onChange = vi.fn()
+
     const { rerender } = render(
         <TextInput
             aria-label="Reusable"
@@ -68,8 +72,10 @@ test('synthetic composition publishes only the committed bounded text and defers
             maxLength={3}
         />,
     )
+
     const field = screen.getByRole('textbox'),
         editor = view()
+
     fireEvent.compositionStart(field)
     act(() => editor.dispatch({ changes: { from: 2, insert: '😀Z' } }))
     expect(onChange).not.toHaveBeenCalled()
@@ -99,8 +105,10 @@ test('Unicode limits normalize composition and bound selected replacements by ch
             maxLengthUnit="codePoint"
         />,
     )
+
     const field = screen.getByRole('textbox'),
         editor = view()
+
     fireEvent.compositionStart(field)
     act(() => editor.dispatch({ changes: { from: 2, insert: '😀XZ' } }))
     expect(onChange).not.toHaveBeenCalled()

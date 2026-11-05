@@ -1,11 +1,25 @@
 import { defineConfig } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { z } from 'zod'
+
+const buildMetadata = z.object({
+    commit: z.string(),
+    dirty: z.boolean(),
+    buildSha256: z.string(),
+    machine: z.string(),
+    platform: z.string(),
+    architecture: z.string(),
+    cpuCount: z.number().int().nullable(),
+    python: z.string(),
+})
 
 export default defineConfig({
     metadata: process.env.LOOTERN_TEST_METADATA
-        ? (JSON.parse(
-              readFileSync(process.env.LOOTERN_TEST_METADATA, 'utf8'),
-          ) as Record<string, unknown>)
+        ? buildMetadata.parse(
+              JSON.parse(
+                  readFileSync(process.env.LOOTERN_TEST_METADATA, 'utf8'),
+              ),
+          )
         : {},
     testDir: './tests/browser',
     testMatch: '**/*.spec.ts',

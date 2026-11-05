@@ -10,6 +10,7 @@ function Table({ className, ...props }: ComponentProps<'table'>) {
         />
     )
 }
+
 function TableHeader({ className, ...props }: ComponentProps<'thead'>) {
     return (
         <thead
@@ -19,6 +20,7 @@ function TableHeader({ className, ...props }: ComponentProps<'thead'>) {
         />
     )
 }
+
 function TableBody({ className, ...props }: ComponentProps<'tbody'>) {
     return (
         <tbody
@@ -28,6 +30,7 @@ function TableBody({ className, ...props }: ComponentProps<'tbody'>) {
         />
     )
 }
+
 function TableRow({ className, ...props }: ComponentProps<'tr'>) {
     return (
         <tr
@@ -40,6 +43,7 @@ function TableRow({ className, ...props }: ComponentProps<'tr'>) {
         />
     )
 }
+
 function TableHead({ className, ...props }: ComponentProps<'th'>) {
     return (
         <th
@@ -52,6 +56,7 @@ function TableHead({ className, ...props }: ComponentProps<'th'>) {
         />
     )
 }
+
 function TableCell({ className, ...props }: ComponentProps<'td'>) {
     return (
         <td
@@ -61,4 +66,5 @@ function TableCell({ className, ...props }: ComponentProps<'td'>) {
         />
     )
 }
+
 export { Table, TableHeader, TableBody, TableRow, TableHead, TableCell }

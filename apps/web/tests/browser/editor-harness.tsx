@@ -12,17 +12,22 @@ const javascript = LanguageDescription.of({
             module.javascript(),
         ),
 })
+
 const failedLanguage = LanguageDescription.of({
     name: 'Failed',
     load: () => Promise.reject(new Error('Synthetic language failure')),
 })
+
 function Harness() {
     const [value, setValue] = useState('')
     const [enabled, setEnabled] = useState(true)
+
     const [mode, setMode] = useState(
         new URLSearchParams(location.search).get('mode') ?? 'plain',
     )
+
     const [second, setSecond] = useState('')
+
     const inputMode = useMemo(
         () =>
             mode === 'markdown'
@@ -36,6 +41,7 @@ function Harness() {
                   : { kind: 'plain' as const },
         [mode],
     )
+
     return (
         <main className="mx-auto max-w-3xl p-4">
             <h1>Reusable editor fixture</h1>
@@ -71,4 +77,5 @@ function Harness() {
         </main>
     )
 }
+
 createRoot(document.getElementById('root')!).render(<Harness />)

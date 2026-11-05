@@ -45,12 +45,14 @@ for (const question of [
         await page.goto('/')
         const field = page.getByRole('textbox', { name: 'Your question' })
         await expectDraft(field, '')
+
         if (question === initialQuestion) {
             await page.getByRole('button', { name: initialQuestion }).click()
         } else {
             await field.fill(question)
             await page.getByRole('button', { name: 'Ask Lootern' }).click()
         }
+
         await expect(page.getByRole('article', { name: 'Answer' })).toHaveText(
             renderedAnswer,
         )
@@ -113,6 +115,7 @@ test('holds the pending state and prevents duplicate submissions', async ({
     await scenario(request, 'pending')
     await page.goto('/')
     await page.getByRole('button', { name: initialQuestion }).click()
+
     try {
         await expect(
             page.getByRole('textbox', { name: 'Your question' }),
@@ -245,10 +248,12 @@ test('long literal answers fit the viewport and allow keyboard scrolling', async
     await page.getByRole('button', { name: initialQuestion }).click()
     const region = page.getByRole('article', { name: 'Answer' })
     await expect(region).toContainText('Synthetic table 79:')
+
     const viewport = page.getByRole('region', {
         name: 'Conversation',
         exact: true,
     })
+
     await page.getByRole('link', { name: 'lootern.' }).focus()
     await page.keyboard.press('Tab')
     await expect(viewport).toBeFocused()
@@ -344,10 +349,12 @@ test('scrolls the thread without moving the composer off screen', async ({
     await expect(
         page.getByRole('article', { name: 'Answer', exact: true }),
     ).toContainText('Synthetic table 79:')
+
     const viewport = page.getByRole('region', {
         name: 'Conversation',
         exact: true,
     })
+
     await viewport.focus()
     await page.keyboard.press('Home')
     const jump = page.getByRole('button', { name: 'Scroll to end' })
@@ -372,8 +379,10 @@ test('general data notes collapse once while answer-specific warnings remain vis
 }, info) => {
     const caveat =
         'Results describe only loaded catalog data; empty results do not establish absence from Steam.'
+
     const warning =
         'The row limit omitted results; this subset cannot establish a global total.'
+
     await page.route('**/api/chat', (route) =>
         route.fulfill({
             json: {
@@ -427,12 +436,15 @@ test('copies questions and answers with confirmation', async ({
     await expect(page.getByRole('article', { name: 'Answer' })).toHaveText(
         renderedAnswer,
     )
+
     const timestamps = await page
         .locator('time')
         .evaluateAll((elements) =>
             elements.map((element) => element.getAttribute('datetime')),
         )
+
     expect(timestamps).toHaveLength(2)
+
     for (const timestamp of timestamps)
         expect(Number.isNaN(Date.parse(timestamp!))).toBe(false)
     const questionCopy = page.getByRole('button', { name: 'Copy question' })
@@ -469,16 +481,20 @@ test('model selector offers only the current Gemini model and supports keyboard 
             violations.push(message.text())
     })
     await page.goto('/')
+
     const selector = page.getByRole('button', {
         name: 'Model: Gemini 3.5 Flash-Lite',
     })
+
     await selector.focus()
     await page.keyboard.press('Enter')
     const menu = page.getByRole('menu', { name: 'Model' })
     await expect(menu).toBeVisible()
+
     const model = page.getByRole('menuitemradio', {
         name: 'Gemini 3.5 Flash-Lite',
     })
+
     await expect(model).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByRole('menuitemradio')).toHaveCount(1)
     await scan(page, info, 'model-selector')
@@ -557,9 +573,11 @@ test('completed tool activity expands with keyboard and keeps details inert', as
     await page.goto('/')
     await page.getByRole('button', { name: initialQuestion }).click()
     const tools = page.getByRole('group', { name: 'Tools used' })
+
     const schema = tools.getByRole('button', {
         name: 'Inspect database schema · Completed',
     })
+
     await expect(schema).toHaveAttribute('aria-expanded', 'false')
     await schema.focus()
     await page.keyboard.press('Enter')

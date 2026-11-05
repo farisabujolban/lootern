@@ -6,6 +6,7 @@ test('real worker checks English with emoji offsets, corrects once, and supports
 }, info) => {
     const violations: string[] = [],
         assets: string[] = []
+
     page.on('console', (message) => {
         if (message.text().includes('Content Security Policy'))
             violations.push(message.text())
@@ -19,11 +20,14 @@ test('real worker checks English with emoji offsets, corrects once, and supports
     ).toHaveCount(0)
     const field = page.getByRole('textbox', { name: 'Your question' })
     await field.fill('😀 This is a sentnce.')
+
     const review = page.getByRole('button', {
         name: 'Grammar (1)',
         exact: true,
     })
+
     await expect(review).toBeVisible({ timeout: 15_000 })
+
     if (info.project.name === 'narrow') await review.tap()
     else await review.click()
     await expect(

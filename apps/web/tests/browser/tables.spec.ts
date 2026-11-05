@@ -1,4 +1,4 @@
-import { test, expect, scan } from './fixtures'
+import { test, expect, scan, calls } from './fixtures'
 
 test('fixed text and tables survive refresh, sort and paginate locally with keyboard controls', async ({
     page,
@@ -19,10 +19,12 @@ test('fixed text and tables survive refresh, sort and paginate locally with keyb
     await expect(
         page.getByRole('button', { name: 'Display table · Completed' }),
     ).toHaveCount(2)
+
     const table = page.getByRole('region', {
         name: 'Stored query rows',
         exact: true,
     })
+
     await expect(table.getByRole('table')).toBeVisible()
     await expect(
         table.getByRole('cell', {
@@ -57,12 +59,15 @@ test('fixed text and tables survive refresh, sort and paginate locally with keyb
     await expect(
         table.getByRole('cell', { name: '100', exact: true }),
     ).toBeVisible()
+
     const scroll = table.getByRole('region', {
         name: 'Stored query rows scroll area',
     })
+
     await scroll.focus()
     await expect(scroll).toBeFocused()
     await page.keyboard.press('ArrowRight')
+
     if (info.project.name === 'narrow') {
         expect(
             await scroll.evaluate(
@@ -73,6 +78,7 @@ test('fixed text and tables survive refresh, sort and paginate locally with keyb
             .poll(() => scroll.evaluate((node) => node.scrollLeft))
             .toBeGreaterThan(0)
     }
+
     expect(
         await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth,
@@ -91,6 +97,5 @@ test('fixed text and tables survive refresh, sort and paginate locally with keyb
         ),
     ).toBeVisible()
     await expect(table.getByText('Page 1 of 2')).toBeVisible()
-    const state = await request.get('/__fixture/state')
-    expect(((await state.json()) as { calls: string[] }).calls).toHaveLength(1)
+    expect(await calls(request)).toHaveLength(1)
 })

@@ -14,23 +14,31 @@ test('CSP blocks injected scripts while the chat layout works', async ({
     await expect(page.getByRole('article', { name: 'Answer' })).toHaveText(
         renderedAnswer,
     )
+
     const viewport = page.getByRole('region', {
         name: 'Conversation',
         exact: true,
     })
+
     await expect(viewport).toHaveCSS('overflow-y', 'auto')
     await expect(page.getByRole('button', { name: 'Ask Lootern' })).toHaveCSS(
         'background-color',
         'rgb(251, 184, 40)',
     )
+
     const nonce = await page
         .locator('meta[name="csp-nonce"]')
         .getAttribute('content')
-    const styleNonces = await page
-        .locator('style')
-        .evaluateAll((styles) =>
-            styles.map((style) => (style as HTMLStyleElement).nonce),
-        )
+
+    const styleNonces = await page.locator('style').evaluateAll((styles) =>
+        styles.map((style) => {
+            if (!(style instanceof HTMLStyleElement))
+                throw new Error('Expected a style element')
+
+            return style.nonce
+        }),
+    )
+
     expect(styleNonces.length).toBeGreaterThan(0)
     expect(styleNonces.every((styleNonce) => styleNonce === nonce)).toBe(true)
     expect(violations).toEqual([])

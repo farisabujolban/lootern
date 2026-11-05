@@ -20,8 +20,10 @@ test('generation is deterministic, checks never write, and contract changes fail
     const temporary = await mkdtemp(
         path.join(tmpdir(), 'lootern-contract-probe-'),
     )
+
     const fixture = path.join(temporary, 'repo')
     const scratch = path.join(temporary, 'scratch')
+
     const env = Object.fromEntries(
         Object.entries(process.env).filter(
             ([key]) =>
@@ -30,11 +32,13 @@ test('generation is deterministic, checks never write, and contract changes fail
                 ),
         ),
     )
+
     Object.assign(env, {
         UV_NO_SYNC: '1',
         TMPDIR: scratch,
         LOOTERN_REQUIRE_WEB_BUILD: '0',
     })
+
     try {
         await mkdir(scratch)
         await cp(root, fixture, {
@@ -63,6 +67,7 @@ test('generation is deterministic, checks never write, and contract changes fail
         // pnpm writes task state here and requires a real container directory.
         const rootModules = path.join(fixture, 'node_modules')
         await mkdir(rootModules)
+
         for (const item of await readdir(path.join(root, 'node_modules'))) {
             if (!item.startsWith('.') || ['.bin', '.pnpm'].includes(item))
                 await symlink(
@@ -70,8 +75,10 @@ test('generation is deterministic, checks never write, and contract changes fail
                     path.join(rootModules, item),
                 )
         }
+
         const webModules = path.join(fixture, 'apps/web/node_modules')
         await mkdir(webModules)
+
         for (const item of await readdir(
             path.join(root, 'apps/web/node_modules'),
         )) {
@@ -81,13 +88,16 @@ test('generation is deterministic, checks never write, and contract changes fail
                     path.join(webModules, item),
                 )
         }
+
         const target = path.join(fixture, 'apps/web/src/generated/api.d.ts')
         const contracts = path.join(fixture, 'apps/api/app/contracts.py')
         const api = path.join(fixture, 'apps/web/src/api.ts')
+
         const typecheck = path.join(
             fixture,
             'apps/web/tests/api-types.typecheck.ts',
         )
+
         // Contract mutations target application boundaries and dedicated type assertions.
         // Component test fixtures still use the real, unmodified response contract.
         const appConfig = path.join(fixture, 'apps/web/tsconfig.app.json')
@@ -99,6 +109,7 @@ test('generation is deterministic, checks never write, and contract changes fail
             ),
         )
         const baselineContracts = await readFile(contracts, 'utf8')
+
         function run(command, args) {
             const result = spawnSync(command, args, {
                 cwd: fixture,
@@ -106,17 +117,21 @@ test('generation is deterministic, checks never write, and contract changes fail
                 encoding: 'utf8',
                 timeout: 60_000,
             })
+
             assert.equal(result.error, undefined)
+
             return {
                 status: result.status,
                 output: result.stdout + result.stderr,
             }
         }
+
         async function generate(mode, expected) {
             const result = run(process.execPath, [
                 'scripts/api-types.mjs',
                 mode,
             ])
+
             assert.equal(result.status, expected, result.output)
             assert.deepEqual(
                 (await readdir(scratch)).filter((name) =>
@@ -126,6 +141,7 @@ test('generation is deterministic, checks never write, and contract changes fail
                 'Temporary generation files leaked',
             )
         }
+
         function compile(expected, diagnostic = '') {
             const result = run('pnpm', [
                 '--filter',
@@ -139,9 +155,11 @@ test('generation is deterministic, checks never write, and contract changes fail
                 '--pretty',
                 'false',
             ])
+
             assert.equal(result.status, expected, result.output)
             assert.ok(result.output.includes(diagnostic), result.output)
         }
+
         await generate('check', 0)
         const baseline = await readFile(target, 'utf8')
         await generate('generate', 0)
@@ -182,6 +200,7 @@ test('generation is deterministic, checks never write, and contract changes fail
                 ),
         )
         compile(1, 'src/api.ts')
+
         const outgoingFailure = run('pnpm', [
             '--filter',
             '@lootern/web',
@@ -194,6 +213,7 @@ test('generation is deterministic, checks never write, and contract changes fail
             '--pretty',
             'false',
         ])
+
         assert.match(outgoingFailure.output, /locale.*missing|missing.*locale/)
         await writeFile(
             api,
@@ -217,6 +237,7 @@ test('generation is deterministic, checks never write, and contract changes fail
         )
         await generate('generate', 0)
         await generate('check', 0)
+
         const responseFailure = run('pnpm', [
             '--filter',
             '@lootern/web',
@@ -229,13 +250,17 @@ test('generation is deterministic, checks never write, and contract changes fail
             '--pretty',
             'false',
         ])
+
         assert.equal(responseFailure.status, 1, responseFailure.output)
-        assert.match(responseFailure.output, /src\/api.ts\(\d+,\d+\).*evidence/)
+        assert.match(
+            responseFailure.output,
+            /src\/api.ts\(\d+,\d+\)[\s\S]*Property 'evidence' is missing/,
+        )
         await writeFile(
             api,
             (await readFile(api, 'utf8')).replace(
-                'answer: readString(body.answer),',
-                'answer: readString(body.answer),\n        evidence: readString(body.evidence),',
+                'answer: z.string(),',
+                'answer: z.string(),\n    evidence: z.string(),',
             ),
         )
         compile(0)
@@ -246,9 +271,11 @@ test('generation is deterministic, checks never write, and contract changes fail
         )
         await generate('check', 1)
         assert.equal(await readFile(target, 'utf8'), generated)
+
         const manifest = JSON.parse(
             await readFile(path.join(root, 'package.json'), 'utf8'),
         )
+
         assert.match(manifest.scripts.check, /^pnpm api:types:check && /)
         assert.ok(manifest.scripts.check.endsWith('turbo run check'))
     } finally {

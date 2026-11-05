@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
     cancelClarification,
@@ -6,7 +7,7 @@ import {
     submitClarification,
 } from '@/api'
 import type { Handle, Snapshot } from '@/api'
-import { answerError, parsePending } from '@/clarification-contract'
+import { answerError, pendingSchema } from '@/clarification-contract'
 import type {
     Answer,
     AnswerRequest,
@@ -17,92 +18,144 @@ import { ClarificationCard, SubmittedAnswers } from './clarification-card'
 import { Button } from '@/components/ui/button'
 
 type SavedControl = {
-    operation: 'answer' | 'cancel'
-    request: AnswerRequest | CancelRequest
     pending: PendingClarification
     original: string
     accepted: boolean
     conflicted?: boolean
-}
+} & (
+    | { operation: 'answer'; request: AnswerRequest }
+    | { operation: 'cancel'; request: CancelRequest }
+)
+
 type Saved = {
     controls: SavedControl[]
     unresolved?: string
     draft?: { id: string; answers: Answer[] }
 }
+
 // Ten retained turns and the current attempt can each have three answers.
 // Leave one more slot for a cancellation of the current attempt.
 const maxSavedControls = (10 + 1) * 3 + 1
+
 const storageKey = (handle: Handle) =>
     `lootern-clarification:${handle.conversation_id}`
 
+const answerSchema = z
+    .object({
+        question_id: z.string(),
+        text: z.string().nullish(),
+        choice_ids: z.array(z.string()).optional(),
+        skipped: z.boolean().optional(),
+    })
+    .passthrough()
+
+const requestFields = {
+    conversation_id: z.string(),
+    clarification_id: z.string(),
+    submission_id: z.string(),
+    expected_revision: z.number().refine(Number.isSafeInteger),
+}
+
+const answerRequestSchema = z
+    .object({
+        ...requestFields,
+        answers: z.array(answerSchema).max(8),
+    })
+    .passthrough()
+
+// Preserve the stored request's key order so retries send identical JSON bytes.
+const savedAnswerRequest = z.custom<AnswerRequest>(
+    (value) => answerRequestSchema.safeParse(value).success,
+)
+
+const savedCancelRequest = z.custom<CancelRequest>(
+    (value) => z.object(requestFields).safeParse(value).success,
+)
+
+const controlFields = {
+    pending: pendingSchema,
+    original: z.string(),
+    accepted: z.boolean(),
+    conflicted: z.boolean().optional(),
+}
+
+const savedSchema = z
+    .object({
+        controls: z
+            .array(
+                z.discriminatedUnion('operation', [
+                    z
+                        .object({
+                            ...controlFields,
+                            operation: z.literal('answer'),
+                            request: savedAnswerRequest,
+                        })
+                        .passthrough(),
+                    z
+                        .object({
+                            ...controlFields,
+                            operation: z.literal('cancel'),
+                            request: savedCancelRequest,
+                        })
+                        .passthrough(),
+                ]),
+            )
+            .max(maxSavedControls),
+        unresolved: z.string().optional(),
+        // Drafts can be incomplete. Validate their shape independently of the
+        // question rules used for already submitted answers.
+        draft: z
+            .object({ id: z.string(), answers: z.array(answerSchema).max(8) })
+            .passthrough()
+            .optional(),
+    })
+    .passthrough()
+
 function readSaved(handle: Handle): Saved {
     const text = sessionStorage.getItem(storageKey(handle))
+
     if (!text) return { controls: [] }
-    // Local storage is untrusted. A corrupt recovery record must never silently
-    // become a fresh submission with a replacement identity.
-    const value = JSON.parse(text) as Saved
-    if (
-        !Array.isArray(value.controls) ||
-        value.controls.length > maxSavedControls
-    )
+    // A corrupt recovery record must not become a new submission identity.
+    const parsed = savedSchema.safeParse(JSON.parse(text))
+
+    if (!parsed.success) {
+        const draftInvalid = parsed.error.issues.some(
+            (issue) => issue.path[0] === 'draft',
+        )
+
         throw new Error(
-            'Invalid saved clarification. Reset the chat to continue safely.',
+            draftInvalid
+                ? 'Invalid saved clarification draft. Reset the chat to continue safely.'
+                : 'Invalid saved clarification. Reset the chat to continue safely.',
         )
+    }
+
+    const value = parsed.data
+
     for (const control of value.controls) {
-        if (
-            !['answer', 'cancel'].includes(control.operation) ||
-            control.request.conversation_id !== handle.conversation_id ||
-            typeof control.request.submission_id !== 'string' ||
-            !Number.isSafeInteger(control.request.expected_revision) ||
-            typeof control.original !== 'string'
-        )
+        if (control.request.conversation_id !== handle.conversation_id)
             throw new Error(
                 'Invalid saved clarification. Reset the chat to continue safely.',
             )
-        control.pending = parsePending(control.pending)
+
         if (control.request.clarification_id !== control.pending.id)
             throw new Error('Invalid saved clarification.')
+
         if (control.operation === 'answer') {
-            if (
-                !('answers' in control.request) ||
-                !Array.isArray(control.request.answers) ||
-                control.request.answers.length > 8
-            )
-                throw new Error('Invalid saved answers.')
+            const answers = control.request.answers
+
             if (
                 control.pending.questions.some((q) =>
                     answerError(
                         q,
-                        (control.request as AnswerRequest).answers.find(
-                            (a) => a.question_id === q.id,
-                        ),
+                        answers.find((a) => a.question_id === q.id),
                     ),
                 )
             )
                 throw new Error('Invalid saved answers.')
         }
     }
-    if (
-        value.draft &&
-        (typeof value.draft.id !== 'string' ||
-            !Array.isArray(value.draft.answers) ||
-            value.draft.answers.length > 8 ||
-            value.draft.answers.some(
-                (a) =>
-                    !a ||
-                    typeof a.question_id !== 'string' ||
-                    (a.text != null && typeof a.text !== 'string') ||
-                    (a.choice_ids !== undefined &&
-                        (!Array.isArray(a.choice_ids) ||
-                            a.choice_ids.some(
-                                (id) => typeof id !== 'string',
-                            ))) ||
-                    (a.skipped !== undefined && typeof a.skipped !== 'boolean'),
-            ))
-    )
-        throw new Error(
-            'Invalid saved clarification draft. Reset the chat to continue safely.',
-        )
+
     if (
         value.unresolved &&
         !value.controls.some(
@@ -110,32 +163,41 @@ function readSaved(handle: Handle): Saved {
         )
     )
         throw new Error('Missing saved submission.')
+
     return value
 }
 
 export type RecoveryAction =
     'retry' | 'dispatch' | 'observe' | 'settled' | 'obsolete'
+
 export function recoveryAction(
     snapshot: Snapshot,
     control: SavedControl,
 ): RecoveryAction {
     if (control.conflicted) return 'observe'
+
     const outcome = snapshot.outcomes?.find(
         (o) =>
             o.submission_id === control.request.submission_id &&
             o.operation === control.operation &&
             o.original_submission_id === control.original,
     )
+
     if (outcome) {
         if (outcome.status !== 'running') return 'settled'
+
         if (snapshot.attempt?.submission_id !== control.original)
             return 'settled'
+
         return snapshot.attempt.continuation_status === 'awaiting_dispatch'
             ? 'dispatch'
             : 'observe'
     }
+
     const attempt = snapshot.attempt
+
     if (attempt?.submission_id !== control.original) return 'obsolete'
+
     if (control.operation === 'cancel') {
         // A running answer does not prove the cancellation reached the server.
         // Retry only the frozen cancellation while its target still matches.
@@ -146,13 +208,16 @@ export function recoveryAction(
             ? 'retry'
             : 'obsolete'
     }
+
     if (attempt.status === 'running') return 'observe'
+
     if (
         attempt.status === 'awaiting_clarification' &&
         attempt.clarification?.id === control.request.clarification_id &&
         snapshot.revision === control.request.expected_revision
     )
         return 'retry'
+
     return 'obsolete'
 }
 
@@ -178,22 +243,27 @@ export function ClarificationFlow({
             }
         }
     })
+
     const [saved, setSaved] = useState(loaded.saved)
     const savedRef = useRef(saved)
+
     const [error, setError] = useState(
         loaded.error ||
             (loaded.saved.controls.some((c) => c.conflicted)
                 ? 'Saved submission content conflicts with the server. Reset the chat to continue.'
                 : ''),
     )
+
     const [working, setWorking] = useState(false)
     const [checking, setChecking] = useState(false)
     const [cancelling, setCancelling] = useState(false)
     const cancelBusy = useRef(false)
     const latestRevision = useRef(snapshot.revision)
+
     const [stopped, setStopped] = useState(
         loaded.saved.controls.some((c) => c.conflicted),
     )
+
     const statusRef = useRef<HTMLParagraphElement>(null)
     useEffect(() => {
         if (snapshot.attempt?.status === 'running') statusRef.current?.focus()
@@ -205,14 +275,17 @@ export function ClarificationFlow({
     const mayRetry = useRef(true)
     useEffect(() => {
         mounted.current = true
+
         return () => {
             mounted.current = false
         }
     }, [])
+
     function save(next: Saved) {
         // Repeated cancellation attempts can outgrow the display history budget.
         // Drop oldest records first, but always retain the exact unresolved body.
         let excess = next.controls.length - maxSavedControls
+
         const controls = next.controls.filter((control) => {
             if (
                 excess <= 0 ||
@@ -220,8 +293,10 @@ export function ClarificationFlow({
             )
                 return true
             excess -= 1
+
             return false
         })
+
         next = { ...next, controls }
         // Persist before transport. If storage is full, do not send an
         // unrecoverable request. Never edit an existing control's request.
@@ -229,6 +304,7 @@ export function ClarificationFlow({
         savedRef.current = next
         setSaved(next)
     }
+
     function apply(next: Snapshot) {
         if (
             !mounted.current ||
@@ -239,6 +315,7 @@ export function ClarificationFlow({
         latestRevision.current = next.revision
         const current = savedRef.current
         let unresolved = current.unresolved
+
         const controls = current.controls
             .map((c) => {
                 const outcome = next.outcomes?.find(
@@ -247,7 +324,9 @@ export function ClarificationFlow({
                         o.operation === c.operation &&
                         o.original_submission_id === c.original,
                 )
+
                 const action = recoveryAction(next, c)
+
                 if (
                     c.request.submission_id === unresolved &&
                     ['settled', 'obsolete'].includes(action)
@@ -267,6 +346,7 @@ export function ClarificationFlow({
                                           'dispatch',
                               )?.request.submission_id
                             : undefined
+
                 return outcome && !c.conflicted ? { ...c, accepted: true } : c
             })
             .filter(
@@ -275,39 +355,44 @@ export function ClarificationFlow({
                     next.turns.some((t) => t.submission_id === c.original) ||
                     next.attempt?.submission_id === c.original,
             )
+
         save({ ...current, controls, unresolved })
         onSnapshot(next)
     }
-    function failed(failure: unknown) {
+
+    function failed(cause: unknown) {
         if (!mounted.current) return
-        if (failure instanceof RequestError) {
-            notBefore.current = Date.now() + (failure.retryAfter ?? 2) * 1000
-            mayRetry.current = failure.retryable
+
+        if (cause instanceof RequestError) {
+            notBefore.current = Date.now() + (cause.retryAfter ?? 2) * 1000
+            mayRetry.current = cause.retryable
         }
+
         setError(
-            failure instanceof Error
-                ? failure.message
+            cause instanceof Error
+                ? cause.message
                 : 'Clarification could not be completed.',
         )
     }
+
     async function send(control: SavedControl) {
         if (busy.current || cancelBusy.current || loaded.error) return
         busy.current = true
         setWorking(true)
         setError('')
         let failure: unknown
+
         try {
             const next =
                 control.operation === 'answer'
-                    ? await submitClarification(
-                          handle,
-                          control.request as AnswerRequest,
-                      )
+                    ? await submitClarification(handle, control.request)
                     : await cancelClarification(handle, control.request)
+
             apply(next)
         } catch (caught) {
             if (!mounted.current) return
             failure = caught
+
             if (
                 caught instanceof RequestError &&
                 caught.code === 'submission_conflict'
@@ -322,12 +407,15 @@ export function ClarificationFlow({
                     ),
                 })
             }
+
             failed(caught)
+
             // Every uncertain or rejected response is reconciled before deciding
             // whether the immutable request can be retried or the draft edited.
             try {
                 const next = await getConversation(handle)
                 apply(next)
+
                 if (
                     caught instanceof RequestError &&
                     [
@@ -355,6 +443,7 @@ export function ClarificationFlow({
                     })
                     setStopped(true)
                 }
+
                 if (
                     caught instanceof RequestError &&
                     caught.code === 'submission_conflict'
@@ -366,22 +455,28 @@ export function ClarificationFlow({
             }
         } finally {
             busy.current = false
+
             if (mounted.current) {
                 setWorking(false)
+
                 if (failure && !mayRetry.current) setStopped(true)
             }
         }
     }
+
     async function refresh(manual = false) {
         if (busy.current || loaded.error || Date.now() < notBefore.current)
             return
+
         if (manual && !savedRef.current.controls.some((c) => c.conflicted)) {
             attempts.current = 0
             mayRetry.current = true
             setStopped(false)
         }
+
         busy.current = true
         setChecking(true)
+
         try {
             const next = await getConversation(handle)
             apply(next)
@@ -391,18 +486,22 @@ export function ClarificationFlow({
             setStopped(true)
         } finally {
             busy.current = false
+
             if (mounted.current) setChecking(false)
         }
     }
+
     const onRefresh = useEffectEvent(refresh)
     const onSend = useEffectEvent(send)
     const onApply = useEffectEvent(apply)
     useEffect(() => {
         onApply(snapshot)
     }, [snapshot])
+
     const unresolved = saved.controls.find(
         (c) => c.request.submission_id === saved.unresolved,
     )
+
     const action = unresolved ? recoveryAction(snapshot, unresolved) : undefined
     const active = snapshot.attempt?.status === 'running'
     useEffect(() => {
@@ -415,10 +514,13 @@ export function ClarificationFlow({
             (!unresolved && !active)
         )
             return
+
         if (attempts.current >= 12) return
+
         const timer = window.setTimeout(
             () => {
                 attempts.current += 1
+
                 if (
                     unresolved &&
                     (action === 'dispatch' || action === 'retry') &&
@@ -429,6 +531,7 @@ export function ClarificationFlow({
             },
             Math.max(5000, notBefore.current - Date.now()),
         )
+
         return () => window.clearTimeout(timer)
     }, [
         working,
@@ -441,8 +544,10 @@ export function ClarificationFlow({
         snapshot,
         loaded.error,
     ])
+
     function submit(answers: Answer[]) {
         const pending = snapshot.attempt?.clarification
+
         if (
             !pending ||
             busy.current ||
@@ -450,6 +555,7 @@ export function ClarificationFlow({
             savedRef.current.unresolved
         )
             return
+
         const request: AnswerRequest = {
             conversation_id: handle.conversation_id,
             clarification_id: pending.id,
@@ -457,6 +563,7 @@ export function ClarificationFlow({
             expected_revision: snapshot.revision,
             answers: structuredClone(answers),
         }
+
         const control: SavedControl = {
             operation: 'answer',
             request,
@@ -464,6 +571,7 @@ export function ClarificationFlow({
             original: snapshot.attempt!.submission_id,
             accepted: false,
         }
+
         try {
             save({
                 ...savedRef.current,
@@ -478,16 +586,20 @@ export function ClarificationFlow({
             failed(failure)
         }
     }
+
     async function cancel() {
         if (cancelBusy.current || loaded.error) return
         cancelBusy.current = true
         setCancelling(true)
         let control: SavedControl | undefined
+
         try {
             const next = await getConversation(handle)
+
             if (!mounted.current) return
             apply(next)
             const pending = next.attempt?.clarification
+
             if (
                 !pending ||
                 !['running', 'awaiting_clarification'].includes(
@@ -495,12 +607,14 @@ export function ClarificationFlow({
                 )
             )
                 return
+
             const request: CancelRequest = {
                 conversation_id: handle.conversation_id,
                 clarification_id: pending.id,
                 submission_id: crypto.randomUUID(),
                 expected_revision: next.revision,
             }
+
             control = {
                 operation: 'cancel',
                 request,
@@ -520,9 +634,11 @@ export function ClarificationFlow({
         } catch (failure) {
             if (!mounted.current) return
             failed(failure)
+
             try {
                 const next = await getConversation(handle)
                 apply(next)
+
                 if (
                     control &&
                     failure instanceof RequestError &&
@@ -535,6 +651,7 @@ export function ClarificationFlow({
                     )
                 ) {
                     const current = savedRef.current
+
                     if (current.unresolved === control.request.submission_id)
                         save({ ...current, unresolved: undefined })
                 }
@@ -544,35 +661,48 @@ export function ClarificationFlow({
             }
         } finally {
             cancelBusy.current = false
+
             if (mounted.current) setCancelling(false)
         }
     }
+
     const pending =
         snapshot.attempt?.status === 'awaiting_clarification'
             ? snapshot.attempt.clarification
             : null
+
     const expiresAt = pending?.expires_at
     useEffect(() => {
         if (!expiresAt || working || checking || loaded.error) return
         const remaining = Date.parse(expiresAt) - Date.now()
+
         if (remaining < -1000) return
+
         const timer = window.setTimeout(
             () => void onRefresh(),
             Math.min(2147483647, Math.max(50, remaining + 50)),
         )
+
         return () => window.clearTimeout(timer)
     }, [expiresAt, working, checking, loaded.error])
     const terminal = snapshot.attempt?.status
+
     const accepted = saved.controls.filter(
-        (c) => c.accepted && c.operation === 'answer',
+        (
+            c,
+        ): c is SavedControl & {
+            operation: 'answer'
+            request: AnswerRequest
+        } => c.accepted && c.operation === 'answer',
     )
+
     return (
         <div className="grid min-w-0 gap-3">
             {accepted.map((c) => (
                 <SubmittedAnswers
                     key={c.request.submission_id}
                     pending={c.pending}
-                    answers={(c.request as AnswerRequest).answers}
+                    answers={c.request.answers}
                 />
             ))}
             {pending && !unresolved?.accepted && !loaded.error && (
@@ -585,7 +715,7 @@ export function ClarificationFlow({
                             : unresolved?.operation === 'answer' &&
                                 unresolved.request.clarification_id ===
                                     pending.id
-                              ? (unresolved.request as AnswerRequest).answers
+                              ? unresolved.request.answers
                               : []
                     }
                     disabled={

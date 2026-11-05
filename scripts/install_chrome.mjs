@@ -7,4 +7,5 @@ const result = await install({
     buildId: chromeBuild,
     cacheDir: fileURLToPath(new URL('../.tools/chrome', import.meta.url)),
 })
+
 console.log(`Chrome for Testing ${chromeBuild}: ${result.executablePath}`)

@@ -663,6 +663,21 @@ pnpm secrets:install
 uv run --locked --no-sync pre-commit install
 ```
 
+Oxlint and `@oxlint/plugins` are pinned together at 1.90.0. `pnpm lint:oxlint`
+runs all 18 vendored [anti-slop](https://github.com/dmmulroy/anti-slop) generic
+rules and `oxc/no-accumulating-spread` at error severity across owned JavaScript
+and TypeScript. `pnpm check` runs this check, so findings also block pre-push.
+Existing ESLint checks remain enabled. Generated output, agent assets, and the
+vendored plugin are excluded. Rule source, licenses, and the upstream commit are
+recorded in `tools/oxlint/anti-slop/UPSTREAM.md`. Effect rules are not enabled.
+Run `pnpm lint:oxlint:verify` after changing this configuration.
+
+React Doctor 0.9.18 retains its separate Oxlint 1.81.x dependency. Do not use a
+workspace override to force React Doctor onto the root Oxlint version. The
+anti-slop command explicitly selects `oxlint.anti-slop.json` with `--config`
+so React Doctor does not auto-discover these rules. Verify
+`pnpm react-doctor` when upgrading either tool.
+
 Each clone needs its own hook installation. Pre-commit coordinates the
 pre-commit, pre-push, and commit-msg hooks. Gitleaks scans staged changes with
 secrets redacted. Commitizen checks conventional messages, for example
@@ -715,7 +730,10 @@ skipped checks, reason, and alternative verification in the PR description.
 
 CI runs one `lint-and-test` job for Ruff lint/format and backend unit tests on
 pull requests targeting `main` or manual dispatch. It installs locked Python
-dependencies and uses provider substitutes, without PostgreSQL, Node, or Docker.
+dependencies and the web workspace's runtime dependencies with pinned Node and
+pnpm so backend contract tests can invoke the real frontend parsers. The web
+install skips development dependencies and lifecycle scripts. Tests use provider
+substitutes, without PostgreSQL or Docker.
 There is no push trigger; superseded runs are cancelled and each job has a
 three-minute timeout. CI does not replace the full local suite. Installed hooks
 and passing CI do not establish remote merge enforcement; see

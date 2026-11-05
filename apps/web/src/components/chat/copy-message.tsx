@@ -18,11 +18,13 @@ export function CopyMessage({
     useEffect(() => {
         if (state !== 'copied') return
         const timeout = window.setTimeout(() => setState('idle'), 2000)
+
         return () => window.clearTimeout(timeout)
     }, [state])
 
     async function copy() {
         setState('copying')
+
         try {
             await navigator.clipboard.writeText(text)
             setState('copied')

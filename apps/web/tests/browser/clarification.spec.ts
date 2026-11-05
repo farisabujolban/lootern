@@ -1,6 +1,6 @@
 import { test, expect, expectDraft, scan } from './fixtures'
 import type { Page } from '@playwright/test'
-import type { AnswerRequest } from '../../src/clarification-contract'
+import { z } from 'zod'
 
 async function begin(page: Page) {
     await page.goto('/')
@@ -12,6 +12,7 @@ async function begin(page: Page) {
         page.getByRole('group', { name: 'Which platform?' }),
     ).toBeVisible()
 }
+
 async function fill(page: Page) {
     await page.getByRole('radio', { name: 'Linux' }).focus()
     await page.keyboard.press('Space')
@@ -58,6 +59,7 @@ for (const key of ['ArrowDown', 'ArrowUp']) {
         const optional = page.getByRole('textbox', {
             name: 'Any constraints?',
         })
+
         await expect(
             page.getByRole('group', { name: 'Any constraints?' }),
         ).toBeFocused()
@@ -106,10 +108,12 @@ test('freeform Harper review saves corrections, restores drafts, and never submi
     await field.press('ControlOrMeta+Enter')
     await field.press('Shift+Enter')
     await expectDraft(field, '😀 This is a sentnce.\nMore\n')
+
     const grammar = card.getByRole('button', {
         name: 'Grammar (1)',
         exact: true,
     })
+
     await expect(grammar).toBeVisible({ timeout: 15_000 })
     await field.press('Tab')
     await expect(grammar).toBeFocused()
@@ -163,6 +167,7 @@ test('freeform Harper review saves corrections, restores drafts, and never submi
         .click()
     await review.getByRole('button', { name: 'Close grammar review' }).click()
     await page.reload()
+
     // Navigate back to the restored answer without editing or skipping it.
     for (let i = 0; i < 3; i++)
         await card.getByRole('button', { name: 'Next', exact: true }).click()
@@ -171,7 +176,10 @@ test('freeform Harper review saves corrections, restores drafts, and never submi
     await card.getByRole('button', { name: 'Submit answers' }).click()
     await expect(page.getByRole('article', { name: 'Answer' })).toBeVisible()
     expect(posts).toHaveLength(1)
-    expect((JSON.parse(posts[0]) as AnswerRequest).answers).toContainEqual({
+    expect(
+        z.object({ answers: z.array(z.json()) }).parse(JSON.parse(posts[0]))
+            .answers,
+    ).toContainEqual({
         question_id: 'optional',
         choice_ids: [],
         skipped: false,
@@ -212,13 +220,16 @@ test('freeform limits, validation focus, and disabled editor/grammar controls su
     await card.getByRole('button', { name: 'Grammar (1)', exact: true }).click()
     const review = card.getByRole('region', { name: 'Grammar review' })
     let release!: () => void
+
     const gate = new Promise<void>((resolve) => {
         release = resolve
     })
+
     await page.route('**/clarification/answers', async (route) => {
         await gate
         await route.continue()
     })
+
     try {
         await card.getByRole('button', { name: 'Submit answers' }).click()
         await expect(optional).toHaveAttribute('contenteditable', 'false')
@@ -234,6 +245,7 @@ test('freeform limits, validation focus, and disabled editor/grammar controls su
     } finally {
         release()
     }
+
     await expect(page.getByRole('article', { name: 'Answer' })).toBeVisible()
 })
 

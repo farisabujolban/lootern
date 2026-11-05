@@ -26,16 +26,20 @@ export function QuestionForm({
     onSubmit,
 }: QuestionFormProps) {
     const blocked = pending || disabled
+
     const [grammarControls, setGrammarControls] =
         useState<HTMLDivElement | null>(null)
+
     return (
         <form
             className="shrink-0"
             onSubmit={(event) => {
                 if (blocked || !message.trim() || message.length > 4000) {
                     event.preventDefault()
+
                     return
                 }
+
                 onSubmit(event)
             }}
         >

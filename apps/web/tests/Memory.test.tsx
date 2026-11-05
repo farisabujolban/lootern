@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import App from '../src/App'
 import type { Snapshot } from '../src/api'
+import { z } from 'zod'
 import {
     completed,
     handle as clarificationHandle,
@@ -11,6 +12,7 @@ import {
 } from './clarification-fixtures'
 
 const handle = { conversation_id: 'conversation', capability: 'secret' }
+
 const empty = {
     conversation_id: handle.conversation_id,
     revision: 0,
@@ -19,6 +21,7 @@ const empty = {
     context_truncated: false,
     retained_from_revision: 1,
 }
+
 const result = {
     request_id: 'original',
     answer: 'Remembered table.',
@@ -38,21 +41,24 @@ const result = {
     answer_at: '2026-10-28T10:00:01Z',
     context_truncated: false,
     retained_from_revision: 1,
-}
+} satisfies Omit<Snapshot['turns'][number], 'message'>
+
 const saved = {
     ...empty,
     revision: 1,
     turns: [{ ...result, message: 'Which table?' }],
 }
+
 const fetchMock = vi.fn<typeof fetch>()
 
-function chatBody(body: unknown) {
-    if (typeof body !== 'string') throw new Error('Missing body')
-    return JSON.parse(body) as {
-        submission_id: string
-        message: string
-        expected_revision: number
-    }
+const chatRequest = z.object({
+    submission_id: z.string(),
+    message: z.string(),
+    expected_revision: z.number().int(),
+})
+
+function chatBody(body: RequestInit['body']) {
+    return chatRequest.parse(JSON.parse(z.string().parse(body)))
 }
 
 function edit(text: string) {
@@ -98,26 +104,24 @@ test('a lost response reconciles one completed bubble without resubmitting', asy
             return await Promise.resolve(
                 Response.json({ ...empty, capability: handle.capability }),
             )
+
         if (path === '/api/chat') {
-            if (typeof options?.body !== 'string')
-                throw new Error('Missing body')
-            const body: unknown = JSON.parse(options.body)
-            if (
-                typeof body !== 'object' ||
-                body === null ||
-                !('submission_id' in body)
-            )
-                throw new Error('Missing identity')
+            const body = chatBody(options?.body)
             submissions.push(String(body.submission_id))
+
             const turn = {
                 ...result,
                 submission_id: String(body.submission_id),
                 message: 'Which table?',
             }
+
             committed = { ...saved, turns: [turn] }
+
             if (submissions.length === 1) throw new TypeError('Lost response')
+
             return Response.json(turn)
         }
+
         return Response.json(committed)
     })
     const user = userEvent.setup()
@@ -140,13 +144,14 @@ test.each([
 ])(
     'a %s failure restores the draft and retries with a fresh submission identity',
     async (code, message) => {
-        let latest: unknown = saved
+        let latest: Snapshot = saved
         const requests: ReturnType<typeof chatBody>[] = []
         fetchMock.mockImplementation(async (path, options) => {
             if (path !== '/api/chat')
                 return await Promise.resolve(Response.json(latest))
             const body = chatBody(options?.body)
             requests.push(body)
+
             if (requests.length === 1) {
                 latest = {
                     ...saved,
@@ -161,6 +166,7 @@ test.each([
                         continuation_status: null,
                     },
                 }
+
                 return Response.json(
                     {
                         request_id: 'provider-failure',
@@ -173,6 +179,7 @@ test.each([
                     { status: 503 },
                 )
             }
+
             const turn = {
                 ...result,
                 submission_id: body.submission_id,
@@ -180,7 +187,9 @@ test.each([
                 message: body.message,
                 answer: 'The columns.',
             }
+
             latest = { ...saved, revision: 5, turns: [...saved.turns, turn] }
+
             return Response.json(turn)
         })
         sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
@@ -225,7 +234,9 @@ test.each([true, false])(
             expected_revision: 1,
             message: 'And its columns?',
         }
+
         sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+
         if (hasSavedSubmission)
             sessionStorage.setItem(
                 `lootern-chat-submission:${handle.conversation_id}`,
@@ -272,14 +283,17 @@ test.each([true, false])(
 
 test('a successful POST survives a rate-limited snapshot refresh without resubmission', async () => {
     let finishRefresh!: (response: Response) => void
+
     const refresh = new Promise<Response>((resolve) => {
         finishRefresh = resolve
     })
+
     fetchMock.mockResolvedValueOnce(
         Response.json({ ...empty, capability: handle.capability }),
     )
     fetchMock.mockImplementationOnce(async (_path, options) => {
         const body = chatBody(options?.body)
+
         return await Promise.resolve(
             Response.json({ ...result, submission_id: body.submission_id }),
         )
@@ -324,6 +338,7 @@ test('a successful POST survives a rate-limited snapshot refresh without resubmi
 
     fetchMock.mockImplementationOnce(async (_path, options) => {
         const body = chatBody(options?.body)
+
         return await Promise.resolve(
             Response.json({
                 ...result,
@@ -451,6 +466,7 @@ test('refresh accepts lifecycle revision gaps between completed turns', async ()
 
 test('a rejected new question keeps its draft when reconciliation returns the previous completed attempt', async () => {
     sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+
     const previous = {
         ...saved,
         attempt: {
@@ -462,6 +478,7 @@ test('a rejected new question keeps its draft when reconciliation returns the pr
             clarification: null,
         },
     }
+
     fetchMock.mockImplementation((_path, options) =>
         Promise.resolve(
             options?.method === 'POST'
@@ -503,10 +520,12 @@ test('a rejected new question keeps its draft when reconciliation returns the pr
     const rejected = chatBody(
         fetchMock.mock.calls.find(([path]) => path === '/api/chat')?.[1]?.body,
     )
+
     let retryId = ''
     fetchMock.mockImplementationOnce(async (_path, options) => {
         const body = chatBody(options?.body)
         retryId = body.submission_id
+
         return await Promise.resolve(
             Response.json({
                 ...result,
@@ -536,10 +555,12 @@ test('a rejected new question keeps its draft when reconciliation returns the pr
     )
     await userEvent.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     expect(await screen.findByText('The columns.')).toBeVisible()
+
     const retried = chatBody(
         fetchMock.mock.calls.findLast(([path]) => path === '/api/chat')?.[1]
             ?.body,
     )
+
     expect(retried).toMatchObject({
         message: 'And its columns?',
         expected_revision: 1,
@@ -554,6 +575,7 @@ test.each(['completed', 'failed', 'cancelled', 'expired'] as const)(
             'lootern-conversation',
             JSON.stringify(clarificationHandle),
         )
+
         let latest: Snapshot = {
             ...waiting,
             attempt: {
@@ -564,10 +586,16 @@ test.each(['completed', 'failed', 'cancelled', 'expired'] as const)(
                 },
             },
         }
+
         fetchMock.mockImplementation(async (_path, options) => {
             await Promise.resolve()
+
             if (options?.method !== 'POST') return Response.json(latest)
-            const body = chatBody(options.body)
+
+            const body = z
+                .object({ submission_id: z.string() })
+                .parse(JSON.parse(z.string().parse(options.body)))
+
             const final = completed(body.submission_id)
             latest = {
                 ...final,

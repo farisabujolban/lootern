@@ -8,6 +8,7 @@ import { ESLint } from 'eslint'
 
 const webRoot = path.resolve(import.meta.dirname, '..')
 const require = createRequire(import.meta.url)
+
 const eslintCli = path.join(
     path.dirname(require.resolve('eslint/package.json')),
     'bin/eslint.js',
@@ -15,13 +16,16 @@ const eslintCli = path.join(
 
 test('frontend checks reject unsafe types, Hooks, JSX, and Tailwind violations', async () => {
     const directories = []
+
     try {
         // Real files let the TypeScript project service check both source and tests.
         for (const parent of ['src', 'tests']) {
             const directory = await mkdtemp(
                 path.join(webRoot, parent, 'eslint-check-'),
             )
+
             directories.push(directory)
+
             const fixtures = [
                 {
                     name: 'unsafe.test.ts',
@@ -57,24 +61,30 @@ export function Effect({ message }: { message: string }) {
                     rule: 'better-tailwindcss/no-duplicate-classes',
                 },
             ]
+
             const paths = []
+
             for (const fixture of fixtures) {
                 const file = path.join(directory, fixture.name)
                 paths.push(file)
                 await writeFile(file, fixture.code)
             }
+
             const result = spawnSync(
                 process.execPath,
                 [eslintCli, ...paths, '--format', 'json', '--max-warnings=0'],
                 { cwd: webRoot, encoding: 'utf8' },
             )
+
             assert.equal(result.error, undefined)
             assert.equal(result.status, 1, result.stderr || result.stdout)
             const reports = JSON.parse(result.stdout)
+
             for (const [index, fixture] of fixtures.entries()) {
                 const report = reports.find(
                     (item) => item.filePath === paths[index],
                 )
+
                 assert.ok(report, `No lint report for ${fixture.name}`)
                 assert.equal(report.fatalErrorCount, 0)
                 assert.ok(
@@ -84,6 +94,7 @@ export function Effect({ message }: { message: string }) {
                     `${parent}/${fixture.name} did not trigger ${fixture.rule}`,
                 )
             }
+
             const validFile = path.join(directory, 'valid.test.tsx')
             await writeFile(
                 validFile,
@@ -103,14 +114,17 @@ export function Valid() {
         }
 
         const eslint = new ESLint({ cwd: webRoot })
+
         const [configReport] = await eslint.lintText('missingFunction()', {
             filePath: path.join(webRoot, 'example.config.mjs'),
         })
+
         assert.ok(
             configReport.messages.some(
                 (message) => message.ruleId === 'no-undef',
             ),
         )
+
         for (const output of ['dist', 'coverage', 'src/generated']) {
             assert.equal(
                 await eslint.isPathIgnored(

@@ -25,6 +25,8 @@ Use Node 22.22.0 and pnpm 11.28.7. Install with
 `pnpm install --frozen-lockfile`, then run from the repository root:
 
 ```sh
+pnpm lint:oxlint
+pnpm lint:oxlint:verify
 pnpm --filter @lootern/web check
 pnpm --filter @lootern/web lint:verify
 pnpm knip
@@ -41,6 +43,11 @@ remains 22.22.0. Neither command uses an unpinned download. The container's
 final runtime remains Python plus built frontend assets.
 
 ## Type checking, lint, and formatting
+
+Root `pnpm lint:oxlint` adds the vendored anti-slop generic rules at error
+severity before the existing ESLint checks in `pnpm check`. It does not transfer
+or disable ESLint rules. The root README owns commands, exclusions, provenance,
+and the separate Oxlint versions used by this check and React Doctor.
 
 Both application and Vite TypeScript configurations explicitly enable `strict`.
 Root `pnpm check` verifies generated API-type drift before dispatching package

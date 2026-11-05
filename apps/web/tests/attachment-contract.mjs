@@ -5,12 +5,14 @@ import { getConversation, sendMessage } from '../src/api.ts'
 const input = JSON.parse(readFileSync(0, 'utf8'))
 const bytes = new TextEncoder().encode(JSON.stringify(input.tables)).length
 const accepted = []
+
 for (const [read, body] of [
     [() => sendMessage('Show data'), input.response],
     [() => getConversation(input.handle), input.snapshot],
 ]) {
     if (body === undefined) continue
     globalThis.fetch = async () => new Response(JSON.stringify(body))
+
     try {
         const parsed = await read()
         accepted.push(
@@ -21,4 +23,5 @@ for (const [read, body] of [
         accepted.push(false)
     }
 }
+
 process.stdout.write(JSON.stringify({ bytes, accepted }))

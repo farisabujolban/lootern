@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -12,15 +13,27 @@ import {
 } from './clarification-fixtures'
 import type { Snapshot } from '../src/api'
 
+const storedControls = z.looseObject({
+    controls: z.array(
+        z.looseObject({
+            request: z.looseObject({ submission_id: z.string() }),
+        }),
+    ),
+    unresolved: z.string().optional(),
+})
+
 const key = `lootern-clarification:${handle.conversation_id}`
+
 beforeEach(() => {
     vi.useFakeTimers()
     sessionStorage.clear()
 })
+
 afterEach(() => vi.useRealTimers())
 
 function Harness({ initial = waiting }: { initial?: Snapshot }) {
     const [snapshot, setSnapshot] = useState(initial)
+
     return (
         <>
             <p>{snapshot.attempt?.status}</p>
@@ -66,19 +79,24 @@ test.each([
             'fetch',
             vi.fn(async (path: string, options?: RequestInit) => {
                 if (options?.method !== 'POST') return Response.json(server)
+
                 if (path.endsWith('/answers')) {
-                    answers.push(options.body as string)
+                    answers.push(z.string().parse(options.body))
+
                     if (answers.length === 1)
                         return new Promise<Response>((resolve) => {
                             finishAnswer = resolve
                         })
                     server = completed()
+
                     return answerResponse(server)
                 }
-                cancellations.push(options.body as string)
+
+                cancellations.push(z.string().parse(options.body))
                 // Cancellation read revision 1. Answer acceptance won the race,
                 // but admission rejected dispatch before cancellation arrived.
                 server = accepted('awaiting_dispatch')
+
                 return Response.json(
                     {
                         request_id: 'cancel-conflict',
@@ -122,17 +140,21 @@ test.each([
             await Promise.resolve()
         })
         expect(server.attempt!.continuation_status).toBe('awaiting_dispatch')
-        const persisted = JSON.parse(sessionStorage.getItem(key)!) as {
-            controls: unknown[]
-        }
+
+        const persisted = storedControls.parse(
+            JSON.parse(sessionStorage.getItem(key)!),
+        )
+
         expect(persisted.controls[0]).toMatchObject({
             ...control,
             accepted: true,
         })
+
         if (reload) {
             unmount()
             render(<Harness initial={server} />)
         }
+
         if (manual) {
             await act(() => vi.advanceTimersByTimeAsync(2000))
             await act(async () => {
@@ -144,6 +166,7 @@ test.each([
                 await Promise.resolve()
             })
         }
+
         await act(() => vi.advanceTimersByTimeAsync(5000))
         expect(answers).toEqual([
             JSON.stringify(request),
@@ -158,6 +181,8 @@ test.each([
         expect(answers).toHaveLength(2)
     },
 )
+
+const noReceipts: NonNullable<Snapshot['outcomes']> = []
 
 const cancellation = {
     ...control,
@@ -184,13 +209,18 @@ test('a retried cancellation conflict preserves restored answer recovery for man
         'fetch',
         vi.fn(async (path: string, options?: RequestInit) => {
             await Promise.resolve()
+
             if (options?.method !== 'POST') return Response.json(server)
-            posts.push(options.body as string)
+            posts.push(z.string().parse(options.body))
+
             if (path.endsWith('/answers')) {
                 server = completed()
+
                 return answerResponse(server)
             }
+
             server = accepted()
+
             return Response.json(
                 {
                     request_id: 'cancel-conflict',
@@ -232,7 +262,7 @@ test.each([
     ['completed', completed(), control, cancellation, false],
     [
         'missing receipt',
-        { ...accepted(), outcomes: [] as Snapshot['outcomes'] },
+        { ...accepted(), outcomes: noReceipts },
         control,
         cancellation,
         false,
@@ -277,8 +307,10 @@ test.each([
             'fetch',
             vi.fn(async (_path, options?: RequestInit) => {
                 await Promise.resolve()
+
                 if (options?.method !== 'POST') return Response.json(snapshot)
-                posts.push(options.body as string)
+                posts.push(z.string().parse(options.body))
+
                 return answerResponse(completed())
             }),
         )
