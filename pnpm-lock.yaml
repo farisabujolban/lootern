@@ -27,8 +27,8 @@ importers:
         specifier: 1.90.0
         version: 1.90.0
       '@puppeteer/browsers':
-        specifier: 3.2.5
-        version: 3.2.5(proxy-agent@8.0.2(supports-color@10.2.2))(yauzl@2.10.0)
+        specifier: 3.2.6
+        version: 3.2.6(proxy-agent@8.0.2(supports-color@10.2.2))(yauzl@2.10.0)
       eslint:
         specifier: 9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@10.2.2)
@@ -1308,6 +1308,19 @@ packages:
 
   '@puppeteer/browsers@3.2.5':
     resolution: {integrity: sha512-UoCo3Pynbm37aLEEoydSiG+t24ui7sLD40+07CKxzxNy4PpSowJMkvlLIiV67XjP1lMVynhQVnuwlTABqBH8LQ==}
+    engines: {node: '>=22.12.0'}
+    hasBin: true
+    peerDependencies:
+      proxy-agent: '>=8.0.1'
+      yauzl: ^2.10.0 || ^3.4.0
+    peerDependenciesMeta:
+      proxy-agent:
+        optional: true
+      yauzl:
+        optional: true
+
+  '@puppeteer/browsers@3.2.6':
+    resolution: {integrity: sha512-MJP29gVoHznmqmwhH1tlZqzfeQ3aylTpSSa6WKZXtkwYUH02i9imBmWGTyZrbnAou5paX78SE4jMAUqnEPf8ug==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -6549,6 +6562,14 @@ snapshots:
       playwright: 1.64.1
 
   '@puppeteer/browsers@3.2.5(proxy-agent@8.0.2(supports-color@10.2.2))(yauzl@2.10.0)':
+    dependencies:
+      modern-tar: 0.8.6
+      yargs: 18.2.0
+    optionalDependencies:
+      proxy-agent: 8.0.2(supports-color@10.2.2)
+      yauzl: 2.10.0
+
+  '@puppeteer/browsers@3.2.6(proxy-agent@8.0.2(supports-color@10.2.2))(yauzl@2.10.0)':
     dependencies:
       modern-tar: 0.8.6
       yargs: 18.2.0
