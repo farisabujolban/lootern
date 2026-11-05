@@ -1,0 +1,4 @@
+# No accepted rule exceptions. Review specific exceptions with the Dockerfile.
+failure-threshold: warning
+ignored: []
+no-fail: false

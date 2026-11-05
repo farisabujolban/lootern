@@ -36,6 +36,9 @@ pnpm browser:verify
 pnpm test:browser --built
 pnpm test:performance --built
 
+# Lint and check build configuration before creating an application image.
+pnpm docker:check
+
 # Remove only this invocation's image tag; test runners clean their containers.
 image="lootern-pre-push:run-$$"
 trap 'docker image rm "$image" >/dev/null 2>&1 || true' 0
