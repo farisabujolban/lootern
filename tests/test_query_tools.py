@@ -170,6 +170,24 @@ async def test_sql_joins_ctes_aggregation_duplicate_labels_and_exact_values(
     assert result["data"]["rows"][0][1:] == [2, 4]
 
 
+@pytest.mark.parametrize(
+    "predicate,expected",
+    [
+        ("appid IN (1)", [[1]]),
+        ("appid IN (1, 2)", [[1], [2]]),
+        ("appid NOT IN (1)", [[2], [3], [100]]),
+        ("appid NOT IN (1, 2)", [[3], [100]]),
+    ],
+)
+async def test_sql_membership_returns_matching_rows(
+    catalog: Settings, predicate: str, expected: list[list[int]]
+) -> None:
+    query = f"SELECT appid FROM public.game WHERE {predicate} ORDER BY appid"  # noqa: S608, fixed test predicates.
+    result = await execute(catalog, query)
+    assert result["ok"], result
+    assert result["data"]["rows"] == expected
+
+
 async def test_fifty_rows_extra_probe_explicit_limit_and_bytes(
     database: Settings,
 ) -> None:

@@ -13,6 +13,7 @@ from app.settings import Settings
 from app.sql_policy import MAX_DEPTH, MAX_NODES, RejectedSqlError, check_size, validate
 from app.tool_contracts import TOOL_INPUTS, SearchInput, SqlInput
 from app.tool_limits import ToolBudget
+from pglast import parser
 from pydantic import SecretStr, ValidationError
 
 
@@ -94,6 +95,52 @@ def test_sql_input_byte_bound(query: str) -> None:
 )
 def test_supported_sql_policy(query: str) -> None:
     validate(query)
+
+
+@pytest.mark.parametrize("operator", ["IN", "NOT IN"])
+@pytest.mark.parametrize("values", ["1", "1, 2", "abs(1), 1 + 1"])
+def test_sql_membership_policy(operator: str, values: str) -> None:
+    # SQL fragments come only from the fixed regression cases above.
+    query = f"SELECT appid FROM public.game WHERE abs(appid) {operator} ({values})"  # noqa: S608
+    validate(query)
+
+
+@pytest.mark.parametrize("operator", ["IN", "NOT IN"])
+@pytest.mark.parametrize(
+    "expression,reason",
+    [
+        ("pg_sleep(1) {operator} (1)", "function"),
+        ("appid {operator} (1, abs(pg_sleep(1)))", "function"),
+        ("appid::regclass {operator} (1)", "cast"),
+        ("appid {operator} (1, 'game'::regclass)", "cast"),
+        ("(appid OPERATOR(public.+) 1) {operator} (1)", "operator"),
+        ("appid {operator} (1, 1 OPERATOR(public.+) 2)", "operator"),
+        ("ARRAY[appid] {operator} (1)", "syntax"),
+        ("appid {operator} (1, ARRAY[2])", "syntax"),
+        ("(SELECT oid FROM pg_catalog.pg_authid) {operator} (1)", "relation"),
+        ("appid {operator} (1, (SELECT oid FROM pg_catalog.pg_authid))", "relation"),
+    ],
+)
+def test_sql_membership_rejects_forbidden_children(
+    operator: str, expression: str, reason: str
+) -> None:
+    # Deliberately submit forbidden syntax from fixed regression cases.
+    query = f"SELECT {expression.format(operator=operator)} FROM public.game"  # noqa: S608
+    with pytest.raises(RejectedSqlError, match=f"^{reason}$"):
+        validate(query)
+
+
+@pytest.mark.parametrize("operator", ["IN", "NOT IN"])
+def test_sql_membership_rejects_unknown_fields(
+    operator: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query = f"SELECT appid FROM public.game WHERE appid {operator} (1, 2)"  # noqa: S608, fixed test operators.
+    tree = json.loads(parser.parse_sql_json(query))
+    expression = tree["stmts"][0]["stmt"]["SelectStmt"]["whereClause"]["A_Expr"]
+    expression["unreviewed_field"] = 1
+    monkeypatch.setattr(parser, "parse_sql_json", lambda _query: json.dumps(tree))
+    with pytest.raises(RejectedSqlError, match="^syntax$"):
+        validate(query)
 
 
 @pytest.mark.parametrize(
