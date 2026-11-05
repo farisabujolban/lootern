@@ -2,10 +2,14 @@
 
 import argparse
 import os
+import re
 import secrets
+import signal
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,24 +23,41 @@ POSTGRES_IMAGE = (
 )
 
 
-def docker(*args: str, env: dict[str, str] | None = None) -> str:
+def docker(*args: str, env: dict[str, str] | None = None, timeout: float = 30) -> str:
     # Fixed executable; arguments and environment come from this local test runner.
     return subprocess.check_output(  # noqa: S603
         ["docker", *args],  # noqa: S607
         text=True,
         env=env,
+        stderr=subprocess.PIPE,
+        timeout=timeout,
     ).strip()
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs=argparse.REMAINDER)
-    args = parser.parse_args()
-    command = args.command
-    if command[:1] == ["--"]:
-        command = command[1:]
-    command = command or [sys.executable, "-m", "pytest", "-m", "integration", "tests"]
-    name = f"lootern-ci-db-{uuid4().hex}"
+class CleanupError(RuntimeError):
+    """The exact generated resource could not be removed within its budget."""
+
+
+@contextmanager
+def cleanup_signals() -> Iterator[None]:
+    """Allow bounded child/container cleanup to finish after a handled signal."""
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGALRM)
+    previous = {sig: signal.signal(sig, signal.SIG_IGN) for sig in signals}
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+@contextmanager
+def temporary_postgres(
+    *, name: str | None = None, clear_model_keys: bool = True
+) -> Iterator[dict[str, str]]:
+    """Provision only a fresh tmpfs server. Existing test callers clear AI keys."""
+    name = name or f"lootern-ci-db-{uuid4().hex}"
+    if not re.fullmatch(r"lootern-(?:ci|eval)-db-[0-9a-f]{32}", name):
+        raise ValueError("Expected a generated disposable container name.")
     bootstrap = secrets.token_hex(24)
     owner = secrets.token_hex(24)
     reader = secrets.token_hex(24)
@@ -114,14 +135,35 @@ def main() -> int:
             "POSTGRES_USER": "lootern_owner",
             "LOOTERN_READER_USER": "lootern_reader",
             "LOOTERN_READER_PASSWORD": reader,
-            "GOOGLE_API_KEY": "",
-            "GEMINI_API_KEY": "",
             "LOOTERN_REQUIRE_WEB_BUILD": "0",
             "LOOTERN_ANALYTICAL_TOOLS": "false",
             "LOOTERN_CONVERSATION_MEMORY": "false",
             "LANGSMITH_TRACING": "false",
             "LANGCHAIN_TRACING_V2": "false",
         }
+        if clear_model_keys:
+            environment.update(GOOGLE_API_KEY="", GEMINI_API_KEY="")
+        yield environment
+    finally:
+        # Remove only this invocation's generated temporary container.
+        # A second handled signal must not interrupt the bounded cleanup.
+        with cleanup_signals():
+            try:
+                docker("rm", "-f", "-v", name, timeout=10)
+            except Exception:
+                print(f"Cleanup failed; recover container {name}", file=sys.stderr)
+                raise CleanupError(name) from None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    command = args.command
+    if command[:1] == ["--"]:
+        command = command[1:]
+    command = command or [sys.executable, "-m", "pytest", "-m", "integration", "tests"]
+    with temporary_postgres() as environment:
         print(
             "Running tests against temporary PostgreSQL with separate owner/reader roles.",
             flush=True,
@@ -129,13 +171,6 @@ def main() -> int:
         # The optional command is explicitly supplied by the developer, never HTTP input.
         result = subprocess.run(command, cwd=ROOT, env=environment)  # noqa: S603
         return result.returncode
-    finally:
-        # Remove only this invocation's generated temporary container.
-        subprocess.run(  # noqa: S603
-            ["docker", "rm", "-f", "-v", name],  # noqa: S607
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
 
 
 if __name__ == "__main__":
