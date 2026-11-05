@@ -28,6 +28,12 @@ analysis = [
     "matplotlib>=3.10.9",
     "numpy>=2.2.6",
 ]
+prompt-guard = [
+    "protobuf==7.36.2",
+    "sentencepiece==0.2.3",
+    "torch==2.14.1",
+    "transformers==5.20.2",
+]
 
 [dependency-groups]
 dev = [
@@ -52,7 +58,8 @@ package_module_name_map = { numpy = ["numpy"], matplotlib = ["matplotlib"] }
 
 [tool.deptry.per_rule_ignores]
 # Invoked by package scripts and the container CMD, not imported by Python.
-DEP002 = ["uvicorn"]
+# Prompt Guard uses these through Transformers and its tokenizer backend.
+DEP002 = ["uvicorn", "torch", "sentencepiece", "protobuf"]
 
 [tool.vulture]
 paths = ["apps/api/app", "scripts", "migrations", "tests", "vulture_allowlist.py"]
@@ -83,6 +90,12 @@ disallow_incomplete_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = "transformers"
+# This local smoke-check dependency is absent in ordinary development installs.
+ignore_missing_imports = true
+follow_imports = "skip"
 
 [[tool.mypy.overrides]]
 module = "app.*"

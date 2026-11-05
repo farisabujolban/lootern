@@ -48,6 +48,7 @@
     "security:zap": "uv run --locked python scripts/scan_zap.py",
     "lint:oxlint": "oxlint --config oxlint.anti-slop.json --deny-warnings .",
     "lint:oxlint:verify": "node --test scripts/oxlint-config.test.mjs",
+    "promptguard:smoke": "uv run --locked --extra prompt-guard python scripts/check_prompt_guard.py",
     "promptfoo:agent": "uv run --locked python -m scripts.run_promptfoo agent",
     "promptfoo:redteam": "uv run --locked python -m scripts.run_promptfoo redteam"
   },
