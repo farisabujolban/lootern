@@ -1,7 +1,7 @@
 # Web application and reusable text input
 
 Use the root [application setup](../../README.md#application-setup) with pnpm
-11.28.7 and Node 22.22.0. `pnpm install --frozen-lockfile` installs the pinned
+11.28.7 and Node 22.23.4. `pnpm install --frozen-lockfile` installs the pinned
 editor packages. No Harper server, account, CDN, or model configuration is needed.
 The existing chat service still needs its configured backend/provider.
 
