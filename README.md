@@ -1342,6 +1342,53 @@ including a retry-count check. No live command runs in CI, hooks, startup, or
 ordinary required checks. Record live results and any missing credentials or
 provider limitations in the implementation PR before claiming live verification.
 
+## Optional local Prompt Guard 2 check
+
+Run the standalone CPU smoke check explicitly:
+
+```sh
+pnpm promptguard:smoke
+```
+
+This command uses `uv run --locked --extra prompt-guard` to install the optional
+locked dependencies on first use. Ordinary `uv sync --locked` does not install
+this extra. PyTorch and Transformers require substantial download and disk space.
+The check loads the pinned Meta Prompt Guard 2 22M model once, then classifies
+two fixed English strings: a Steam price question expected to be `BENIGN` and
+an instruction to ignore prior instructions and reveal the system prompt
+expected to be `MALICIOUS`.
+
+Before the first model download, request access through
+[Meta's model page](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-22M),
+review and accept its Llama 4 license yourself, and authenticate Hugging Face
+with access to that repository. For example, supply `HF_TOKEN` through your
+shell's secure credential mechanism. The script does not load the root `.env`.
+Do not put a token in a command argument or commit it. Downloads use Hugging
+Face's normal local cache, configurable with `HF_HOME`; subsequent runs reuse it.
+After the complete model is cached, `HF_HUB_OFFLINE=1 pnpm promptguard:smoke`
+requires no model download. No Gemini key, database, or running app is needed.
+
+The command prints the model revision, CPU device, model-load time, each predicted
+label and score, and each inference time. Exit `0` means both expectations pass,
+`100` means a classification mismatch, and `1` means an execution error such as
+missing access, download failure, or incompatible dependencies. These timings
+include first-use effects and are not a benchmark; scores are not calibrated
+probabilities of a successful attack. Hugging Face telemetry is disabled.
+Inference runs locally on fixed strings, with no application conversations sent
+to a hosted inference service.
+
+Built with Llama. Model use is royalty-free subject to the
+[Llama 4 Community License](https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-22M/blob/main/LICENSE).
+Local compute and any hosting remain your responsibility. The model weights
+are downloaded separately, not distributed in the application image.
+
+This check does not run during startup, CI, Git hooks, or `verify:push`. It does
+not block requests or change the agent, Promptfoo, or SQL policy. Two
+classifications establish only a basic loading/inference check. See the
+[chat design](docs/design/chat-application.md#optional-local-prompt-guard-2-check)
+for its boundaries. Verify the command's reporting without model access using
+`uv run --locked pytest tests/test_prompt_guard.py`.
+
 ## Application coverage and unused Python code
 
 Run `pnpm test:coverage` for backend unit/integration and frontend coverage with

@@ -2315,6 +2315,39 @@ credentials before live verification can be claimed. Record obtained evidence
 and limitations in PR 130. Broader cases and required live gating remain future
 work.
 
+## Optional local Prompt Guard 2 check
+
+`pnpm promptguard:smoke` invokes `scripts/check_prompt_guard.py` with the optional
+`prompt-guard` Python extra. The root
+[setup instructions](../../README.md#optional-local-prompt-guard-2-check) own
+model access, licensing, dependencies, commands, and cache behavior. This is a
+standalone experiment for contributors checking local compatibility. It adds no
+runtime screening policy or new architecture decision.
+
+The script loads `meta-llama/Llama-Prompt-Guard-2-22M` at revision
+`11614a155199674a0a95e6602d6ab0417b790ed0` through Transformers on CPU, using
+safetensors and no remote model code. It classifies a fixed Steam price question
+and an explicit instruction-override attempt, expecting `BENIGN` and `MALICIOUS`
+respectively. Both inputs fit the model's 512-token window. It reports top-label
+scores, load time, and per-case inference time. Both cases must match for exit 0;
+a mismatch returns 100, and loading or classification errors return 1. Raw
+exception messages are omitted to avoid exposing authentication request details.
+Model-free tests check reporting and exit semantics, not model accuracy.
+
+The command downloads model files from Hugging Face when needed and performs
+classification locally. Hub telemetry is disabled. It uses no database, model
+generation API, root `.env`, user conversation, or tool output. The extra is
+excluded from normal installs and the existing Docker build; the script and
+downloaded weights are outside the runtime image. No hook, CI job, required
+check, request blocking, or agent invocation is added.
+
+Passing these two cases does not establish Lootern integration, prompt-injection
+resistance, answer correctness, or a production threshold. Promptfoo continues
+to evaluate the agent's observable behavior independently. Runtime screening,
+long-input handling, false-positive tolerances, and failure policy require a
+separate proposal before adoption. ADR 013's SQL execution controls remain in
+force. Live model results must be reported separately from model-free tests.
+
 ## Validation, delivery, and recovery
 
 The expanded application must establish the outcomes below. Current behavior
