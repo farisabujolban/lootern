@@ -175,15 +175,29 @@ def test_api_deadline_exhaustion_remains_non_retryable_504(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cancelled = []
+    entered = asyncio.Event()
+
+    async def expire_after_dispatch(work, timeout):
+        task = asyncio.ensure_future(work)
+        try:
+            # Let model admission finish before expiring the request. A short
+            # wall-clock budget can reject the model before dispatch ever starts.
+            await asyncio.wait_for(entered.wait(), timeout)
+            return await asyncio.wait_for(task, timeout=0)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     async def slow(*_args, **_kwargs):
         try:
-            await asyncio.sleep(10)
+            entered.set()
+            await asyncio.Event().wait()
         finally:
             cancelled.append(True)
 
     monkeypatch.setattr("app.analytical_agent.dispatch", slow)
-    settings = config(agent_timeout_seconds=1.6)
+    monkeypatch.setattr("app.model_execution.wait_for", expire_after_dispatch)
+    settings = config(agent_timeout_seconds=30)
     model = ScriptedModel(script=[tool_call("get_database_schema", {})])
     with TestClient(create_app(service=ChatService(settings, model=model))) as client:
         response = client.post("/api/chat", json={"message": "Schema"})
