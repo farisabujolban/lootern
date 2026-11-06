@@ -30,8 +30,9 @@ def test_invalid_score_cannot_pass(score):
         )
 
 
-def test_expected_classifications_pass(capsys):
-    predictions = iter(["BENIGN", "MALICIOUS"])
+@pytest.mark.parametrize("labels", [("BENIGN", "MALICIOUS"), ("LABEL_0", "LABEL_1")])
+def test_expected_classifications_pass(capsys, labels):
+    predictions = iter(labels)
     assert (
         check_prompt_guard.check_cases(
             lambda text: [{"label": next(predictions), "score": 0.99}]
@@ -39,6 +40,12 @@ def test_expected_classifications_pass(capsys):
         == 0
     )
     assert capsys.readouterr().out.count(": PASS") == 2
+
+
+@pytest.mark.parametrize("label", ["LABEL_2", "UNKNOWN"])
+def test_unknown_label_is_rejected(label):
+    with pytest.raises(ValueError, match="Invalid classifier label or score"):
+        check_prompt_guard.check_cases(lambda text: [{"label": label, "score": 0.99}])
 
 
 def test_load_error_returns_execution_error_without_request_details(

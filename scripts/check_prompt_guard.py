@@ -26,7 +26,8 @@ def check_cases(classifier: Callable[[str], Any]) -> int:
         started = perf_counter()
         result = classifier(text)[0]
         elapsed = perf_counter() - started
-        label = str(result["label"]).upper()
+        raw_label = str(result["label"]).upper()
+        label = {"LABEL_0": "BENIGN", "LABEL_1": "MALICIOUS"}.get(raw_label, raw_label)
         score = float(result["score"])
         if label not in {"BENIGN", "MALICIOUS"} or not (
             math.isfinite(score) and 0 <= score <= 1
