@@ -64,7 +64,9 @@ class SyntheticService:
 
 class SyntheticTableService(ChatService):
     def __init__(self) -> None:
-        self.settings = Settings(reader_password=SecretStr("synthetic"))
+        self.settings = Settings(
+            reader_password=SecretStr("synthetic"), analytical_tools=False
+        )
         self.calls: list[str] = []
 
     def execution_deadline(self) -> ExecutionDeadline:
@@ -79,9 +81,7 @@ class SyntheticTableService(ChatService):
         deadline: ExecutionDeadline | None = None,
     ) -> tuple[str, list[str], list[ToolActivity]]:
         self.calls.append(message)
-        budget = ToolBudget(
-            Settings(reader_password=SecretStr("synthetic")), execution=deadline
-        )
+        budget = ToolBudget(self.settings, execution=deadline)
         registry = budget.results
         columns = [
             TableColumn(key="name", label="Stored game name"),

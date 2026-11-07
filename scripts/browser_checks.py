@@ -31,6 +31,8 @@ def server_environment() -> dict[str, str]:
         "PYTHONUNBUFFERED": "1",
         "LANGSMITH_TRACING": "false",
         "LANGCHAIN_TRACING_V2": "false",
+        # Scripted chat fixtures return plain text even when local RAG is enabled.
+        "LOOTERN_DOCUMENT_RAG": "false",
     }
 
 
