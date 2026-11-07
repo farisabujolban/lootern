@@ -17,11 +17,12 @@ COPY --from=ghcr.io/astral-sh/uv:0.12.23@sha256:61d393e44e249f2e4b526b6c7ddcecce
 WORKDIR /app
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project
+ARG INSTALL_DOCUMENTS=false
+RUN if [ "$INSTALL_DOCUMENTS" = true ]; then uv sync --locked --no-dev --no-install-project --extra documents; else uv sync --locked --no-dev --no-install-project; fi
 
 FROM python-base AS runtime
 WORKDIR /app
-RUN groupadd --gid 10001 lootern && useradd --uid 10001 --gid 10001 --no-create-home lootern
+RUN groupadd --gid 10001 lootern && useradd --uid 10001 --gid 10001 --no-create-home lootern && mkdir /app/model-cache && chown 10001:10001 /app/model-cache
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LOOTERN_REQUIRE_WEB_BUILD=1
 COPY --from=python-build /app/.venv /app/.venv
 COPY apps/api/app/ apps/api/app/

@@ -1,7 +1,7 @@
 """Bounded presentation records from actual tool results, without raw rows or diagnostics."""
 
 import json
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from .contracts import ToolActivity
 from .tool_contracts import SearchInput, SqlInput
@@ -13,20 +13,33 @@ def describe_tool_activity(
     public_name: Literal[
         "get_database_schema",
         "search_games",
+        "search_documents",
         "execute_sql",
         "display_table",
         "unknown_tool",
     ]
-    if name == "get_database_schema":
-        public_name = "get_database_schema"
-    elif name == "search_games":
-        public_name = "search_games"
-    elif name == "execute_sql":
-        public_name = "execute_sql"
-    elif name == "display_table":
-        public_name = "display_table"
-    else:
-        public_name = "unknown_tool"
+    public_name = cast(
+        Literal[
+            "get_database_schema",
+            "search_games",
+            "search_documents",
+            "execute_sql",
+            "display_table",
+            "unknown_tool",
+        ],
+        (
+            name
+            if name
+            in {
+                "get_database_schema",
+                "search_games",
+                "search_documents",
+                "execute_sql",
+                "display_table",
+            }
+            else "unknown_tool"
+        ),
+    )
     if not result["ok"]:
         return ToolActivity(
             name=public_name,
@@ -38,6 +51,10 @@ def describe_tool_activity(
         tables = result["data"]["tables"]
         summary = f"Inspected {len(tables)} tables"
         details = "\n".join(table["name"] for table in tables)
+    elif name == "search_documents":
+        passages = result["data"]["passages"]
+        summary = f"Selected {len(passages)} passages using BM25, vector search, and reciprocal rank fusion."
+        details = "\n".join(f"{p['title']}, page {p['page']}" for p in passages)
     elif name == "display_table":
         summary = "Selected a table for the answer"
         details = ""

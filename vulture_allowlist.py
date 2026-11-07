@@ -92,6 +92,13 @@ _ = (
     dynamic.require_reader,
     dynamic.default_blank_values,
     dynamic.parse_port,
+    # Pydantic validates document queries and exact passage offsets.
+    dynamic.nonblank_query,
+    dynamic.exact_offsets,
+    # LangGraph reads this TypedDict field through string keys.
+    dynamic.grounded_answer_repairs,
+    # FastAPI dispatches the existing read-only evidence pages.
+    dynamic.evidence_page,
     # ConnectionOptions keys are unpacked into Psycopg connection keyword arguments.
     dynamic.dbname,
     dynamic.user,
@@ -134,4 +141,6 @@ _ = (
     dynamic.editor,
     # Pytest injects the tests/test_clean_data.py fixture by argument name.
     dynamic.workdir,
+    # Pytest discovers the autouse fixture.
+    dynamic.isolated_dotenv,
 )

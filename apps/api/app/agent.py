@@ -21,6 +21,7 @@ from langgraph.errors import GraphBubbleUp
 
 from .analytical_agent import analytical_answer
 from .contracts import LIMITATION, AppError, SchemaResult, ToolActivity
+from .documents import DocumentSettings
 from .model_execution import (
     ExecutionDeadline,
     Failure,
@@ -75,15 +76,16 @@ class ChatService:
             model = ChatGoogleGenerativeAI(
                 model=settings.model,
                 google_api_key=settings.api_key,
-                max_output_tokens=1024,
+                max_output_tokens=2048 if settings.document_rag else 1024,
                 reasoning_effort="low",
                 max_retries=0,
                 timeout=25,
             )
         self.model = model
+        self.document_settings = DocumentSettings() if settings.document_rag else None
 
     def execution_deadline(self) -> ExecutionDeadline:
-        if self.settings.analytical_tools:
+        if self.settings.analytical_tools or self.settings.document_rag:
             return ExecutionDeadline(
                 self.settings.agent_timeout_seconds,
                 AppError(
@@ -112,7 +114,7 @@ class ChatService:
         deadline = deadline or self.execution_deadline()
         with deadline.observe():
             activity: list[ToolActivity] = []
-            if self.settings.analytical_tools:
+            if self.settings.analytical_tools or self.settings.document_rag:
                 try:
                     limitations = list(DATA_LIMITATIONS)
                     answer = await analytical_answer(

@@ -2,7 +2,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TypedDict, cast
 
-from pydantic import AliasChoices, Field, SecretStr, ValidationInfo, field_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+)
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -123,6 +129,8 @@ class Settings(BaseSettings):
     analytical_tools: bool = Field(
         default=False, validation_alias="LOOTERN_ANALYTICAL_TOOLS"
     )
+    document_rag: bool = Field(default=False, validation_alias="LOOTERN_DOCUMENT_RAG")
+
     clarification_enabled: bool = Field(
         default=False, validation_alias="LOOTERN_CLARIFICATION_ENABLED"
     )

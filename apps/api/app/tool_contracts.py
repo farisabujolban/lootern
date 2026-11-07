@@ -22,6 +22,37 @@ class SchemaInput(ToolModel):
     pass
 
 
+class DocumentSearchInput(ToolModel):
+    query: str = Field(min_length=1, max_length=1000)
+
+    @field_validator("query")
+    @classmethod
+    def nonblank_query(cls, value: str) -> str:
+        if not value.strip() or "\x00" in value:
+            raise ValueError("A document query must contain text.")
+        return value.strip()
+
+
+class DocumentPassage(ToolModel):
+    source_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    document_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    title: str = Field(min_length=1, max_length=200)
+    page: int = Field(ge=1, le=300)
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    text: str = Field(min_length=1, max_length=1200)
+
+    @model_validator(mode="after")
+    def exact_offsets(self) -> "DocumentPassage":
+        if self.end - self.start != len(self.text):
+            raise ValueError("Passage offsets must match its complete text.")
+        return self
+
+
+class DocumentData(ToolModel):
+    passages: list[DocumentPassage] = Field(max_length=8)
+
+
 class SearchFilters(ToolModel):
     appids: IdList | None = None
     genre_ids: IdList | None = None
@@ -191,7 +222,7 @@ class Metadata(ToolModel):
     )
 
 
-Data = TypeVar("Data", SchemaData, SearchData, SqlData, DisplayData)
+Data = TypeVar("Data", SchemaData, SearchData, SqlData, DisplayData, DocumentData)
 
 
 class Success(ToolModel, Generic[Data]):
@@ -211,10 +242,18 @@ class Success(ToolModel, Generic[Data]):
                     "Display acknowledgments contain no query limitations."
                 )
         else:
-            rows = (
-                self.data.games if isinstance(self.data, SearchData) else self.data.rows
-            )
-            if self.metadata.returned_rows != len(rows):
+            if isinstance(self.data, DocumentData):
+                count = len(self.data.passages)
+                if self.metadata.table_result is not None:
+                    raise ValueError("Document passages are not selectable game rows.")
+            else:
+                rows = (
+                    self.data.games
+                    if isinstance(self.data, SearchData)
+                    else self.data.rows
+                )
+                count = len(rows)
+            if self.metadata.returned_rows != count:
                 raise ValueError("Returned row count must match data.")
         return self
 
@@ -229,6 +268,7 @@ class ToolError(ToolModel):
         "database_timeout",
         "result_too_large",
         "database_unavailable",
+        "document_index_unavailable",
     ]
     message: str
     retryable: bool = False
@@ -244,6 +284,7 @@ ToolResult = (
     | Success[SearchData]
     | Success[SqlData]
     | Success[DisplayData]
+    | Success[DocumentData]
     | Failure
 )
 TOOL_INPUTS: dict[str, type[ToolModel]] = {
@@ -251,6 +292,7 @@ TOOL_INPUTS: dict[str, type[ToolModel]] = {
     "search_games": SearchInput,
     "execute_sql": SqlInput,
     "display_table": DisplayInput,
+    "search_documents": DocumentSearchInput,
 }
 
 AGENT_INPUTS: dict[str, type[BaseModel]] = {

@@ -33,6 +33,7 @@ from .contracts import (
     ToolActivity,
 )
 from .conversations import DEFAULT_LIMITS, Conversations, MemoryLimits
+from .document_routes import register_document_routes
 from .model_execution import ExecutionDeadline, execution_event
 from .security import (
     SECURITY_HEADERS,
@@ -290,6 +291,7 @@ def create_app(
 
     register_chat_routes(app, admission, conversations)
     register_conversation_routes(app, conversations, admission)
+    register_document_routes(app)
 
     @app.get("/health", include_in_schema=False)
     async def health() -> JSONResponse:
@@ -466,7 +468,9 @@ def analytical_turn(
     *,
     supports_clarification: bool = False,
 ) -> AnalyticalTurn | None:
-    if isinstance(service, ChatService) and service.settings.analytical_tools:
+    if isinstance(service, ChatService) and (
+        service.settings.analytical_tools or service.settings.document_rag
+    ):
         settings = service.settings.model_copy(
             update={
                 "clarification_enabled": service.settings.clarification_enabled
