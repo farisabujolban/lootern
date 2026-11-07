@@ -141,8 +141,8 @@ _ = (
     dynamic.editor,
     # Pytest injects the tests/test_clean_data.py fixture by argument name.
     dynamic.workdir,
-    # FastAPI registers the upload endpoint.
+    # FastAPI registers the upload endpoint; pytest discovers the autouse fixture.
     dynamic.upload,
-    # Pytest discovers the autouse fixture.
+    dynamic.fixture_upload,
     dynamic.isolated_dotenv,
 )

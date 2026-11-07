@@ -18,7 +18,7 @@ from app.settings import Settings
 from app.table_attachments import TableAttachment, TableColumn
 from app.tool_activity import describe_tool_activity
 from app.tool_limits import ToolBudget
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, SecretStr
 from pydantic_settings import SettingsConfigDict
@@ -141,6 +141,22 @@ def configure_scenario(app: FastAPI, scenario: Scenario) -> None:
         )
 
 
+def register_upload_fixture(app: FastAPI) -> None:
+    @app.post("/__fixture/documents/upload", include_in_schema=False, status_code=201)
+    async def fixture_upload(request: Request) -> dict[str, object]:
+        # Synthetic browser-only transport fixture, excluded from production images.
+        await request.body()
+        app.state.upload_calls += 1
+        if app.state.upload_calls > 1:
+            raise AppError(
+                "document_scanner_unavailable",
+                "ClamAV is unavailable. Ask an operator to check the scanner, then retry.",
+                503,
+            )
+        await asyncio.wait_for(app.state.service.release.wait(), timeout=30)
+        return {"document_id": "a" * 64, "pages": 1, "chunks": 2, "status": "indexed"}
+
+
 def fixture_app(dist: Path) -> FastAPI:
     app = create_app(
         service=SyntheticService(),
@@ -151,12 +167,15 @@ def fixture_app(dist: Path) -> FastAPI:
         ),
     )
 
+    register_upload_fixture(app)
+
     @app.post("/__fixture/reset", include_in_schema=False)
     async def reset(scenario: Scenario) -> dict[str, bool]:
         if app.state.admission.active_runs:
             raise HTTPException(409, "A request is still active.")
         for identifier, entry in list(app.state.conversations.entries.items()):
             await app.state.conversations.remove(identifier, entry)
+        app.state.upload_calls = 0
         app.state.memory_enabled = scenario.memory
         configure_scenario(app, scenario)
         app.state.admission.clients.clear()
