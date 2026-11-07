@@ -34,6 +34,7 @@ from .contracts import (
 )
 from .conversations import DEFAULT_LIMITS, Conversations, MemoryLimits
 from .document_routes import register_document_routes
+from .document_upload import UPLOAD_BODY_BYTES, UPLOAD_RECEIVE_SECONDS
 from .model_execution import ExecutionDeadline, execution_event
 from .security import (
     SECURITY_HEADERS,
@@ -172,6 +173,7 @@ class RequestContext:
     def __init__(self, app: ASGIApp, admission: Admission) -> None:
         self.app = app
         self.admission = admission
+        self.uploads = Admission(admission.settings.model_copy(update={"max_runs": 1}))
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -187,7 +189,9 @@ class RequestContext:
                 for name, value in SECURITY_HEADERS.items():
                     headers.setdefault(name, value)
                 headers.setdefault("X-Request-ID", request.state.request_id)
-                if request.url.path.startswith(("/api/chat", "/api/conversations")):
+                if request.url.path.startswith(
+                    ("/api/chat", "/api/conversations", "/api/documents")
+                ):
                     headers["Cache-Control"] = "no-store"
                 logger.info(
                     "request id=%s status=%d duration_ms=%d",
@@ -198,14 +202,51 @@ class RequestContext:
             await send(message)
 
         try:
-            if request.url.path.startswith(("/api/chat", "/api/conversations")):
+            if (
+                request.url.path.startswith(("/api/chat", "/api/conversations"))
+                or request.url.path == "/api/documents/upload"
+            ):
                 self.admission.check_rate(
                     request.client.host if request.client else "unknown"
                 )
+            if request.url.path == "/api/documents/upload" and request.method == "POST":
+                with self.uploads.run_slot():
+                    await self.dispatch_upload(request, scope, receive, send_response)
+                return
         except AdmissionError as exc:
             await error_response(request, exc)(scope, receive, send_response)
         else:
             await self.dispatch_body(request, scope, receive, send_response)
+
+    async def dispatch_upload(
+        self, request: Request, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        size = 0
+        expires = time.monotonic() + UPLOAD_RECEIVE_SECONDS
+
+        async def limited_receive() -> Message:
+            nonlocal size
+            try:
+                part = await asyncio.wait_for(
+                    receive(), max(0, expires - time.monotonic())
+                )
+            except asyncio.TimeoutError as error:
+                raise AppError(
+                    "document_upload_timeout",
+                    "Upload exceeded 60 seconds. Retry on a faster connection or use a smaller file.",
+                    408,
+                ) from error
+            size += len(part.get("body", b""))
+            if size > UPLOAD_BODY_BYTES:
+                raise AppError(
+                    "document_too_large",
+                    "Upload exceeds 25 MiB plus multipart overhead. Choose a smaller file.",
+                    413,
+                    False,
+                )
+            return part
+
+        await self.app(scope, limited_receive, send)
 
     async def dispatch_body(
         self, request: Request, scope: Scope, receive: Receive, send_response: Send
@@ -301,6 +342,7 @@ def create_app(
             status_code=200 if ready else 503,
         )
 
+    @app.get("/documents", include_in_schema=False)
     @app.get("/", include_in_schema=False)
     async def index() -> Response:
         if not (dist / "index.html").is_file():

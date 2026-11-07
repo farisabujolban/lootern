@@ -1,16 +1,17 @@
-"""Read-only evidence pages and scanned originals for the local document mode."""
+"""Document uploads, evidence pages, and scanned originals."""
 
 import asyncio
 from html import escape
 from typing import Annotated, Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi import Path as PathParameter
 from fastapi.responses import FileResponse, HTMLResponse
 
 from .agent import ChatService
-from .contracts import AppError
+from .contracts import ApiError, AppError
 from .document_store import DocumentStore
+from .document_upload import DocumentUploaded, upload_document
 from .documents import MAX_PAGES, DocumentSettings
 
 DocumentId = Annotated[str, PathParameter(pattern=r"^[a-f0-9]{64}$")]
@@ -38,6 +39,36 @@ def register_document_routes(app: FastAPI) -> None:
                 "documents_disabled", "Document retrieval is disabled.", 404, False
             )
         return service.document_settings
+
+    @app.post(
+        "/api/documents/upload",
+        operation_id="uploadDocument",
+        status_code=201,
+        response_model=DocumentUploaded,
+        responses={
+            status: {"model": ApiError}
+            for status in (404, 408, 413, 422, 429, 500, 503, 504)
+        },
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "multipart/form-data": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["file"],
+                            "additionalProperties": False,
+                            "properties": {
+                                "file": {"type": "string", "format": "binary"}
+                            },
+                        }
+                    }
+                },
+            }
+        },
+    )
+    async def upload(request: Request) -> DocumentUploaded:
+        return await upload_document(request, settings())
 
     @app.get("/api/documents/{identifier}/pages/{number}", include_in_schema=False)
     async def evidence_page(identifier: DocumentId, number: PageNumber) -> HTMLResponse:

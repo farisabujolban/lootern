@@ -90,6 +90,23 @@ export interface paths {
         patch?: never
         trace?: never
     }
+    '/api/documents/upload': {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        get?: never
+        put?: never
+        /** Upload */
+        post: operations['uploadDocument']
+        delete?: never
+        options?: never
+        head?: never
+        patch?: never
+        trace?: never
+    }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -318,6 +335,20 @@ export interface components {
         }
         /** CreateConversation */
         CreateConversation: Record<string, never>
+        /** DocumentUploaded */
+        DocumentUploaded: {
+            /** Chunks */
+            chunks: number
+            /** Document Id */
+            document_id: string
+            /** Pages */
+            pages: number
+            /**
+             * Status
+             * @constant
+             */
+            status: 'indexed'
+        }
         /** ErrorDetail */
         ErrorDetail: {
             /** Code */
@@ -988,6 +1019,105 @@ export interface operations {
             }
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+        }
+    }
+    uploadDocument: {
+        parameters: {
+            query?: never
+            header?: never
+            path?: never
+            cookie?: never
+        }
+        requestBody: {
+            content: {
+                'multipart/form-data': {
+                    /** Format: binary */
+                    file: string
+                }
+            }
+        }
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['DocumentUploaded']
+                }
+            }
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Request Entity Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
+            /** @description Gateway Timeout */
+            504: {
                 headers: {
                     [name: string]: unknown
                 }

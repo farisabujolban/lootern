@@ -151,3 +151,53 @@ def test_scanned_pdf_uses_real_tesseract_and_retains_page(settings, tmp_path):
         record = store.page(identifier, 1)
         assert record is not None and record["ocr"] is True
         assert "single player" in record["text"].lower()
+
+
+def test_http_upload_worker_indexes_after_scan_and_rejects_eicar(settings):
+    from app.agent import ChatService
+    from app.factory import create_app
+    from app.settings import Settings
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from tests.test_clarification_graph import GraphModel
+
+    with DocumentStore(settings) as store:
+        store.setup()
+    Encoder(allow_download=True, cache=settings.model_cache).encode(["readiness"])
+    service = ChatService(
+        Settings(reader_password=SecretStr("unused"), document_rag=True),
+        model=GraphModel(),
+    )
+    service.document_settings = settings
+    with TestClient(create_app(service=service)) as client:
+        response = client.post(
+            "/api/documents/upload",
+            files={
+                "file": (
+                    "upload-guide.txt",
+                    b"Uploaded guide about the single player game Hades.",
+                )
+            },
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["status"] == "indexed"
+        identifier = response.json()["document_id"]
+        assert client.get(f"/api/documents/{identifier}/pages/1").status_code == 200
+        assert client.get(f"/api/documents/{identifier}/original").content.startswith(
+            b"Uploaded guide"
+        )
+        before = set(settings.originals.iterdir())
+        eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+        rejected = client.post(
+            "/api/documents/upload", files={"file": ("test.txt", eicar)}
+        )
+        assert rejected.status_code == 422, rejected.text
+        assert rejected.json()["error"]["code"] == "document_scan_rejected"
+        assert set(settings.originals.iterdir()) == before
+    with DocumentStore(settings) as store:
+        lexical, semantic = store.search(
+            "Uploaded guide", Encoder().encode(["Uploaded guide"])[0], 20
+        )
+        assert any(p.document_id == identifier for p in lexical)
+        assert any(p.document_id == identifier for p in semantic)

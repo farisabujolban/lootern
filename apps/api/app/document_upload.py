@@ -1,0 +1,173 @@
+"""Bounded multipart uploads with a killable ingestion worker."""
+
+import asyncio
+import json
+import os
+import signal
+import sys
+import tempfile
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Request
+from pydantic import BaseModel, ConfigDict, Field
+from python_multipart.multipart import parse_options_header
+from starlette.datastructures import FormData, UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
+
+from .contracts import AppError
+from .documents import MAX_FILE_BYTES, DocumentSettings
+from .settings import ROOT
+
+UPLOAD_BODY_BYTES = MAX_FILE_BYTES + 64 * 1024
+UPLOAD_RECEIVE_SECONDS = 60
+UPLOAD_PROCESS_SECONDS = 180
+
+
+class UploadParser(MultiPartParser):
+    async def parse(self) -> FormData:
+        try:
+            return await super().parse()
+        except BaseException:
+            # Starlette closes partial spool files for multipart errors only.
+            # Receipt limits, timeouts, and cancellation must close them too.
+            for file in self._files_to_close_on_error:
+                file.close()
+            raise
+
+
+class DocumentUploaded(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    document_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    pages: int = Field(ge=1, le=300)
+    chunks: int = Field(ge=1, le=10000)
+    status: Literal["indexed"]
+
+
+async def ingest_upload(
+    path: Path, title: str, settings: DocumentSettings
+) -> DocumentUploaded:
+    config = settings.model_dump(mode="json")
+    config["password"] = settings.password.get_secret_value()
+    # The worker has document settings only, never provider or PostgreSQL secrets.
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "app.document_worker",
+        str(path),
+        title,
+        env={
+            "PATH": os.defpath,
+            "PYTHONPATH": str(ROOT / "apps/api"),
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+            "TOKENIZERS_PARALLELISM": "false",
+            "HF_HUB_OFFLINE": "1",
+            "TRANSFORMERS_OFFLINE": "1",
+        },
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    work = asyncio.create_task(process.communicate(json.dumps(config).encode()))
+    try:
+        output, _ = await asyncio.wait_for(asyncio.shield(work), UPLOAD_PROCESS_SECONDS)
+        if process.returncode != 0:
+            raise ValueError("Upload worker failed")
+        result = json.loads(output)
+        if "code" in result:
+            raise AppError(
+                result["code"], result["message"], result["status"], result["retryable"]
+            )
+        return DocumentUploaded.model_validate(result)
+    except asyncio.TimeoutError as error:
+        raise AppError(
+            "document_processing_timeout",
+            "Processing exceeded 180 seconds. Try a smaller document. The scanned original may remain; check retrieval before retrying.",
+            504,
+        ) from error
+    except (ValueError, OSError) as error:
+        raise AppError(
+            "document_processing_failed",
+            "Processing stopped before confirmation. Ask an operator to check memory, model cache, and document services. Check retrieval before retrying.",
+            503,
+        ) from error
+    finally:
+        # Kill OCR descendants too. Hold upload admission and the temporary file
+        # until the child is reaped, even under repeated cancellation.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        while not work.done():
+            try:
+                await asyncio.shield(work)
+            except asyncio.CancelledError:
+                continue
+        await asyncio.gather(work, return_exceptions=True)
+
+
+async def upload_document(
+    request: Request, settings: DocumentSettings
+) -> DocumentUploaded:
+    content_type, _ = parse_options_header(request.headers.get("content-type", ""))
+    if content_type != b"multipart/form-data":
+        raise AppError(
+            "invalid_document",
+            "Send one multipart file in the 'file' field.",
+            422,
+            False,
+        )
+    try:
+        parser = UploadParser(
+            request.headers,
+            request.stream(),
+            max_files=1,
+            max_fields=0,
+            max_part_size=MAX_FILE_BYTES,
+        )
+        form = await parser.parse()
+        try:
+            file = form.get("file")
+            if len(form.multi_items()) != 1 or not isinstance(file, UploadFile):
+                raise AppError(
+                    "invalid_document",
+                    "Send exactly one file in the multipart 'file' field.",
+                    422,
+                    False,
+                )
+            title = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+            suffix = Path(title).suffix.lower()
+            if suffix not in {".pdf", ".txt", ".md"}:
+                raise AppError(
+                    "invalid_document",
+                    "Supported formats are PDF, UTF-8 TXT, and Markdown.",
+                    422,
+                    False,
+                )
+            if not file.size or file.size > MAX_FILE_BYTES:
+                raise AppError(
+                    "invalid_document",
+                    "Choose a nonempty file no larger than 25 MiB.",
+                    422,
+                    False,
+                )
+            with tempfile.TemporaryDirectory(prefix="lootern-upload-") as directory:
+                path = Path(directory) / f"upload{suffix}"
+                with path.open("wb") as stream:
+                    while block := await file.read(65536):
+                        stream.write(block)
+                return await ingest_upload(
+                    path, " ".join(title.split())[:200], settings
+                )
+        finally:
+            await form.close()
+    except MultiPartException as error:
+        raise AppError(
+            "invalid_document",
+            "Send one multipart file with no extra fields, up to 25 MiB.",
+            422,
+            False,
+        ) from error

@@ -22,7 +22,11 @@ RUN if [ "$INSTALL_DOCUMENTS" = true ]; then uv sync --locked --no-dev --no-inst
 
 FROM python-base AS runtime
 WORKDIR /app
-RUN groupadd --gid 10001 lootern && useradd --uid 10001 --gid 10001 --no-create-home lootern && mkdir /app/model-cache && chown 10001:10001 /app/model-cache
+ARG INSTALL_DOCUMENTS=false
+# Debian security updates determine the OCR package version at image build time.
+# hadolint ignore=DL3008
+RUN if [ "$INSTALL_DOCUMENTS" = true ]; then apt-get update && apt-get install --no-install-recommends -y tesseract-ocr && rm -rf /var/lib/apt/lists/*; fi
+RUN groupadd --gid 10001 lootern && useradd --uid 10001 --gid 10001 --no-create-home lootern && mkdir -p /app/model-cache /app/data/documents && chown 10001:10001 /app/model-cache /app/data/documents
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 LOOTERN_REQUIRE_WEB_BUILD=1
 COPY --from=python-build /app/.venv /app/.venv
 COPY apps/api/app/ apps/api/app/
