@@ -583,7 +583,8 @@ uv sync --locked
 
 uv creates and manages the ignored `.venv` automatically; manual creation
 or activation is unnecessary. `.python-version` selects Python 3.12 for
-local setup and CI, and uv can download it if needed. Dependencies are
+local setup and CI, and uv can download it if needed. The minimum Python version
+is 3.11 because Pillow 13 requires it. Dependencies are
 listed in `pyproject.toml`, with resolved versions committed in `uv.lock`.
 The framework choices from [#41](https://github.com/farisabujolban/lootern/issues/41)
 are recorded in [ADRs 004 through 008](docs/design/README.md#architecture-decisions)

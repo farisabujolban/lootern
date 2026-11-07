@@ -2,7 +2,7 @@
 name = "lootern"
 version = "0.1.0"
 description = "AI-powered Steam game discovery, comparisons, and player statistics through natural-language queries"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "alembic>=1.20.0",
     "fastapi>=0.143.0",
@@ -37,7 +37,7 @@ prompt-guard = [
 ]
 documents = [
     "neo4j>=5.28,<6",
-    "pillow>=11,<13",
+    "pillow>=13.0.0,<14",
     "pypdf>=6,<7",
     "pypdfium2>=4.30,<6",
     "sentence-transformers>=5,<6",
