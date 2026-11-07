@@ -1490,6 +1490,145 @@ and replay status. They omit conversation contents and bearer capabilities.
 Rollback disables the flag and restores the matching prior application image.
 All ephemeral chats are lost; no database rollback is required.
 
+## Document chat
+
+Document chat is optional and uses local scanned originals plus Neo4j. Its
+[design](docs/design/document-retrieval.md) defines formats, page references,
+indexing, retrieval, citation checks, and limits. It does not import game catalog
+rows. Follow the ordinary application setup first, including the existing reader
+and provider configuration. Enable `LOOTERN_ANALYTICAL_TOOLS=true` as well to let
+the LLM combine document evidence with game search, analytical SQL, and tables.
+With analytical tools disabled, it can choose document retrieval or schema inspection.
+
+Install the document extra and Tesseract for English OCR. On macOS, Tesseract is
+available through `brew install tesseract`; on Debian/Ubuntu/WSL use
+`sudo apt-get install tesseract-ocr`. The remaining Python libraries are locked:
+
+```sh
+uv sync --locked --extra documents
+```
+
+Set a new `NEO4J_PASSWORD` in your root `.env`. Preserve an existing graph's password
+and volumes. Then start only the optional supporting services:
+
+```sh
+docker compose -f compose.yaml -f compose.documents.yaml config --quiet
+docker compose -f compose.yaml -f compose.documents.yaml up -d --wait --wait-timeout 360 neo4j clamav
+pnpm documents:setup
+pnpm documents:warmup
+pnpm documents:import /absolute/path/to/guide.pdf /absolute/path/to/notes.txt
+```
+
+The importer accepts PDF, UTF-8 TXT, and Markdown, up to 25 MiB and 300 pages per
+file. DOCX and standalone image uploads are not supported. Imports require a
+healthy ClamAV service; there is no scan bypass. They preserve scanned originals
+in `data/documents/`, outside Git. A failed file does not commit a partial graph;
+previously completed files remain. Reimport the same file to retry. The model
+cache defaults to `.tools/document-model/hub`. Imports and warmup may download the
+pinned model; questions use only the local cache.
+
+For host development, set `LOOTERN_DOCUMENT_RAG=true` in `.env`, then run the
+normal `pnpm dev` command. Keep `LOOTERN_CONVERSATION_MEMORY=true` for follow-up
+references. The existing chat accepts document questions, shows document search
+activity, and renders page citations. A citation opens extracted page text and a
+link to the original. OCR citations should be checked against the original PDF.
+
+Open `http://127.0.0.1:5173/documents` for host development, or
+`http://127.0.0.1:8080/documents` with the default built-app port. Type the URL;
+there are no navigation links. Select up to ten files and upload. The page shows
+transfer and processing status, and confirms success only after indexing. Retry
+failed files after following their error instructions; successful files are skipped.
+Regular chat chooses document and database tools without a mode selector.
+
+The backend accepts one multipart file per request, requires ClamAV, and uses the
+same ingestion pipeline as the CLI. Uploads are rate-limited and one may run at a
+time. Receipt is limited to 60 seconds and 25 MiB plus multipart overhead;
+processing runs in a separate worker with a 180-second deadline. Neo4j writes
+have a 120-second server transaction timeout. Larger documents
+may exceed these limits. An interrupted response can leave a committed index;
+check retrieval before retrying. Originals are content-addressed, so retries do
+not duplicate chunks. Scanned originals can remain after failed extraction/indexing.
+
+For the built application, run explicit setup and warmup on the host first. The
+override includes document dependencies and English Tesseract, a writable original
+mount, and a read-only model cache. Match the nonroot app user to the host directory
+owner without changing existing file ownership:
+
+```sh
+mkdir -p data/documents
+export DOCUMENT_APP_UID="$(id -u)" DOCUMENT_APP_GID="$(id -g)"
+docker compose -f compose.yaml -f compose.documents.yaml --profile app up -d --build --wait app
+```
+
+The override enables document retrieval, respects `LOOTERN_ANALYTICAL_TOOLS`,
+and selects a 2 GiB app memory limit. Allow additional
+memory for Neo4j and ClamAV. Service ports bind to loopback. This local setup
+provides no per-user document permissions. No import, index maintenance, or model
+download runs on application startup.
+
+`DOCUMENT_CONTEXT_CHARS` can lower the 16,000-character evidence ceiling, and
+`DOCUMENT_SEARCH_LIMIT` controls candidates per search, default 20 and maximum 50.
+`DOCUMENT_ORIGINALS` and `DOCUMENT_MODEL_CACHE` override host paths; adjust the
+Compose bind mounts too if you relocate them. `NEO4J_URI`, `NEO4J_DATABASE`,
+`NEO4J_USER`, `NEO4J_PASSWORD`, `CLAMAV_HOST`, and `CLAMAV_PORT` configure host
+connections. The override uses the bundled Neo4j and ClamAV services for the app.
+Keep a single app worker. Upload memory and ingestion share the 2 GiB app limit.
+The worker also caps CPU at 180 seconds, file output at 64 MiB, native threads at
+one, and Linux virtual address space at 8 GiB. macOS host runs have no physical
+memory limit. Compose keeps the physical memory bound for built delivery.
+
+Test retrieval without an LLM after explicit setup/import. This command reads the
+existing indexes and local model cache; it performs no ingestion or downloads:
+
+```sh
+pnpm documents:search "Does Hades support multiplayer?"
+# Equivalent direct command:
+uv run --locked --extra documents python scripts/documents.py search "Does Hades support multiplayer?"
+```
+
+The JSON output includes bounded passages, stable source IDs, document titles,
+physical page numbers, original IDs, and exact offsets. Empty matches return an
+empty list. Check the returned page and original before judging answer quality.
+
+Run deterministic orchestration checks and the separate disposable service suite:
+
+```sh
+uv run --locked --extra documents pytest tests/test_documents.py tests/test_document_upload.py tests/test_document_agent.py tests/test_analytical_agent.py tests/test_clarification_graph.py -m "not integration"
+pnpm documents:test
+pnpm test:integration
+```
+
+The service suite needs Docker, network access for images/model files, and Debian
+packages if it supplies container-based Tesseract. It removes only its generated
+containers and does not use developer volumes or a live model-provider key.
+
+To check the real LLM's tool selection, run the app with both capabilities enabled,
+a configured provider key, prepared reader permissions, and an imported guide.
+For host development, preserve `.env` and set flags only for this process:
+
+```sh
+LOOTERN_DOCUMENT_RAG=true LOOTERN_ANALYTICAL_TOOLS=true pnpm dev
+```
+
+In another terminal, send independent questions to the existing chat endpoint:
+
+```sh
+curl --fail-with-body -sS http://127.0.0.1:8000/api/chat -H 'Content-Type: application/json' -d '{"message":"According to the imported guide, does Hades support multiplayer?"}'
+curl --fail-with-body -sS http://127.0.0.1:8000/api/chat -H 'Content-Type: application/json' -d '{"message":"Find loaded games whose title contains Hades."}'
+curl --fail-with-body -sS http://127.0.0.1:8000/api/chat -H 'Content-Type: application/json' -d '{"message":"Compare what the imported guide says about Hades with its loaded database record."}'
+```
+
+Inspect `tool_calls[].name`: expect `search_documents` for the guide, database
+tools for the title search, and both for the comparison. SQL requires a preceding
+schema lookup. Table presentation may add `display_table`. Tool selection is a
+model decision, so inspect actual calls rather than treating plausible text as
+proof. Adjust names/questions to the corpus you imported. Verify exact quoted
+text and page links in document answers. An empty corpus or unavailable service
+must produce explicit limitations and no invented citations. Repeat after a
+follow-up in the existing UI with conversation memory enabled; references should
+resolve through a fresh document search. Scripted tests verify dispatch and
+lifecycle behavior but do not establish live-provider selection quality.
+
 ## Documentation conventions
 
 Markdown is allowed in:
