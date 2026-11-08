@@ -99,6 +99,10 @@ _ = (
     dynamic.grounded_answer_repairs,
     # FastAPI dispatches the existing read-only evidence pages.
     dynamic.evidence_page,
+    # LangChain invokes this evaluation callback with completed model output.
+    dynamic.on_llm_end,
+    # Ragas invokes the judge through its structured LLM interface.
+    dynamic.agenerate,
     # ConnectionOptions keys are unpacked into Psycopg connection keyword arguments.
     dynamic.dbname,
     dynamic.user,

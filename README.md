@@ -1653,6 +1653,37 @@ follow-up in the existing UI with conversation memory enabled; references should
 resolve through a fresh document search. Scripted tests verify dispatch and
 lifecycle behavior but do not establish live-provider selection quality.
 
+### Run the document chat benchmark
+
+Start Docker and configure the chat Gemini credential in the root `.env`.
+Run `pnpm documents:warmup` once if the pinned document embedding model
+isn't already cached. Then run the benchmark on demand.
+
+```sh
+pnpm documents:eval
+```
+
+The command indexes the checked-in synthetic guides in a disposable Chroma
+container. It sends each question through the backend chat service with fresh
+history and uses the configured `GEMINI_MODEL` for chat and Ragas scoring.
+The run uses live Gemini quota and pauses between cases to spread out requests.
+If Gemini rate-limits the run, use `pnpm documents:eval --case lantern-gate`
+to run one case. Case IDs are listed in
+[`evals/document-rag/cases.json`](evals/document-rag/cases.json).
+
+For answerable cases, Ragas scores whether the retrieved passages support
+the answer's claims and how well those claims match the reference answer.
+Factual correctness uses a five-level Ragas rubric, scaled to 0–1, and the
+report includes the judge's reason. A missing answer receives zero for factual
+correctness and has no faithfulness score. For unanswerable cases, the
+benchmark checks for the document-insufficiency response with no claims.
+
+The terminal shows averages and their sample counts. Each run that reaches
+scoring saves questions, reference answers, responses, retrieved passages,
+and per-case results under the ignored `artifacts/ragas/<run-id>/results.json`.
+Scores are informational. Setup, chat, and scoring errors cause a nonzero
+exit.
+
 ## Documentation conventions
 
 Markdown is allowed in:

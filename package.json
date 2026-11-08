@@ -55,6 +55,7 @@
     "documents:import": "uv run --locked --extra documents python scripts/documents.py import",
     "documents:warmup": "uv run --locked --extra documents python scripts/documents.py warmup",
     "documents:test": "uv run --locked --extra documents python scripts/test_documents.py",
+    "documents:eval": "uv run --locked --extra documents --extra ragas python -m scripts.run_ragas",
     "documents:search": "uv run --locked --extra documents python scripts/documents.py search"
   },
   "devDependencies": {

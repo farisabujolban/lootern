@@ -44,6 +44,7 @@ documents = [
     "sentence-transformers>=5,<6",
     "torch==2.14.1",
 ]
+ragas = ["ragas==0.4.3"]
 
 [dependency-groups]
 dev = [
@@ -61,6 +62,8 @@ dev = [
 
 [tool.uv]
 package = false
+# Ragas 0.4.3 imports the Vertex AI shim that LangChain Community 0.4.2 removed.
+constraint-dependencies = ["langchain-community<0.4.2"]
 
 [tool.uv.sources]
 # Both local model checks and document embeddings run on CPU.
@@ -117,8 +120,8 @@ ignore_missing_imports = true
 follow_imports = "skip"
 
 [[tool.mypy.overrides]]
-module = ["chromadb", "chromadb.*", "langchain_chroma", "pypdf", "pypdf.*", "pypdfium2", "sentence_transformers", "PIL", "PIL.*"]
-# Document dependencies are optional; pypdfium2 does not publish typing metadata.
+module = ["chromadb", "chromadb.*", "langchain_chroma", "pypdf", "pypdf.*", "pypdfium2", "sentence_transformers", "PIL", "PIL.*", "ragas.*"]
+# Document and evaluation dependencies are optional.
 ignore_missing_imports = true
 follow_imports = "skip"
 

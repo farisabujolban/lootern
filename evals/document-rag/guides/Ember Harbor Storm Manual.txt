@@ -1,0 +1,7 @@
+# Ember Harbor Storm Manual
+
+The storm siren sounds when the tide reaches marker seven. When it sounds,
+move the cargo below deck and moor the ship at the stone quay.
+
+During a storm, the Lantern Gate is the route to the sheltered docks. The
+storm siren does not unlock the gate.
