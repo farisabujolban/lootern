@@ -6,10 +6,11 @@ import signal
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
@@ -217,13 +218,12 @@ def test_upload_scan_timeout_is_retryable(
     ingestion, monkeypatch, clock_readings, socket_error
 ):
     events, config = ingestion
-    connection = MagicMock()
-    connection.__enter__.return_value = connection
-    connection.recv.return_value = b"stream: OK\0"
-    connection.recv.side_effect = socket_error
+    connection = Mock(recv=Mock(return_value=b"stream: OK\0", side_effect=socket_error))
     monkeypatch.setattr(pipeline, "scan", document_ingest.scan)
     monkeypatch.setattr(
-        document_ingest.socket, "create_connection", Mock(return_value=connection)
+        document_ingest.socket,
+        "create_connection",
+        Mock(return_value=nullcontext(connection)),
     )
     monkeypatch.setattr(
         document_ingest,
