@@ -56,8 +56,7 @@ def test_search_rejects_server_embedding_function_before_loading_it(
         type(collection).configuration = PropertyMock(side_effect=loader)
 
     store = DocumentStore.__new__(DocumentStore)
-    store.client = Mock()
-    store.client.get_collection.return_value = collection
+    store.client = Mock(get_collection=Mock(return_value=collection))
 
     with pytest.raises(ValueError, match="server-supplied embedding function"):
         store.search([1.0] * DIMENSIONS, 1)
