@@ -32,7 +32,7 @@ class DocumentSettings(BaseSettings):
     )
     chroma_host: str = Field(default="127.0.0.1", validation_alias="CHROMA_HOST")
     chroma_port: int = Field(
-        default=8000, ge=1, le=65535, validation_alias="CHROMA_PORT"
+        default=8001, ge=1, le=65535, validation_alias="CHROMA_PORT"
     )
     chroma_password: SecretStr | None = Field(
         default=None, validation_alias="CHROMA_PASSWORD"

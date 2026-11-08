@@ -1510,7 +1510,10 @@ uv sync --locked --extra documents
 ```
 
 Chroma runs on an isolated network with Docker Engine 28 or later. Host
-commands and host development use a password-protected loopback gateway.
+commands and host development use a password-protected gateway at
+`127.0.0.1:8001` by default. The development API listens on `127.0.0.1:8000`.
+If an existing `.env` sets `CHROMA_PORT=8000`, change it to `8001` before
+starting the gateway.
 Generate a password with `openssl rand -hex 32` and set it as
 `CHROMA_PASSWORD` in your local `.env`. Enter the same password at the
 `htpasswd` prompt. The `htpasswd` utility comes from Apache HTTP Server
@@ -1586,8 +1589,8 @@ No import, index maintenance, or model download runs on application startup.
 `DOCUMENT_SEARCH_LIMIT` controls candidates per search, default 20 and maximum 50.
 `DOCUMENT_ORIGINALS` and `DOCUMENT_MODEL_CACHE` override host paths; adjust the
 Compose bind mounts too if you relocate them. `CHROMA_HOST`, `CHROMA_PORT`,
-and `CHROMA_PASSWORD` configure the host API and CLI. The port defaults to
-8000 and controls the gateway's loopback binding. The container API uses
+and `CHROMA_PASSWORD` configure the host API and CLI. `CHROMA_PORT` also
+controls the gateway's loopback binding. The container API uses
 `chroma:8000`. The upload worker inherits the API's connection settings.
 Set `CLAMAV_HOST` and `CLAMAV_PORT` for a different host scanner.
 Keep a single app worker. Upload memory and ingestion share the 2 GiB app limit.

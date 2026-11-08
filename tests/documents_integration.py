@@ -3,8 +3,10 @@
 import asyncio
 import json
 import os
+import shlex
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from app.document_answer import GroundedAnswer, publish, retrieve
@@ -24,6 +26,59 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from scripts.documents import import_document
 from scripts.test_documents import docker, wait_for_chroma
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize(
+    "use_example_env", [False, True], ids=["defaults", "example-env"]
+)
+def test_chroma_gateway_uses_a_separate_host_port(
+    use_example_env, monkeypatch, tmp_path
+):
+    monkeypatch.delenv("CHROMA_PORT", raising=False)
+    monkeypatch.setenv("POSTGRES_PASSWORD", "compose-test")
+    default_port = DocumentSettings().chroma_port
+    env_file = tmp_path / ".env"
+    env_file.touch()
+    if use_example_env:
+        env_file = ROOT / ".env.example"
+    monkeypatch.setitem(DocumentSettings.model_config, "env_file", env_file)
+
+    services = json.loads(
+        docker(
+            "compose",
+            "--env-file",
+            str(env_file),
+            "-f",
+            str(ROOT / "compose.yaml"),
+            "-f",
+            str(ROOT / "compose.documents.yaml"),
+            "--profile",
+            "document-host",
+            "--profile",
+            "app",
+            "config",
+            "--format",
+            "json",
+        )
+    )["services"]
+    (gateway_port,) = services["chroma-gateway"]["ports"]
+    api_package = json.loads(
+        (ROOT / "apps/api/package.json").read_text(encoding="utf-8")
+    )
+    dev_command = shlex.split(api_package["scripts"]["dev"])
+    dev_port = int(dev_command[dev_command.index("--port") + 1])
+
+    published_port = int(gateway_port["published"])
+    assert published_port != dev_port
+    assert published_port == default_port == DocumentSettings().chroma_port
+    assert gateway_port["host_ip"] == "127.0.0.1"
+    assert (
+        gateway_port["target"]
+        == int(services["app"]["environment"]["CHROMA_PORT"])
+        == 8000
+    )
 
 
 @pytest.fixture
