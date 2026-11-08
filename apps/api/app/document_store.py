@@ -107,7 +107,8 @@ class Encoder(Embeddings):
 class DocumentStore:
     def __init__(self, settings: DocumentSettings) -> None:
         from chromadb import HttpClient
-        from chromadb.config import Settings
+
+        from .chroma_client import ChromaHTTPSettings
 
         headers = None
         if settings.chroma_password is not None:
@@ -118,7 +119,7 @@ class DocumentStore:
             host=settings.chroma_host,
             port=settings.chroma_port,
             headers=headers,
-            settings=Settings(anonymized_telemetry=False),
+            settings=ChromaHTTPSettings(anonymized_telemetry=False),
         )
 
     def __enter__(self) -> "DocumentStore":

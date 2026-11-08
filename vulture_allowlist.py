@@ -138,6 +138,9 @@ _ = (
     # FastAPI registers fixture-only routes in tests/browser_server.py.
     dynamic.reset,
     dynamic.release,
+    # BaseHTTPRequestHandler dispatches these in the stalled Chroma fixture.
+    dynamic.do_GET,
+    dynamic.do_POST,
     # Fixture-only admission controls exercise accepted-but-undispatched answers.
     dynamic.hold,
     dynamic.unhold,

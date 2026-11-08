@@ -4,16 +4,28 @@ import asyncio
 import hashlib
 import json
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from queue import Queue
 from typing import Any, cast
+from unittest.mock import Mock
 from uuid import uuid4
 
+import httpx
 import pytest
+from app.admission import AdmissionSettings
 from app.agent import ChatService
 from app.analytical_agent import AnalyticalState, AnalyticalTurn
 from app.contracts import AppError, SchemaResult
 from app.document_answer import NO_EVIDENCE, parse_tool_answer, retrieve
+from app.document_store import CHUNK_COLLECTION
 from app.document_tools import as_passage
-from app.documents import DocumentSettings, Passage, evidence_text
+from app.documents import (
+    DIMENSIONS,
+    INDEX_VERSION,
+    DocumentSettings,
+    Passage,
+    evidence_text,
+)
 from app.factory import create_app
 from app.model_execution import ExecutionDeadline
 from app.query_tools import dispatch, tool_message_content
@@ -377,6 +389,117 @@ async def test_deadline_waits_for_native_teardown_and_discards_late_result(monke
     with pytest.raises(asyncio.CancelledError):
         await task
     assert budget.calls == 1 and budget.document_passages == []
+
+
+@pytest.fixture
+def stalled_chroma(monkeypatch):
+    pytest.importorskip("chromadb")
+    queries: Queue[None] = Queue()
+    release = threading.Event()
+    tenant, database = "default_tenant", "default_database"
+
+    class Handler(BaseHTTPRequestHandler):
+        def reply(self, body: dict[str, Any]) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(body).encode())
+
+        def do_GET(self) -> None:
+            name = self.path.rsplit("/", 1)[-1]
+            if name == "identity":
+                self.reply({"user_id": "test"})
+            elif name == tenant:
+                self.reply({"name": tenant})
+            elif name == database:
+                self.reply({"id": str(uuid4()), "name": database, "tenant": tenant})
+            elif "/collections/" in self.path:
+                self.reply(
+                    {
+                        "id": str(uuid4()),
+                        "name": name,
+                        "tenant": tenant,
+                        "database": database,
+                        "configuration_json": {"hnsw": {"space": "cosine"}},
+                        "metadata": {"index_version": INDEX_VERSION},
+                        "dimension": DIMENSIONS if name == CHUNK_COLLECTION else 1,
+                    }
+                )
+            else:
+                self.send_error(404)
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            if self.path.endswith("/get"):
+                self.reply({"ids": ["doc"], "metadatas": [{"generation": "current"}]})
+            elif self.path.endswith("/query"):
+                queries.put(None)
+                release.wait(20)
+            else:
+                self.send_error(404)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        monkeypatch.setenv("CHROMA_HOST", "127.0.0.1")
+        monkeypatch.setenv("CHROMA_PORT", str(server.server_port))
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+        encoder = Mock(embed_query=Mock(return_value=[1.0] * DIMENSIONS))
+        monkeypatch.setattr("app.document_answer.Encoder", Mock(return_value=encoder))
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield queries, release
+        finally:
+            release.set()
+            server.shutdown()
+            thread.join()
+
+
+async def test_stalled_chroma_queries_release_chat_slots(stalled_chroma, monkeypatch):
+    queries, release = stalled_chroma
+    settings = config(analytical_tools=True, agent_timeout_seconds=2)
+    app = create_app(
+        service=ChatService(settings, model=GraphModel(script=[document_call()])),
+        admission_settings=AdmissionSettings(max_runs=2, requests=10),
+    )
+
+    async def schema(_settings):
+        return SchemaResult(tables=[])
+
+    monkeypatch.setattr("app.query_tools.get_database_schema", schema)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        searches = [
+            asyncio.create_task(client.post("/api/chat", json={"message": message}))
+            for message in ("Find a guide", "Find another guide")
+        ]
+        try:
+            for _ in searches:
+                await asyncio.to_thread(queries.get, True, 5)
+            assert app.state.admission.active_runs == 2
+            _, pending = await asyncio.wait(searches, timeout=8)
+
+            database_call = AIMessage(
+                content="", tool_calls=[call("get_database_schema", identity="db")]
+            )
+            app.state.service = ChatService(
+                settings,
+                model=GraphModel(
+                    script=[database_call, final(database=True, documents=False)]
+                ),
+            )
+            response = await client.post(
+                "/api/chat", json={"message": "Show the schema"}
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["answer"] == "The database returned Hades."
+            assert not pending
+            for task in searches:
+                expired = task.result()
+                assert expired.status_code == 504
+                assert expired.json()["error"]["code"] == "execution_limit"
+        finally:
+            release.set()
+            await asyncio.gather(*searches)
 
 
 async def test_actual_execution_deadline_is_terminal(monkeypatch):

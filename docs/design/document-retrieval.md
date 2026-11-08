@@ -181,9 +181,12 @@ verifier. No unvalidated free-text document answer is published.
 Every search attempt reserves an ordinary tool slot before argument validation;
 failed and duplicate calls count. Native encoder/Chroma work runs off the event
 loop. Cancellation joins that work before releasing admission and discards its
-late result. The pinned Chroma HTTP client has no request timeout, so a chat
-deadline can expire before the search returns. No results can publish after cancellation or
-expiration. Evidence and counters survive only in private pending graph state
+late result. Chroma requests use a five-second HTTP timeout for connect, read,
+write, and pool operations, including requests during client initialization.
+If Chroma times out and the chat still has time left, the document tool reports
+`document_index_unavailable` and the graph can continue with database evidence.
+An expired chat deadline still ends the attempt after the worker exits.
+Evidence and counters survive only in private pending graph state
 through clarification, then follow the existing cleanup rules. A new completed
 follow-up starts with fresh evidence and budgets.
 
@@ -225,8 +228,10 @@ streamed limits, concurrency, deadlines, and worker teardown.
 rejects a server-supplied embedding function before invoking it.
 `tests/test_document_agent.py` covers registration, document/database/mixed
 selection, disabled retrieval, failures, evidence caps, deadlines, follow-ups,
-and citation rejection through the production tool graph. Clarification tests
-also verify restoration of evidence and counters without replaying retrieval.
+and citation rejection through the production tool graph. With the `documents`
+extra installed, it also checks chat admission against stalled Chroma queries.
+Clarification tests verify restoration of evidence and counters without replaying
+retrieval.
 The existing analytical and lifecycle suites continue to cover the shared graph.
 
 `documents:search` runs the same dense retrieval without a provider and uses the
