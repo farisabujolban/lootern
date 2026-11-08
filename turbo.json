@@ -26,6 +26,8 @@
       "persistent": true,
       "cache": false,
       "passThroughEnv": [
+        "LOOTERN_DOCUMENT_RAG",
+        "LOOTERN_ANALYTICAL_TOOLS",
         "GOOGLE_API_KEY",
         "GEMINI_API_KEY",
         "GEMINI_MODEL",
