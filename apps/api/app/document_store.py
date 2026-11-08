@@ -35,14 +35,31 @@ _encoder_lock = threading.Lock()
 _encoder: Any = None
 
 
-def _validate_chunks(collection: "Collection") -> None:
-    # Chroma's configuration property can instantiate a server-selected model.
-    configuration = collection.configuration_json
-    embedding = configuration.get("embedding_function")
-    if embedding is not None and embedding != {"type": "legacy"}:
+def _schema_has_embedding_function(value: object) -> bool:
+    if not isinstance(value, dict):
+        return False
+    # Chroma's default sparse index uses the encoder-free "unknown" marker.
+    embedding = value.get("embedding_function")
+    return embedding not in (None, {"type": "legacy"}, {"type": "unknown"}) or any(
+        _schema_has_embedding_function(child) for child in value.values()
+    )
+
+
+def _validate_embedding_functions(collection: "Collection") -> None:
+    # Both SDK properties, configuration and schema, can load models. Chroma
+    # 1.5.9 only exposes the raw schema through the collection model.
+    embedding = collection.configuration_json.get("embedding_function")
+    if embedding not in (None, {"type": "legacy"}) or _schema_has_embedding_function(
+        collection._model.serialized_schema
+    ):
         raise ValueError(
             "Document collection has a server-supplied embedding function."
         )
+
+
+def _validate_chunks(collection: "Collection") -> None:
+    _validate_embedding_functions(collection)
+    configuration = collection.configuration_json
     hnsw = configuration.get("hnsw")
     if (
         (collection.metadata or {}).get("index_version") != INDEX_VERSION
@@ -142,7 +159,10 @@ class DocumentStore:
         )
         _validate_chunks(collection)
         # Pages and publication records are keyed lookups and have no text encoder.
-        self.client.get_or_create_collection(RECORD_COLLECTION, embedding_function=None)
+        records = self.client.get_or_create_collection(
+            RECORD_COLLECTION, embedding_function=None
+        )
+        _validate_embedding_functions(records)
 
     def _chunks(self) -> "Collection":
         collection = self.client.get_collection(
@@ -162,6 +182,7 @@ class DocumentStore:
     ) -> None:
         vectors = self._chunks()
         records = self.client.get_collection(RECORD_COLLECTION, embedding_function=None)
+        _validate_embedding_functions(records)
         # Equal imports share storage IDs, even if both start before publication.
         # Hash all indexed content so concurrent writes to the same IDs agree.
         payload = [

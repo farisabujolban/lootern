@@ -115,11 +115,13 @@ Original files are stored before index publication. A failed extraction or index
 write may leave a scanned original that a later retry reuses. A CLI invocation
 publishes each file independently. Different original bytes create a different
 document even when the filename is the same. Setup, import, and search check
-the chunk collection's index version and raw cosine configuration. They reject
-any configured embedding function and accept Chroma's encoder-free legacy
-marker. The client uses the collection it validated and never deserializes its
-embedding function or schema. A model or chunking change that alters the index
-version requires a new collection and a rebuild.
+the chunk collection's index version and raw cosine configuration. Setup and
+import check both collections for server-supplied embedding functions in the
+raw configuration and schema. The checks accept Chroma's encoder-free markers.
+The importer validates both collections before the first upsert. The SDK
+deserializes the schema during upsert even when the importer supplies vectors.
+A model or chunking change that alters the index version requires a new
+collection and a rebuild.
 
 ## Retrieval and answer publication
 
@@ -229,7 +231,9 @@ chunk bounds, context deduplication, citations, and source routes.
 `tests/test_document_upload.py` covers HTTP validation, scan/extraction/index failures,
 streamed limits, concurrency, deadlines, and worker teardown.
 `tests/test_document_store.py` intercepts the model loader and checks that search
-rejects a server-supplied embedding function before invoking it.
+rejects a server-supplied embedding function. It uses the pinned Chroma Rust
+engine to check that import rejects embedding functions in either collection's
+configuration or schema before loading a model or writing records.
 `tests/test_document_agent.py` covers registration, document/database/mixed
 selection, disabled retrieval, failures, evidence caps, deadlines, follow-ups,
 and citation rejection through the production tool graph. With the `documents`
