@@ -1509,11 +1509,27 @@ available through `brew install tesseract`; on Debian/Ubuntu/WSL use
 uv sync --locked --extra documents
 ```
 
-Start the optional document services and explicitly create the collections.
+Chroma runs on an isolated network with Docker Engine 28 or later. Host
+commands and host development use a password-protected loopback gateway.
+Generate a password with `openssl rand -hex 32` and set it as
+`CHROMA_PASSWORD` in your local `.env`. Enter the same password at the
+`htpasswd` prompt. The `htpasswd` utility comes from Apache HTTP Server
+or the `apache2-utils` package on Debian and Ubuntu.
 
 ```sh
-docker compose -f compose.yaml -f compose.documents.yaml config --quiet
-docker compose -f compose.yaml -f compose.documents.yaml up -d --wait --wait-timeout 360 chroma clamav
+mkdir -p .tools/chroma
+chmod 700 .tools/chroma
+htpasswd -cB .tools/chroma/htpasswd lootern
+chmod 644 .tools/chroma/htpasswd
+```
+
+Start the document services and gateway, then explicitly create the collections.
+On an existing installation this recreates the Chroma container with the same
+data volume and removes its old host port mapping.
+
+```sh
+docker compose -f compose.yaml -f compose.documents.yaml --profile document-host config --quiet
+docker compose -f compose.yaml -f compose.documents.yaml --profile document-host up -d --wait --wait-timeout 360 chroma clamav chroma-gateway
 pnpm documents:setup
 pnpm documents:warmup
 pnpm documents:import /absolute/path/to/guide.pdf /absolute/path/to/notes.txt
@@ -1561,18 +1577,19 @@ docker compose -f compose.yaml -f compose.documents.yaml --profile app up -d --b
 
 The override enables document retrieval, respects `LOOTERN_ANALYTICAL_TOOLS`,
 and selects a 2 GiB app memory limit. Allow additional
-memory for Chroma and ClamAV. Service ports bind to loopback. This local setup
-provides no per-user document permissions. No import, index maintenance, or model
-download runs on application startup.
+memory for Chroma and ClamAV. The container API reaches Chroma directly on the
+isolated network. Stop `chroma-gateway` when host development and CLI access
+are finished. This local setup provides no per-user document permissions.
+No import, index maintenance, or model download runs on application startup.
 
 `DOCUMENT_CONTEXT_CHARS` can lower the 16,000-character evidence ceiling, and
 `DOCUMENT_SEARCH_LIMIT` controls candidates per search, default 20 and maximum 50.
 `DOCUMENT_ORIGINALS` and `DOCUMENT_MODEL_CACHE` override host paths; adjust the
-Compose bind mounts too if you relocate them. `CHROMA_HOST` and `CHROMA_PORT`
-configure the host API and CLI. The port defaults to 8000 and also controls the
-Compose loopback binding. The container API uses `chroma:8000`. The upload
-worker inherits the API's settings. Set `CLAMAV_HOST` and `CLAMAV_PORT` for a
-different host scanner.
+Compose bind mounts too if you relocate them. `CHROMA_HOST`, `CHROMA_PORT`,
+and `CHROMA_PASSWORD` configure the host API and CLI. The port defaults to
+8000 and controls the gateway's loopback binding. The container API uses
+`chroma:8000`. The upload worker inherits the API's connection settings.
+Set `CLAMAV_HOST` and `CLAMAV_PORT` for a different host scanner.
 Keep a single app worker. Upload memory and ingestion share the 2 GiB app limit.
 The worker also caps CPU at 180 seconds, file output at 64 MiB, native threads at
 one, and Linux virtual address space at 8 GiB. macOS host runs have no physical
@@ -1580,11 +1597,11 @@ memory limit. Compose keeps the physical memory bound for built delivery.
 
 ### Rebuild from scanned originals
 
-Start Chroma and ClamAV and run `pnpm documents:setup` and `pnpm documents:warmup`
-as shown above. Reimport the originals to populate the new `document_chroma`
-volume. Each import runs ClamAV again and regenerates extracted pages, chunks,
-and embeddings. Use the directory configured by `DOCUMENT_ORIGINALS` if it
-differs from the default.
+Start Chroma, the gateway, and ClamAV, then run `pnpm documents:setup` and
+`pnpm documents:warmup` as shown above. Reimport the originals to populate the new
+`document_chroma` volume. Each import runs ClamAV again and regenerates extracted
+pages, chunks, and embeddings. Use the directory configured by
+`DOCUMENT_ORIGINALS` if it differs from the default.
 
 ```sh
 find data/documents -type f \( -name '*.pdf' -o -name '*.txt' -o -name '*.md' \) \
@@ -1617,7 +1634,7 @@ empty list. Check the returned page and original before judging answer quality.
 Run deterministic orchestration checks and the separate disposable service suite:
 
 ```sh
-uv run --locked --extra documents pytest tests/test_documents.py tests/test_document_upload.py tests/test_document_agent.py tests/test_analytical_agent.py tests/test_clarification_graph.py -m "not integration"
+uv run --locked --extra documents pytest tests/test_documents.py tests/test_document_store.py tests/test_document_upload.py tests/test_document_agent.py tests/test_analytical_agent.py tests/test_clarification_graph.py -m "not integration"
 pnpm documents:test
 pnpm test:integration
 ```

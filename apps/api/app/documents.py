@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .settings import ROOT
@@ -33,6 +33,9 @@ class DocumentSettings(BaseSettings):
     chroma_host: str = Field(default="127.0.0.1", validation_alias="CHROMA_HOST")
     chroma_port: int = Field(
         default=8000, ge=1, le=65535, validation_alias="CHROMA_PORT"
+    )
+    chroma_password: SecretStr | None = Field(
+        default=None, validation_alias="CHROMA_PASSWORD"
     )
     originals: Path = Field(
         default=ROOT / "data/documents", validation_alias="DOCUMENT_ORIGINALS"

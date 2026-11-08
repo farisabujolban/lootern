@@ -109,9 +109,15 @@ class DocumentStore:
         from chromadb import HttpClient
         from chromadb.config import Settings
 
+        headers = None
+        if settings.chroma_password is not None:
+            password = settings.chroma_password.get_secret_value()
+            credentials = b64encode(f"lootern:{password}".encode()).decode("ascii")
+            headers = {"Authorization": f"Basic {credentials}"}
         self.client = HttpClient(
             host=settings.chroma_host,
             port=settings.chroma_port,
+            headers=headers,
             settings=Settings(anonymized_telemetry=False),
         )
 

@@ -203,22 +203,26 @@ untrusted input to the model, and it receives no write or execution tools.
 
 Only `documents:setup` creates the Chroma collections. Startup performs no
 collection creation, import, or model download. The document Compose override
-uses one Chroma server and a persistent volume. Host tools use the loopback
-port. The container API uses the Compose service name and passes that same
-connection to its upload worker.
+uses one Chroma server and a persistent volume. The container API reaches Chroma
+on an isolated Compose network. Host tools use an optional loopback gateway
+that requires a password for every Chroma request. The upload worker receives
+the API's Chroma settings through stdin.
 
 The optional container installs the document dependencies and English Tesseract.
 It mounts originals read-write and the model cache read-only. The app limit is
 2 GiB, shared by chat and the upload worker. Chroma and ClamAV need separate
 memory. The default app image does not install the document extras.
 
-The provided configuration binds service ports to loopback. This local Chroma
-configuration has no authentication or per-user document permissions.
+Chroma has no published port. The gateway authenticates host access to the
+whole Chroma instance with one operator credential. Document-level permissions
+are outside this local setup.
 
 `tests/test_documents.py` covers validation, scanning, originals, page offsets,
 chunk bounds, context deduplication, citations, and source routes.
 `tests/test_document_upload.py` covers HTTP validation, scan/extraction/index failures,
 streamed limits, concurrency, deadlines, and worker teardown.
+`tests/test_document_store.py` intercepts the model loader and checks that search
+rejects a server-supplied embedding function before invoking it.
 `tests/test_document_agent.py` covers registration, document/database/mixed
 selection, disabled retrieval, failures, evidence caps, deadlines, follow-ups,
 and citation rejection through the production tool graph. Clarification tests

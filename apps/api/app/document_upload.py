@@ -63,6 +63,9 @@ async def start_worker(
     path: Path, title: str, settings: DocumentSettings
 ) -> tuple[asyncio.subprocess.Process, asyncio.Task[tuple[bytes, bytes]]]:
     config = settings.model_dump(mode="json")
+    if settings.chroma_password is not None:
+        # The worker receives the credential over its private stdin pipe.
+        config["chroma_password"] = settings.chroma_password.get_secret_value()
     # Resolve OCR from the API's configured PATH, ignoring relative and empty entries.
     search_path = os.pathsep.join(
         directory for directory in os.get_exec_path() if Path(directory).is_absolute()
