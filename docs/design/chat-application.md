@@ -17,6 +17,15 @@ Analytical SQL policy: [ADR 013, pglast validation before restricted execution](
 
 ## Scope and current behavior
 
+The optional [document retrieval capability](document-retrieval.md) registers
+`search_documents` alongside the enabled database tools. The LLM chooses which
+tools to use for each question, including mixed document/database requests.
+RAG uses the same bounded graph and conversation lifecycle, with its own Chroma
+indexes and validated page citations. The separate `/documents` page uploads files
+through the scanned ingestion pipeline without adding chat navigation links.
+Disabling RAG preserves the existing
+schema-only and analytical agent behavior.
+
 The [application proposal](https://github.com/farisabujolban/lootern/blob/92c1fff74bc53f1cf8c7a3806a365fba706cc91f/docs/proposal.md#application-and-users)
 describes natural-language game discovery, comparisons, player statistics,
 and similarity using genres and tags. These functions share the chat entry
@@ -1146,6 +1155,7 @@ them to the model. Schema generation does not replace runtime validation.
 | `get_database_schema()` | Empty object; no caller-selected schema or table names. | `data.tables` describes all approved tables, columns, types, nullability, keys, relationships, and analytical meanings. |
 | `search_games(keywords, filters)` | Optional keyword string and a typed filter object, defaulting to no filters. | `data.games` contains one record per matching Steam AppID, with title, release date, and nullable platform booleans. |
 | `execute_sql(query)` | One nonblank SQL string, subject to bounded parser input. | `data.columns` contains ordered column names and types; `data.rows` contains corresponding ordered cell arrays. Arrays preserve duplicate SQL column labels. |
+| `search_documents(query)` | A nonblank standalone query of at most 1,000 characters. Available only with `LOOTERN_DOCUMENT_RAG=true`. | Bounded dense retrieval returns stable chunk/source IDs, original IDs, titles, pages, offsets, and text. The [document contract](document-retrieval.md) owns evidence limits and citation publication. |
 | `display_table(result_id, column_keys, title?)` | A current-request result reference, 1 to 32 unique valid keys, and an optional nonblank title of at most 200 characters. | Stages selected columns and returns only `data.attachment_id`. No database access or repeated rows. |
 
 Use a discriminated result with `ok: true`, typed `data`, and `metadata` for
@@ -1421,18 +1431,19 @@ not establish that the planned tools are implemented or enabled.
 
 ## Execution bounds
 
-The opt-in four-tool agent enforces configurable ceilings of eight tool calls,
+The opt-in tool graph enforces configurable ceilings of eight tool calls,
 ten model calls, five seconds per statement, 50 data rows/64 KiB per complete tool
-envelope, and a 60-second request deadline. Schema, search, SQL, display, invalid,
-and duplicate calls share the eight slots. A schema/query/display sequence uses
+envelope, and a 60-second request deadline. Schema, game/document search, SQL,
+display, invalid, and duplicate calls share the eight slots. A schema/query/display sequence uses
 three slots. Lower configured limits still apply. These are enforced bounds,
 not measured service targets.
 Before each model stage, the system prompt reports the configured tool-call
 limit and the used and remaining calls. It directs the agent to reuse results,
 reserve a call for an optional table, and finish with a brief answer after
 selection. This guidance does not change backend limits or enforce table use.
-The default schema-only agent retains one tool call, two model calls, and a
-30-second deadline. Other expanded chat bounds below remain proposals.
+With both optional capabilities disabled, the default schema-only agent retains
+one tool call, two model calls, and a 30-second deadline. Other expanded chat bounds
+below remain proposals.
 
 Validate settings at startup and enforce them in the backend; frontend bounds
 provide feedback. Verify representative questions before enabling the expanded

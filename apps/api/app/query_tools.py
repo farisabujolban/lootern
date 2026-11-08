@@ -24,6 +24,7 @@ from .tool_contracts import (
     Cell,
     DisplayData,
     DisplayInput,
+    DocumentSearchInput,
     Failure,
     Game,
     Metadata,
@@ -283,6 +284,14 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
             if model is None:
                 raise ValueError("Unknown tool")
             validated = model.model_validate(arguments)
+            if name == "search_documents" and not budget.settings.document_rag:
+                raise ValueError("Document retrieval is disabled")
+            if (
+                budget.settings.document_rag
+                and not budget.settings.analytical_tools
+                and name in {"search_games", "execute_sql", "display_table"}
+            ):
+                raise ValueError("Analytical tools are disabled")
         except (ValueError, ValidationError):
             return serialized(
                 Failure(
@@ -309,7 +318,13 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
         return serialized(
             Failure(
                 error=ToolError.model_validate(
-                    {"code": exc.code, "message": exc.message}
+                    {
+                        "code": exc.code,
+                        "message": exc.message,
+                        "retryable": exc.retryable
+                        if exc.code == "document_index_unavailable"
+                        else False,
+                    }
                 )
             )
         )
@@ -324,6 +339,10 @@ async def dispatch(name: str, arguments: object, budget: ToolBudget) -> dict[str
 
 
 async def run_tool(validated: ToolModel, budget: ToolBudget) -> ToolResult:
+    if isinstance(validated, DocumentSearchInput):
+        from .document_tools import search_documents
+
+        return await search_documents(validated.query, budget)
     if isinstance(validated, DisplayInput):
         return display_table(validated, budget)
     if isinstance(validated, SearchInput):

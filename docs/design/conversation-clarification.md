@@ -324,7 +324,10 @@ succeeds. Committed history survives failures and clarification cancellation.
 
 ## Budgets and deployment limits
 
-The production analytical graph retains these limits across the logical request:
+The production tool graph, including optional `search_documents`, retains these
+limits across the logical request. Document evidence and counters survive a
+clarification pause without replaying retrieval; the [document contract](document-retrieval.md)
+defines cumulative evidence caps and final citation validation.
 
 | Resource | Ceiling |
 | --- | --- |

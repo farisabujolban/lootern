@@ -5,11 +5,30 @@ from uuid import uuid4
 import psycopg
 import pytest
 from app import model_execution
+from app.documents import DocumentSettings
 from app.settings import Settings
 from psycopg import sql
 
 from scripts.database import migrate
 from tests.fixtures.database import seed_games
+
+
+@pytest.fixture(autouse=True)
+def isolated_dotenv(monkeypatch, tmp_path):
+    import app.settings as module
+
+    # Developer feature flags and credentials must not change scripted agents.
+    # Disposable integration runners provide database/document settings in env.
+    repository_env = module.ROOT / ".env"
+
+    class IsolatedSource(module._ApplicationSource):
+        def __init__(self, settings_cls, **values):
+            if values.get("env_file") == repository_env:
+                values["env_file"] = tmp_path / ".env"
+            super().__init__(settings_cls, **values)
+
+    monkeypatch.setattr(module, "_ApplicationSource", IsolatedSource)
+    monkeypatch.setitem(DocumentSettings.model_config, "env_file", tmp_path / ".env")
 
 
 @pytest.fixture(autouse=True)

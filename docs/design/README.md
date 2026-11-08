@@ -8,6 +8,13 @@ of completed behavior.
 
 ## Current implementation and boundaries
 
+An opt-in [document retrieval capability](document-retrieval.md) adds CLI imports
+and a separate `/documents` upload page, ClamAV, page-preserving extraction/OCR,
+Sentence Transformers embeddings,
+Chroma cosine retrieval, and checked page citations.
+The LLM chooses `search_documents`, PostgreSQL tools, or both through the same
+bounded tool graph. RAG and analytical tools can be enabled independently.
+
 React, FastAPI, a LangChain AI agent, and Psycopg connect to the normal PostgreSQL
 database. The app supports schema inspection, opt-in ephemeral server-owned
 conversation memory, empty client history, and Markdown
@@ -33,6 +40,7 @@ source as historical records.
 | Document | What it owns |
 | --- | --- |
 | [Chat application](chat-application.md) | Request flow, API/UI behavior, reusable local grammar input, tools, execution limits, settings, generated types, server-owned conversation checkpoints, delivery, optional local Semgrep analysis, optional local ZAP baseline scanning, opt-in Promptfoo agent and red-team smoke checks, and a standalone local Prompt Guard 2 check. |
+| [Document retrieval](document-retrieval.md) | Operator imports, local originals, ClamAV/OCR, Chroma collections, dense search, follow-ups, evidence budgets, and verifiable page citations. |
 | [Conversation clarification](conversation-clarification.md) | Backend clarification tool and graph boundaries, interrupt/resume, answer/cancellation transitions, budgets, replay, and restart limits. |
 | [Integration and database access](database-access.md) | Application schema, restricted access, migration history, and test boundaries. |
 | [Catalog import](catalog-import.md) | March field mappings, loader failures, joins, and first-import validation. |
@@ -65,6 +73,7 @@ setup and check commands.
 | [012](../decisions/012-browser-accessibility-testing.md) | Use Playwright and axe for maintained browser and accessibility verification. |
 | [013](../decisions/013-validate-analytical-sql-with-pglast.md) | Validate analytical SQL with pglast and an application allowlist before restricted execution. |
 | [014](../decisions/014-server-owned-conversation-checkpoints.md) | Keep conversation state on the server with bounded in-memory checkpoints; enabled in the supported 512 MiB single-worker Compose deployment. |
+| [015](../decisions/015-use-chroma-for-document-retrieval.md) | Use Chroma for local document storage and dense retrieval. |
 
 ADR 012 records the selected strategy. Its
 [implementation design](frontend-analysis.md#browser-accessibility-and-performance-verification)

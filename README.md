@@ -583,7 +583,8 @@ uv sync --locked
 
 uv creates and manages the ignored `.venv` automatically; manual creation
 or activation is unnecessary. `.python-version` selects Python 3.12 for
-local setup and CI, and uv can download it if needed. Dependencies are
+local setup and CI, and uv can download it if needed. The minimum Python version
+is 3.11 because Pillow 13 requires it. Dependencies are
 listed in `pyproject.toml`, with resolved versions committed in `uv.lock`.
 The framework choices from [#41](https://github.com/farisabujolban/lootern/issues/41)
 are recorded in [ADRs 004 through 008](docs/design/README.md#architecture-decisions)
@@ -1489,6 +1490,219 @@ Logs report stored bytes, live chats, cleanup backlog, safe errors, conflicts,
 and replay status. They omit conversation contents and bearer capabilities.
 Rollback disables the flag and restores the matching prior application image.
 All ephemeral chats are lost; no database rollback is required.
+
+## Document chat
+
+Document chat is optional and uses local scanned originals plus Chroma. Its
+[design](docs/design/document-retrieval.md) defines formats, page references,
+indexing, retrieval, citation checks, and limits. It does not import game catalog
+rows. Follow the ordinary application setup first, including the existing reader
+and provider configuration. Enable `LOOTERN_ANALYTICAL_TOOLS=true` as well to let
+the LLM combine document evidence with game search, analytical SQL, and tables.
+With analytical tools disabled, it can choose document retrieval or schema inspection.
+
+Install the document extra and Tesseract for English OCR. On macOS, Tesseract is
+available through `brew install tesseract`; on Debian/Ubuntu/WSL use
+`sudo apt-get install tesseract-ocr`. The remaining Python libraries are locked:
+
+```sh
+uv sync --locked --extra documents
+```
+
+Chroma runs on an isolated network with Docker Engine 28 or later. Host
+commands and host development use a password-protected gateway at
+`127.0.0.1:8001` by default. The development API listens on `127.0.0.1:8000`.
+If an existing `.env` sets `CHROMA_PORT=8000`, change it to `8001` before
+starting the gateway.
+Generate a password with `openssl rand -hex 32` and set it as
+`CHROMA_PASSWORD` in your local `.env`. Enter the same password at the
+`htpasswd` prompt. The `htpasswd` utility comes from Apache HTTP Server
+or the `apache2-utils` package on Debian and Ubuntu.
+
+```sh
+mkdir -p .tools/chroma
+chmod 700 .tools/chroma
+htpasswd -cB .tools/chroma/htpasswd lootern
+chmod 644 .tools/chroma/htpasswd
+```
+
+Start the document services and gateway, then explicitly create the collections.
+On an existing installation this recreates the Chroma container with the same
+data volume and removes its old host port mapping.
+
+```sh
+docker compose -f compose.yaml -f compose.documents.yaml --profile document-host config --quiet
+docker compose -f compose.yaml -f compose.documents.yaml --profile document-host up -d --wait --wait-timeout 360 chroma clamav chroma-gateway
+pnpm documents:setup
+pnpm documents:warmup
+pnpm documents:import /absolute/path/to/guide.pdf /absolute/path/to/notes.txt
+```
+
+The importer accepts PDF, UTF-8 TXT, and Markdown, up to 25 MiB and 300 pages per
+file. DOCX and standalone image uploads are not supported. Imports require a
+healthy ClamAV service; there is no scan bypass. They preserve scanned originals
+in `data/documents/`, outside Git. An import becomes searchable after every page
+and chunk batch succeeds. Reimport the same file to retry. The model
+cache defaults to `.tools/document-model/hub`. Imports and warmup may download the
+pinned model; questions use only the local cache.
+
+For host development, set `LOOTERN_DOCUMENT_RAG=true` in `.env`, then run the
+normal `pnpm dev` command. Keep `LOOTERN_CONVERSATION_MEMORY=true` for follow-up
+references. The existing chat accepts document questions, shows document search
+activity, and renders page citations. A citation opens extracted page text and a
+link to the original. OCR citations should be checked against the original PDF.
+
+Open `http://127.0.0.1:5173/documents` for host development, or
+`http://127.0.0.1:8080/documents` with the default built-app port. Type the URL;
+there are no navigation links. Select up to ten files and upload. The page shows
+transfer and processing status, and confirms success only after indexing. Retry
+failed files after following their error instructions; successful files are skipped.
+Regular chat chooses document and database tools without a mode selector.
+
+The backend accepts one multipart file per request, requires ClamAV, and uses the
+same ingestion pipeline as the CLI. Uploads are rate-limited and one may run at a
+time. Receipt is limited to 60 seconds and 25 MiB plus multipart overhead;
+processing runs in a separate worker with a 180-second deadline. Larger documents
+may exceed these limits. If the response is interrupted during publication, check
+retrieval before retrying. Identical imports reuse the same chunk records. Scanned
+originals can remain after failed extraction or indexing.
+
+For the built application, run explicit setup and warmup on the host first. The
+override includes document dependencies and English Tesseract, a writable original
+mount, and a read-only model cache. Match the nonroot app user to the host directory
+owner without changing existing file ownership:
+
+```sh
+mkdir -p data/documents
+export DOCUMENT_APP_UID="$(id -u)" DOCUMENT_APP_GID="$(id -g)"
+docker compose -f compose.yaml -f compose.documents.yaml --profile app up -d --build --wait app
+```
+
+The override enables document retrieval, respects `LOOTERN_ANALYTICAL_TOOLS`,
+and selects a 2 GiB app memory limit. Allow additional
+memory for Chroma and ClamAV. The container API reaches Chroma directly on the
+isolated network. Stop `chroma-gateway` when host development and CLI access
+are finished. This local setup provides no per-user document permissions.
+No import, index maintenance, or model download runs on application startup.
+
+`DOCUMENT_CONTEXT_CHARS` can lower the 16,000-character evidence ceiling, and
+`DOCUMENT_SEARCH_LIMIT` controls candidates per search, default 20 and maximum 50.
+`DOCUMENT_ORIGINALS` and `DOCUMENT_MODEL_CACHE` override host paths; adjust the
+Compose bind mounts too if you relocate them. `CHROMA_HOST`, `CHROMA_PORT`,
+and `CHROMA_PASSWORD` configure the host API and CLI. `CHROMA_PORT` also
+controls the gateway's loopback binding. The container API uses
+`chroma:8000`. The upload worker inherits the API's connection settings.
+Set `CLAMAV_HOST` and `CLAMAV_PORT` for a different host scanner.
+Keep a single app worker. Upload memory and ingestion share the 2 GiB app limit.
+The worker also caps CPU at 180 seconds, file output at 64 MiB, native threads at
+one, and Linux virtual address space at 8 GiB. macOS host runs have no physical
+memory limit. Compose keeps the physical memory bound for built delivery.
+
+### Rebuild from scanned originals
+
+Start Chroma, the gateway, and ClamAV, then run `pnpm documents:setup` and
+`pnpm documents:warmup` as shown above. Reimport the originals to populate the new
+`document_chroma` volume. Each import runs ClamAV again and regenerates extracted
+pages, chunks, and embeddings. Use the directory configured by
+`DOCUMENT_ORIGINALS` if it differs from the default.
+
+```sh
+find data/documents -type f \( -name '*.pdf' -o -name '*.txt' -o -name '*.md' \) \
+  -exec pnpm documents:import {} +
+```
+
+Stored originals are named by SHA-256, so importing them directly uses that name
+as the display title. To preserve a known title, import a copy with the original
+filename and identical bytes. The file hash and unchanged chunk offsets produce
+the same source IDs. Check the import output for failures and retry any files
+that were skipped after a failure. The previous Neo4j volume
+(`lootern_document_graph` with the default project name) is separate. Keep it for
+rollback and avoid volume removal during the migration.
+
+### Verify document chat
+
+Test retrieval without an LLM after explicit setup/import. This command reads the
+existing indexes and local model cache; it performs no ingestion or downloads:
+
+```sh
+pnpm documents:search "Does Hades support multiplayer?"
+# Equivalent direct command:
+uv run --locked --extra documents python scripts/documents.py search "Does Hades support multiplayer?"
+```
+
+The JSON output includes bounded passages, stable source IDs, document titles,
+physical page numbers, original IDs, and exact offsets. Empty matches return an
+empty list. Check the returned page and original before judging answer quality.
+
+Run deterministic orchestration checks and the separate disposable service suite:
+
+```sh
+uv run --locked --extra documents pytest tests/test_documents.py tests/test_document_store.py tests/test_document_upload.py tests/test_document_agent.py tests/test_analytical_agent.py tests/test_clarification_graph.py -m "not integration"
+pnpm documents:test
+pnpm test:integration
+```
+
+The service suite needs Docker, network access for images/model files, and Debian
+packages if it supplies container-based Tesseract. It removes only its generated
+containers and does not use developer volumes or a live model-provider key.
+
+To check the real LLM's tool selection, run the app with both capabilities enabled,
+a configured provider key, prepared reader permissions, and an imported guide.
+For host development, preserve `.env` and set flags only for this process:
+
+```sh
+LOOTERN_DOCUMENT_RAG=true LOOTERN_ANALYTICAL_TOOLS=true pnpm dev
+```
+
+In another terminal, send independent questions to the existing chat endpoint:
+
+```sh
+curl --fail-with-body -sS http://127.0.0.1:8000/api/chat -H 'Content-Type: application/json' -d '{"message":"According to the imported guide, does Hades support multiplayer?"}'
+curl --fail-with-body -sS http://127.0.0.1:8000/api/chat -H 'Content-Type: application/json' -d '{"message":"Find loaded games whose title contains Hades."}'
+curl --fail-with-body -sS http://127.0.0.1:8000/api/chat -H 'Content-Type: application/json' -d '{"message":"Compare what the imported guide says about Hades with its loaded database record."}'
+```
+
+Inspect `tool_calls[].name`: expect `search_documents` for the guide, database
+tools for the title search, and both for the comparison. SQL requires a preceding
+schema lookup. Table presentation may add `display_table`. Tool selection is a
+model decision, so inspect actual calls rather than treating plausible text as
+proof. Adjust names/questions to the corpus you imported. Verify exact quoted
+text and page links in document answers. An empty corpus or unavailable service
+must produce explicit limitations and no invented citations. Repeat after a
+follow-up in the existing UI with conversation memory enabled; references should
+resolve through a fresh document search. Scripted tests verify dispatch and
+lifecycle behavior but do not establish live-provider selection quality.
+
+### Run the document chat benchmark
+
+Start Docker and configure the chat Gemini credential in the root `.env`.
+Run `pnpm documents:warmup` once if the pinned document embedding model
+isn't already cached. Then run the benchmark on demand.
+
+```sh
+pnpm documents:eval
+```
+
+The command indexes the checked-in synthetic guides in a disposable Chroma
+container. It sends each question through the backend chat service with fresh
+history and uses the configured `GEMINI_MODEL` for chat and Ragas scoring.
+The run uses live Gemini quota and pauses between cases to spread out requests.
+If Gemini rate-limits the run, use `pnpm documents:eval --case lantern-gate`
+to run one case. Case IDs are listed in
+[`evals/document-rag/cases.json`](evals/document-rag/cases.json).
+
+For answerable cases, Ragas scores whether the retrieved passages support
+the answer's claims and how well those claims match the reference answer.
+Factual correctness uses a five-level Ragas rubric, scaled to 0–1, and the
+report includes the judge's reason. A missing answer receives zero for factual
+correctness and has no faithfulness score. For unanswerable cases, the
+benchmark checks for the document-insufficiency response with no claims.
+
+The terminal shows averages and their sample counts. Each run that reaches
+scoring saves questions, reference answers, responses, retrieved passages,
+and per-case results under the ignored `artifacts/ragas/<run-id>/results.json`.
+Scores are informational. Setup, chat, and scoring errors cause a nonzero
+exit.
 
 ## Documentation conventions
 

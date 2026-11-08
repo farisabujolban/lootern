@@ -50,7 +50,13 @@
     "lint:oxlint:verify": "node --test scripts/oxlint-config.test.mjs",
     "promptguard:smoke": "uv run --locked --extra prompt-guard python scripts/check_prompt_guard.py",
     "promptfoo:agent": "uv run --locked python -m scripts.run_promptfoo agent",
-    "promptfoo:redteam": "uv run --locked python -m scripts.run_promptfoo redteam"
+    "promptfoo:redteam": "uv run --locked python -m scripts.run_promptfoo redteam",
+    "documents:setup": "uv run --locked --extra documents python scripts/documents.py setup",
+    "documents:import": "uv run --locked --extra documents python scripts/documents.py import",
+    "documents:warmup": "uv run --locked --extra documents python scripts/documents.py warmup",
+    "documents:test": "uv run --locked --extra documents python scripts/test_documents.py",
+    "documents:eval": "uv run --locked --extra documents --extra ragas python -m scripts.run_ragas",
+    "documents:search": "uv run --locked --extra documents python scripts/documents.py search"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

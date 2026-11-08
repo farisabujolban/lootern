@@ -1142,7 +1142,7 @@ class Conversations:
         if analytical is None:
             await self.cleanup_attempt(thread, published)
             return
-        analytical.budget.results.clear()
+        analytical.budget.clear()
         if retained:
             return
         if entry.pending_thread == thread:

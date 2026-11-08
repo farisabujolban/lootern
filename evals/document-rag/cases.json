@@ -1,0 +1,32 @@
+[
+  {
+    "id": "lantern-gate",
+    "question": "In the Ember Harbor guides, what opens the Lantern Gate?",
+    "reference": "The Lantern Gate in Ember Harbor opens when the crew places three copper seals in the harbor signal box."
+  },
+  {
+    "id": "navigator",
+    "question": "According to the Ember Harbor guides, how do you recruit the tide navigator, and when do they join?",
+    "reference": "In Ember Harbor, delivering a blue chart to Sela at the east pier recruits the tide navigator. The tide navigator joins at dawn."
+  },
+  {
+    "id": "storm-route",
+    "question": "According to the Ember Harbor guides, which gate leads to sheltered docks during a storm, and what must the crew do to open it?",
+    "reference": "The Lantern Gate leads to the sheltered docks during a storm. The Lantern Gate opens when the crew places three copper seals in the harbor signal box."
+  },
+  {
+    "id": "frost-gate",
+    "question": "How do the Frost Harbor guides say to open the Beacon Gate?",
+    "reference": "The Beacon Gate in Frost Harbor opens when the crew places two iron seals in the signal box."
+  },
+  {
+    "id": "missing-chart-price",
+    "question": "How many coins does the Ember Harbor guide say the blue chart costs?",
+    "reference": null
+  },
+  {
+    "id": "missing-gate-mechanism",
+    "question": "In the Ember Harbor guides, what is the Lantern Gate's locking mechanism made of?",
+    "reference": null
+  }
+]

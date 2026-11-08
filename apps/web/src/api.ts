@@ -156,6 +156,7 @@ const toolActivitySchema = z
             name: z.enum([
                 'get_database_schema',
                 'search_games',
+                'search_documents',
                 'execute_sql',
                 'display_table',
                 'unknown_tool',
