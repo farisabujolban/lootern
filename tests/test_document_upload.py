@@ -25,6 +25,8 @@ from starlette.types import Message, Scope
 
 from tests.test_clarification_graph import GraphModel
 
+SAME_ORIGIN_HEADERS = {"Origin": "http://testserver"}
+
 
 def service(enabled=True):
     return ChatService(
@@ -88,7 +90,9 @@ def ingestion(monkeypatch, tmp_path):
 def test_upload_reuses_scan_storage_extract_chunk_embed_and_index(ingestion):
     events, config = ingestion
     data = b"A document about single player games."
-    with TestClient(create_app(service=service())) as client:
+    with TestClient(
+        create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+    ) as client:
         response = client.post(
             "/api/documents/upload", files={"file": ("guide.txt", data)}
         )
@@ -102,6 +106,60 @@ def test_upload_reuses_scan_storage_extract_chunk_embed_and_index(ingestion):
     assert events == ["scan", "encoder", "embed", "index", "complete"]
     assert len(list(config.originals.iterdir())) == 1
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "origins",
+    [
+        pytest.param(["http://127.0.0.1:8001"], id="different-port"),
+        pytest.param(["https://127.0.0.1:8000"], id="different-scheme"),
+        pytest.param(["http://localhost:8000"], id="different-host"),
+        pytest.param(["null"], id="opaque-origin"),
+        pytest.param([], id="missing-origin"),
+        pytest.param(
+            ["http://127.0.0.1:8000", "http://127.0.0.1:8001"],
+            id="duplicate-origin",
+        ),
+    ],
+)
+async def test_upload_requires_same_origin_before_reading_body(monkeypatch, origins):
+    ingest = AsyncMock(
+        return_value=uploads.DocumentUploaded(
+            document_id="a" * 64, pages=1, chunks=1, status="indexed"
+        )
+    )
+    monkeypatch.setattr(uploads, "ingest_upload", ingest)
+    body_read = False
+
+    async def body():
+        nonlocal body_read
+        body_read = True
+        yield (
+            b"--test\r\n"
+            b'Content-Disposition: form-data; name="file"; filename="guide.txt"\r\n'
+            b"\r\nReadable text.\r\n"
+            b"--test--\r\n"
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(service=service())),
+        base_url="http://127.0.0.1:8000",
+    ) as client:
+        response = await client.post(
+            "/api/documents/upload",
+            content=body(),
+            headers=[
+                ("Content-Type", "multipart/form-data; boundary=test"),
+                *(("Origin", origin) for origin in origins),
+            ],
+        )
+
+    assert response.status_code == 403, response.text
+    error = response.json()["error"]
+    assert error["code"] == "document_upload_origin_forbidden"
+    assert error["retryable"] is False
+    assert not body_read
+    ingest.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -132,7 +190,9 @@ def test_failed_upload_never_reports_indexed(
         monkeypatch.setattr(pipeline.Encoder, "encode", fail)
     else:
         monkeypatch.setattr(pipeline.DocumentStore, "put", fail)
-    with TestClient(create_app(service=service())) as client:
+    with TestClient(
+        create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+    ) as client:
         response = client.post(
             "/api/documents/upload", files={"file": ("guide.txt", b"A readable guide.")}
         )
@@ -155,7 +215,9 @@ def test_failed_upload_never_reports_indexed(
 )
 def test_invalid_files_fail_before_scanning(ingestion, name, data):
     events, _ = ingestion
-    with TestClient(create_app(service=service())) as client:
+    with TestClient(
+        create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+    ) as client:
         response = client.post("/api/documents/upload", files={"file": (name, data)})
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_document"
@@ -182,7 +244,9 @@ def test_upload_rejects_nul_in_original_filename(monkeypatch, filename, charset)
         b"\r\nReadable text.\r\n"
         b"--test--\r\n"
     ) % filename
-    with TestClient(create_app(service=service())) as client:
+    with TestClient(
+        create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+    ) as client:
         response = client.post(
             "/api/documents/upload",
             content=body,
@@ -196,14 +260,18 @@ def test_upload_rejects_nul_in_original_filename(monkeypatch, filename, charset)
 
 def test_upload_disabled_and_multipart_shape(ingestion):
     events, _ = ingestion
-    with TestClient(create_app(service=service(False))) as client:
+    with TestClient(
+        create_app(service=service(False)), headers=SAME_ORIGIN_HEADERS
+    ) as client:
         assert (
             client.post(
                 "/api/documents/upload", files={"file": ("guide.txt", b"text")}
             ).status_code
             == 404
         )
-    with TestClient(create_app(service=service())) as client:
+    with TestClient(
+        create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+    ) as client:
         requests: list[dict[str, Any]] = [
             {"json": {}},
             {"files": [("file", ("a.txt", b"text")), ("file", ("b.txt", b"text"))]},
@@ -228,7 +296,9 @@ def test_upload_rejects_missing_closing_boundary_before_ingestion(monkeypatch):
         b"\r\nReadable text.\r\n"
         b"--test\r\n"
     )
-    with TestClient(create_app(service=service())) as client:
+    with TestClient(
+        create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+    ) as client:
         response = client.post(
             "/api/documents/upload",
             content=body,
@@ -253,7 +323,9 @@ def test_success_waits_for_index_and_concurrent_upload_is_rejected(
 
     monkeypatch.setattr(pipeline.DocumentStore, "put", hold)
     with (
-        TestClient(create_app(service=service())) as client,
+        TestClient(
+            create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+        ) as client,
         ThreadPoolExecutor() as executor,
     ):
         first = executor.submit(
@@ -303,7 +375,8 @@ async def test_streamed_oversize_body_rejected_without_content_length(
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(service=service())),
-        base_url="http://test",
+        base_url="http://testserver",
+        headers=SAME_ORIGIN_HEADERS,
     ) as client:
         response = await client.post(
             "/api/documents/upload",
@@ -323,7 +396,9 @@ def test_backend_file_size_limit_applies_before_scan(
 ):
     events, _ = ingestion
     monkeypatch.setattr(uploads, "MAX_FILE_BYTES", 10)
-    with TestClient(create_app(service=service())) as client:
+    with TestClient(
+        create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+    ) as client:
         result = client.post(
             "/api/documents/upload", files={"file": ("guide.txt", b"x" * size)}
         )
@@ -340,7 +415,8 @@ async def test_slow_upload_receipt_has_deadline(monkeypatch):
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(service=service())),
-        base_url="http://test",
+        base_url="http://testserver",
+        headers=SAME_ORIGIN_HEADERS,
     ) as client:
         response = await client.post(
             "/api/documents/upload",
@@ -391,7 +467,11 @@ async def test_disconnect_after_receipt_holds_upload_slot_until_worker_exit(
         "type": "http",
         "method": "POST",
         "path": url,
-        "headers": [(b"content-type", b"multipart/form-data; boundary=test")],
+        "headers": [
+            (b"host", b"testserver"),
+            (b"origin", b"http://testserver"),
+            (b"content-type", b"multipart/form-data; boundary=test"),
+        ],
         "query_string": b"",
     }
     messages: asyncio.Queue[Message] = asyncio.Queue()
@@ -422,7 +502,9 @@ async def test_disconnect_after_receipt_holds_upload_slot_until_worker_exit(
         assert not first.done()
 
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            headers=SAME_ORIGIN_HEADERS,
         ) as client:
             files = {"file": ("guide.txt", b"Next upload.")}
             busy = await client.post(url, files=files)
@@ -482,6 +564,9 @@ def test_built_documents_route_and_upload_openapi(tmp_path):
         assert client.get("/documents").content == client.get("/").content
     contract = create_app().openapi()["paths"]["/api/documents/upload"]["post"]
     assert contract["operationId"] == "uploadDocument"
+    assert contract["responses"]["403"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ApiError"
+    }
     assert (
         contract["requestBody"]["content"]["multipart/form-data"]["schema"][
             "properties"

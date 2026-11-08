@@ -53,7 +53,7 @@ def register_document_routes(app: FastAPI) -> None:
         response_model=DocumentUploaded,
         responses={
             status: {"model": ApiError}
-            for status in (404, 408, 413, 422, 429, 500, 503, 504)
+            for status in (403, 404, 408, 413, 422, 429, 500, 503, 504)
         },
         openapi_extra={
             "requestBody": {
@@ -74,7 +74,20 @@ def register_document_routes(app: FastAPI) -> None:
         },
     )
     async def upload(request: Request) -> DocumentUploaded:
-        return await upload_document(request, settings())
+        config = settings()
+        scheme = request.url.scheme
+        default_port = ":443" if scheme == "https" else ":80"
+        authority = request.url.netloc.lower().removesuffix(default_port)
+        if not authority or request.headers.getlist("origin") != [
+            f"{scheme}://{authority}"
+        ]:
+            raise AppError(
+                "document_upload_origin_forbidden",
+                "Upload documents from this application's own origin.",
+                403,
+                False,
+            )
+        return await upload_document(request, config)
 
     @app.get("/api/documents/{identifier}/pages/{number}", include_in_schema=False)
     async def evidence_page(

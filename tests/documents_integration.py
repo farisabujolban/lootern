@@ -337,7 +337,9 @@ def upload_client(settings):
         model=GraphModel(),
     )
     service.document_settings = settings
-    with TestClient(create_app(service=service)) as client:
+    with TestClient(
+        create_app(service=service), headers={"Origin": "http://testserver"}
+    ) as client:
         yield client
 
 

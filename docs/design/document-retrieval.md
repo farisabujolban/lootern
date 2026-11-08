@@ -22,8 +22,11 @@ load game rows or replace the catalog selected by ADR 002.
 ## Upload contract
 
 `POST /api/documents/upload` accepts exactly one multipart `file`, with no other
-fields. It requires `LOOTERN_DOCUMENT_RAG=true`. The backend validates bytes and
-format, regardless of browser checks or the supplied MIME type. HTTP 201 returns
+fields. It requires `LOOTERN_DOCUMENT_RAG=true`. The API requires a same-origin
+`Origin` header and returns 403 before reading the body when the header is absent
+or fails the check. Use the maintenance CLI for operator imports.
+The backend validates bytes and format, regardless of browser checks or the
+supplied MIME type. HTTP 201 returns
 `status: indexed`, `document_id`, `pages`, and `chunks` only after the document
 version is published. Structured `ApiError` responses distinguish invalid input,
 scan rejection, scanner/storage unavailability, extraction/indexing failures,

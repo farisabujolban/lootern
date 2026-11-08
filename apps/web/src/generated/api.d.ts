@@ -1053,6 +1053,15 @@ export interface operations {
                     'application/json': components['schemas']['DocumentUploaded']
                 }
             }
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown
+                }
+                content: {
+                    'application/json': components['schemas']['ApiError']
+                }
+            }
             /** @description Not Found */
             404: {
                 headers: {
