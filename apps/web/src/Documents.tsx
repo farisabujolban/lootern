@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/attachment'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { uploadDocument } from './document-upload'
+import { DocumentUploadError, uploadDocument } from './document-upload'
 
 type SelectedFile = {
     id: string
@@ -93,6 +93,9 @@ export default function Documents({
                         error instanceof Error
                             ? error.message
                             : 'Upload failed. Retry this file.',
+                    retry:
+                        !(error instanceof DocumentUploadError) ||
+                        error.retryable,
                 })
             }
         }

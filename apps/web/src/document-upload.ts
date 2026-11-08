@@ -4,11 +4,27 @@ import type { operations } from './generated/api'
 export type DocumentUploaded =
     operations['uploadDocument']['responses'][201]['content']['application/json']
 
+export class DocumentUploadError extends Error {
+    readonly retryable: boolean
+
+    constructor(message: string, retryable: boolean) {
+        super(message)
+        this.retryable = retryable
+    }
+}
+
 const uploadedSchema = z.object({
     document_id: z.string().regex(/^[a-f0-9]{64}$/),
     status: z.literal('indexed'),
     pages: z.number().int().min(1).max(300),
     chunks: z.number().int().min(1).max(10000),
+})
+
+const uploadErrorSchema = z.object({
+    error: z.object({
+        message: z.string(),
+        retryable: z.boolean().optional().catch(undefined),
+    }),
 })
 
 export function uploadDocument(
@@ -22,7 +38,10 @@ export function uploadDocument(
         request.timeout = 250_000
         const abort = () => request.abort()
         signal.addEventListener('abort', abort, { once: true })
-        const fail = (message: string) => reject(new Error(message))
+
+        const fail = (message: string, retryable = true) =>
+            reject(new DocumentUploadError(message, retryable))
+
         request.onloadend = () => signal.removeEventListener('abort', abort)
         request.upload.onprogress = (event) => {
             if (event.lengthComputable) {
@@ -51,14 +70,13 @@ export function uploadDocument(
                 const body: unknown = JSON.parse(request.responseText)
 
                 if (request.status !== 201) {
-                    const error = z
-                        .object({ error: z.object({ message: z.string() }) })
-                        .safeParse(body)
+                    const parsed = uploadErrorSchema.safeParse(body)
+                    const error = parsed.success ? parsed.data.error : undefined
 
                     fail(
-                        error.success
-                            ? error.data.error.message
-                            : 'Upload failed. Check document services and retry.',
+                        error?.message ??
+                            'Upload failed. Check document services and retry.',
+                        error?.retryable,
                     )
 
                     return

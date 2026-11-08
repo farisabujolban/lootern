@@ -106,6 +106,87 @@ describe('document uploads', () => {
         expect(upload.mock.calls[2][0].name).toBe('b.md')
     })
 
+    it('retries only the file the API marked as retryable', async ({
+        onTestFinished,
+    }) => {
+        const rejectedMessage = 'ClamAV did not report the file as clean.'
+        const unavailableMessage = 'ClamAV is unavailable.'
+        const attempts: string[] = []
+
+        const send = vi
+            .spyOn(XMLHttpRequest.prototype, 'send')
+            .mockImplementation(function (this: XMLHttpRequest, body) {
+                const file = body instanceof FormData ? body.get('file') : null
+
+                if (!(file instanceof File)) throw new Error('Expected a file')
+
+                const firstAttempt = !attempts.includes(file.name)
+                attempts.push(file.name)
+                const rejected = file.name === 'rejected.txt'
+                const status = rejected ? 422 : firstAttempt ? 503 : 201
+
+                const response =
+                    status === 201
+                        ? {
+                              document_id: 'a'.repeat(64),
+                              status: 'indexed',
+                              pages: 1,
+                              chunks: 1,
+                          }
+                        : {
+                              request_id: 'upload-test',
+                              error: {
+                                  code: rejected
+                                      ? 'document_scan_rejected'
+                                      : 'document_scanner_unavailable',
+                                  message: rejected
+                                      ? rejectedMessage
+                                      : unavailableMessage,
+                                  retryable: !rejected,
+                              },
+                          }
+
+                Object.defineProperties(this, {
+                    status: { value: status },
+                    responseText: { value: JSON.stringify(response) },
+                })
+                this.dispatchEvent(new Event('load'))
+                this.dispatchEvent(new Event('loadend'))
+            })
+
+        onTestFinished(() => {
+            send.mockRestore()
+        })
+
+        render(<Documents />)
+        await userEvent.upload(screen.getByLabelText('Select documents'), [
+            new File(['rejected'], 'rejected.txt'),
+            new File(['guide'], 'guide.md'),
+        ])
+
+        const uploadButton = screen.getByRole('button', {
+            name: 'Upload selected files',
+        })
+
+        await userEvent.click(uploadButton)
+        expect(
+            screen.getByText(rejectedMessage, { exact: false }),
+        ).toBeVisible()
+        expect(
+            screen.getByText(unavailableMessage, { exact: false }),
+        ).toBeVisible()
+        expect(attempts).toEqual(['rejected.txt', 'guide.md'])
+
+        await userEvent.click(uploadButton)
+
+        expect(attempts).toEqual(['rejected.txt', 'guide.md', 'guide.md'])
+        expect(screen.getByText(/Indexed successfully/)).toBeVisible()
+        expect(
+            screen.getByText(rejectedMessage, { exact: false }),
+        ).toBeVisible()
+        expect(uploadButton).toBeDisabled()
+    })
+
     it('rejects unsupported, empty, oversized files and allows removal', async () => {
         render(<Documents uploadFile={upload} />)
         const huge = new File(['x'], 'large.pdf')
