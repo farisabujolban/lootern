@@ -152,4 +152,6 @@ _ = (
     dynamic.upload,
     dynamic.fixture_upload,
     dynamic.isolated_dotenv,
+    # Starlette registers the multipart parser's closing boundary callback.
+    dynamic.on_end,
 )

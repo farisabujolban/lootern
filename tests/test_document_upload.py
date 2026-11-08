@@ -8,6 +8,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -212,6 +213,30 @@ def test_upload_disabled_and_multipart_shape(ingestion):
         for arguments in requests:
             assert client.post("/api/documents/upload", **arguments).status_code == 422
     assert events == []
+
+
+def test_upload_rejects_missing_closing_boundary_before_ingestion(monkeypatch):
+    ingest = AsyncMock(
+        return_value=uploads.DocumentUploaded(
+            document_id="a" * 64, pages=1, chunks=1, status="indexed"
+        )
+    )
+    monkeypatch.setattr(uploads, "ingest_upload", ingest)
+    body = (
+        b"--test\r\n"
+        b'Content-Disposition: form-data; name="file"; filename="guide.txt"\r\n'
+        b"\r\nReadable text.\r\n"
+        b"--test\r\n"
+    )
+    with TestClient(create_app(service=service())) as client:
+        response = client.post(
+            "/api/documents/upload",
+            content=body,
+            headers={"Content-Type": "multipart/form-data; boundary=test"},
+        )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "invalid_document"
+    ingest.assert_not_called()
 
 
 def test_success_waits_for_index_and_concurrent_upload_is_rejected(

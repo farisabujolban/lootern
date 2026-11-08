@@ -28,6 +28,8 @@ T = TypeVar("T")
 
 
 class UploadParser(MultiPartParser):
+    _saw_closing_boundary = False
+
     def on_headers_finished(self) -> None:
         # python-multipart can strip Windows paths while parsing Content-Disposition.
         disposition = self._current_part.content_disposition
@@ -40,12 +42,17 @@ class UploadParser(MultiPartParser):
             )
         super().on_headers_finished()
 
+    def on_end(self) -> None:
+        self._saw_closing_boundary = True
+
     async def parse(self) -> FormData:
         try:
-            return await super().parse()
+            form = await super().parse()
+            if not self._saw_closing_boundary:
+                raise MultiPartException("Missing closing multipart boundary.")
+            return form
         except BaseException:
-            # Starlette closes partial spool files for multipart errors only.
-            # Receipt limits, timeouts, and cancellation must close them too.
+            # Close spool files on failures Starlette does not handle.
             for file in self._files_to_close_on_error:
                 file.close()
             raise
