@@ -545,11 +545,11 @@ class AnalyticalTurn:
     def validate_response(self, state: AnalyticalState) -> AnalyticalState:
         response = cast(AIMessage, state["messages"][-1])
         validate_final(response, state["completed"])
-        answer: str = str(response.text)
-        price_answer = answer
+        answer_text: str = str(response.text)
+        price_answer = answer_text
         if self.settings.document_rag:
             try:
-                grounded = parse_tool_answer(answer)
+                grounded = parse_tool_answer(answer_text)
             except ValueError:
                 if state.get("grounded_answer_repairs", 0):
                     raise AppError(
@@ -584,8 +584,8 @@ class AnalyticalTurn:
                 and m.name in {"get_database_schema", "search_games", "execute_sql"}
                 and json.loads(m.text)["ok"]
             }
-            answer = publish_tool_answer(
-                answer,
+            answer_text = publish_tool_answer(
+                answer_text,
                 [as_passage(p) for p in self.budget.document_passages],
                 database_ids,
                 document_attempted=any(
@@ -624,7 +624,7 @@ class AnalyticalTurn:
             )
         candidate = ChatResponse(
             request_id=self.deadline.request_id,
-            answer=answer,
+            answer=answer_text,
             limitations=state["limitations"],
             tool_calls=[ToolActivity.model_validate(a) for a in state["activity"]],
             tables=tables,
