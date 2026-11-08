@@ -1,4 +1,6 @@
 import hashlib
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 import pytest
@@ -151,6 +153,36 @@ def test_originals_are_content_addressed_and_never_replaced(tmp_path):
         store_original(data, ".txt", tmp_path)
     assert path.read_bytes() == b"modified"
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_original_removes_temporary_file_after_partial_write(monkeypatch, tmp_path):
+    def open_failing_file(**kwargs):
+        stream = NamedTemporaryFile(**kwargs)
+        write = stream.write
+
+        def fail_write(data):
+            write(data[:1])
+            raise OSError("write failed")
+
+        monkeypatch.setattr(stream, "write", fail_write)
+        return stream
+
+    monkeypatch.setattr(
+        "app.document_ingest.tempfile.NamedTemporaryFile", open_failing_file
+    )
+    with pytest.raises(OSError, match="write failed"):
+        store_original(b"The original document.", ".txt", tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_original_removes_temporary_file_after_chmod_failure(monkeypatch, tmp_path):
+    def fail_chmod(path, mode):
+        raise PermissionError("chmod failed")
+
+    monkeypatch.setattr(Path, "chmod", fail_chmod)
+    with pytest.raises(PermissionError, match="chmod failed"):
+        store_original(b"The original document.", ".txt", tmp_path)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_text_pages_preserve_form_feed_numbers_and_offsets():

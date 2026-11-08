@@ -63,12 +63,13 @@ def store_original(data: bytes, suffix: str, root: Path) -> tuple[str, Path]:
     root.mkdir(parents=True, exist_ok=True, mode=0o755)
     destination = root / f"{document_id}{suffix}"
     # Write to a new file and publish atomically without replacing an original.
-    with tempfile.NamedTemporaryFile(dir=root, delete=False) as stream:
-        temporary = Path(stream.name)
-        stream.write(data)
-    # Both the nonroot app and operator CLI can read scanned originals.
-    temporary.chmod(0o644)
+    stream = tempfile.NamedTemporaryFile(dir=root, delete=False)
+    temporary = Path(stream.name)
     try:
+        with stream:
+            stream.write(data)
+        # Both the nonroot app and operator CLI can read scanned originals.
+        temporary.chmod(0o644)
         try:
             destination.hardlink_to(temporary)
         except FileExistsError:
