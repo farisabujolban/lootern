@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import threading
+from base64 import b64encode
 from dataclasses import asdict
 from pathlib import Path
 from types import TracebackType
@@ -24,7 +25,7 @@ from .documents import (
 from .settings import ROOT
 
 if TYPE_CHECKING:
-    from langchain_chroma import Chroma
+    from chromadb import Collection
 
 CHUNK_COLLECTION = "lootern-document-chunks"
 RECORD_COLLECTION = "lootern-document-records"
@@ -32,6 +33,24 @@ WRITE_BATCH_SIZE = 64
 
 _encoder_lock = threading.Lock()
 _encoder: Any = None
+
+
+def _validate_chunks(collection: "Collection") -> None:
+    # Chroma's configuration property can instantiate a server-selected model.
+    configuration = collection.configuration_json
+    embedding = configuration.get("embedding_function")
+    if embedding is not None and embedding != {"type": "legacy"}:
+        raise ValueError(
+            "Document collection has a server-supplied embedding function."
+        )
+    hnsw = configuration.get("hnsw")
+    if (
+        (collection.metadata or {}).get("index_version") != INDEX_VERSION
+        or not isinstance(hnsw, dict)
+        or hnsw.get("space") != "cosine"
+        or configuration.get("spann") is not None
+    ):
+        raise ValueError("Document collection has an incompatible model or metric.")
 
 
 class Encoder(Embeddings):
@@ -108,36 +127,22 @@ class DocumentStore:
         self.client.close()
 
     def setup(self) -> None:
-        from langchain_chroma import Chroma
-
-        Chroma(
-            client=self.client,
-            collection_name=CHUNK_COLLECTION,
-            collection_metadata={"index_version": INDEX_VERSION},
-            collection_configuration={"hnsw": {"space": "cosine"}},
+        collection = self.client.get_or_create_collection(
+            CHUNK_COLLECTION,
+            embedding_function=None,
+            metadata={"index_version": INDEX_VERSION},
+            configuration={"hnsw": {"space": "cosine"}},
         )
+        _validate_chunks(collection)
         # Pages and publication records are keyed lookups and have no text encoder.
         self.client.get_or_create_collection(RECORD_COLLECTION, embedding_function=None)
-        self._chunks()
 
-    def _chunks(self, encoder: Encoder | None = None) -> "Chroma":
-        from langchain_chroma import Chroma
-
+    def _chunks(self) -> "Collection":
         collection = self.client.get_collection(
             CHUNK_COLLECTION, embedding_function=None
         )
-        if (collection.metadata or {}).get(
-            "index_version"
-        ) != INDEX_VERSION or collection.configuration.get("hnsw", {}).get(
-            "space"
-        ) != "cosine":
-            raise ValueError("Document collection has an incompatible model or metric.")
-        return Chroma(
-            client=self.client,
-            collection_name=CHUNK_COLLECTION,
-            embedding_function=encoder,
-            create_collection_if_not_exists=False,
-        )
+        _validate_chunks(collection)
+        return collection
 
     def put(
         self,
@@ -148,7 +153,7 @@ class DocumentStore:
         chunks: list[Chunk],
         encoder: Encoder,
     ) -> None:
-        vectors = self._chunks(encoder)
+        vectors = self._chunks()
         records = self.client.get_collection(RECORD_COLLECTION, embedding_function=None)
         # Equal imports share storage IDs, even if both start before publication.
         # Hash all indexed content so concurrent writes to the same IDs agree.
@@ -170,8 +175,10 @@ class DocumentStore:
         batch_size = min(WRITE_BATCH_SIZE, self.client.get_max_batch_size())
         for start in range(0, len(chunks), batch_size):
             batch = chunks[start : start + batch_size]
-            vectors.add_texts(
-                [chunk.text for chunk in batch],
+            texts = [chunk.text for chunk in batch]
+            vectors.upsert(
+                documents=texts,
+                embeddings=encoder.embed_documents(texts),
                 metadatas=[
                     {
                         "source_id": chunk.id,
@@ -217,22 +224,31 @@ class DocumentStore:
         generations = [record["generation"] for record in manifests["metadatas"] or []]
         if not generations:
             return []
-        matches = vectors.similarity_search_by_vector_with_relevance_scores(
-            vector, k=limit, filter={"generation": {"$in": generations}}
+        matches = vectors.query(
+            query_embeddings=[vector],
+            n_results=limit,
+            where={"generation": {"$in": generations}},
+            include=["documents", "metadatas", "distances"],
         )
         passages = [
             Passage(
-                id=doc.metadata["source_id"],
-                document_id=doc.metadata["document_id"],
-                title=doc.metadata["title"],
-                page=doc.metadata["page"],
-                start=doc.metadata["start"],
-                end=doc.metadata["end"],
-                text=doc.page_content,
+                id=metadata["source_id"],
+                document_id=metadata["document_id"],
+                title=metadata["title"],
+                page=metadata["page"],
+                start=metadata["start"],
+                end=metadata["end"],
+                text=text,
                 score=1.0 - distance,
-                ocr=doc.metadata["ocr"],
+                ocr=metadata["ocr"],
             )
-            for doc, distance in matches
+            for text, metadata, distance in zip(
+                matches["documents"][0],
+                matches["metadatas"][0],
+                matches["distances"][0],
+                strict=True,
+            )
+            if text is not None
         ]
         return sorted(passages, key=lambda passage: (-passage.score, passage.id))
 

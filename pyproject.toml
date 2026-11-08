@@ -37,7 +37,6 @@ prompt-guard = [
 ]
 documents = [
     "chromadb==1.5.9",
-    "langchain-chroma==1.1.0",
     "pillow>=13.0.0,<14",
     "pypdf>=6,<7",
     "pypdfium2>=4.30,<6",
@@ -120,7 +119,7 @@ ignore_missing_imports = true
 follow_imports = "skip"
 
 [[tool.mypy.overrides]]
-module = ["chromadb", "chromadb.*", "langchain_chroma", "pypdf", "pypdf.*", "pypdfium2", "sentence_transformers", "PIL", "PIL.*", "ragas.*"]
+module = ["chromadb", "chromadb.*", "pypdf", "pypdf.*", "pypdfium2", "sentence_transformers", "PIL", "PIL.*", "ragas.*"]
 # Document and evaluation dependencies are optional.
 ignore_missing_imports = true
 follow_imports = "skip"

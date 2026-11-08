@@ -86,9 +86,9 @@ of Chroma for the document store. Each file follows this sequence.
    dimensions. Linux installations select PyTorch's official CPU wheel index.
    Only explicit CLI import/warmup commands may download model files;
    HTTP uploads and question handling load the local cache.
-7. Require the two existing Chroma collections. The LangChain Chroma store writes
-   and queries the chunk collection, which uses cosine distance. Each chunk stores
-   its stable source ID, document ID, title, physical page, offsets, and OCR flag.
+7. Require the two existing Chroma collections. The Chroma client writes and
+   queries the cosine chunk collection with explicit local embeddings. Each chunk
+   stores its stable source ID, document ID, title, physical page, offsets, and OCR flag.
    The native client writes complete pages to a separate collection with placeholder
    vectors and reads those pages by ID. Similarity search only queries chunks.
 
@@ -114,9 +114,12 @@ this local setup, rebuild into a fresh Chroma volume to reclaim that space.
 Original files are stored before index publication. A failed extraction or index
 write may leave a scanned original that a later retry reuses. A CLI invocation
 publishes each file independently. Different original bytes create a different
-document even when the filename is the same. Setup checks the chunk collection's
-model and cosine configuration before use. A model or chunking change that
-alters the index version requires a new collection and a rebuild.
+document even when the filename is the same. Setup, import, and search check
+the chunk collection's index version and raw cosine configuration. They reject
+any configured embedding function and accept Chroma's encoder-free legacy
+marker. The client uses the collection it validated and never deserializes its
+embedding function or schema. A model or chunking change that alters the index
+version requires a new collection and a rebuild.
 
 ## Retrieval and answer publication
 
@@ -256,7 +259,7 @@ passages before answer generation on this sample.
 Protocol and API references:
 [ClamAV INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html),
 [Sentence Transformers encoding](https://www.sbert.net/docs/package_reference/sentence_transformer/SentenceTransformer.html),
-[LangChain Chroma](https://reference.langchain.com/python/langchain-chroma/vectorstores/Chroma).
+[Chroma collections](https://docs.trychroma.com/reference/python/collection).
 
 UI sources: [shadcn Attachment](https://ui.shadcn.com/docs/components/radix/attachment),
 [shadcn file Input](https://ui.shadcn.com/docs/components/radix/input#file).

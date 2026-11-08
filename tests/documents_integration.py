@@ -16,8 +16,8 @@ from app.document_store import (
     Encoder,
 )
 from app.documents import DIMENSIONS, DocumentSettings, Page, chunks
+from chromadb import Collection
 from chromadb.errors import NotFoundError
-from langchain_chroma import Chroma
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
@@ -185,11 +185,14 @@ def test_failed_multibatch_reimport_keeps_complete_versions_searchable(
     ]
     passages = chunks(identifier, pages, encoder.token_count)
     entered, release = threading.Event(), threading.Event()
-    add = Chroma.add_texts
+    upsert = Collection.upsert
 
-    def fail_after_first_batch(self, texts, metadatas, ids):
-        result = add(self, texts, metadatas=metadatas, ids=ids)
-        if metadatas[0]["title"] == "Interrupted version":
+    def fail_after_first_batch(self, *args, **kwargs):
+        result = upsert(self, *args, **kwargs)
+        if (
+            self.name == CHUNK_COLLECTION
+            and kwargs["metadatas"][0]["title"] == "Interrupted version"
+        ):
             entered.set()
             assert release.wait(30)
             raise RuntimeError("Interrupted after a committed chunk batch")
@@ -202,7 +205,7 @@ def test_failed_multibatch_reimport_keeps_complete_versions_searchable(
     def visible(store):
         return [p for p in store.search(vector, 50) if p.document_id == identifier]
 
-    monkeypatch.setattr(Chroma, "add_texts", fail_after_first_batch)
+    monkeypatch.setattr(Collection, "upsert", fail_after_first_batch)
     with DocumentStore(settings) as reader, ThreadPoolExecutor() as pool:
         pending = pool.submit(reimport, "Interrupted version")
         try:
