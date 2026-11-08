@@ -7,11 +7,13 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import httpx
 import pytest
+from app import document_ingest
 from app import document_pipeline as pipeline
 from app import document_upload as uploads
 from app.agent import ChatService
@@ -201,6 +203,47 @@ def test_failed_upload_never_reports_indexed(
     assert "private" not in response.text and "indexed" not in response.text
     assert config.originals.exists() is stored
     assert "complete" not in events
+
+
+@pytest.mark.parametrize(
+    "clock_readings,socket_error",
+    [
+        pytest.param((0, 60), None, id="send-deadline"),
+        pytest.param((0, 1, 60), None, id="receive-deadline"),
+        pytest.param((0, 1, 2), TimeoutError, id="socket-timeout"),
+    ],
+)
+def test_upload_scan_timeout_is_retryable(
+    ingestion, monkeypatch, clock_readings, socket_error
+):
+    events, config = ingestion
+    connection = MagicMock()
+    connection.__enter__.return_value = connection
+    connection.recv.return_value = b"stream: OK\0"
+    connection.recv.side_effect = socket_error
+    monkeypatch.setattr(pipeline, "scan", document_ingest.scan)
+    monkeypatch.setattr(
+        document_ingest.socket, "create_connection", Mock(return_value=connection)
+    )
+    monkeypatch.setattr(
+        document_ingest,
+        "time",
+        SimpleNamespace(monotonic=Mock(side_effect=clock_readings)),
+    )
+
+    with TestClient(
+        create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+    ) as client:
+        response = client.post(
+            "/api/documents/upload", files={"file": ("guide.txt", b"A readable guide.")}
+        )
+
+    assert response.status_code == 503, response.text
+    error = response.json()["error"]
+    assert error["code"] == "document_scanner_unavailable"
+    assert error["retryable"] is True
+    assert not config.originals.exists()
+    assert events == []
 
 
 @pytest.mark.parametrize(

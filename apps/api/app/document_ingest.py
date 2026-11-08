@@ -42,14 +42,14 @@ def scan(data: bytes, host: str, port: int) -> None:
         connection.sendall(b"zINSTREAM\0")
         for offset in range(0, len(data), 65536):
             if time.monotonic() >= expires:
-                raise ValueError("ClamAV scan timed out.")
+                raise TimeoutError("ClamAV scan timed out.")
             block = data[offset : offset + 65536]
             connection.sendall(struct.pack("!I", len(block)) + block)
         connection.sendall(struct.pack("!I", 0))
         response = bytearray()
         while b"\0" not in response and len(response) < 4096:
             if time.monotonic() >= expires:
-                raise ValueError("ClamAV scan timed out.")
+                raise TimeoutError("ClamAV scan timed out.")
             part = connection.recv(1024)
             if not part:
                 break
