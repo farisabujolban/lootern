@@ -8,9 +8,11 @@ See the [previous document retrieval design](https://github.com/farisabujolban/l
 ## Decision
 
 Run one persistent local Chroma server for the API, upload worker, and CLI.
-Use LangChain's Chroma store for chunk writes and dense cosine search. Keep
-full-page records in a separate collection for direct lookup. The existing
-encoder, chunk identities, and citation contract carry forward.
+Use Chroma's native Python client, `chromadb.HttpClient`, for chunk writes and
+dense cosine search. The application uses the existing local encoder to compute
+chunk and query embeddings and passes those vectors explicitly to Chroma. Keep
+full-page records in a separate collection for direct lookup. Chunk identities
+and the citation contract carry forward.
 
 Publish each document version only after all write batches succeed. Neo4j used
 one transaction to replace a document. Chroma acknowledges each request, so
