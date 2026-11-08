@@ -13,6 +13,7 @@ from app.document_answer import (
 )
 from app.document_ingest import extract, scan, store_original, validate_file
 from app.documents import (
+    MAX_PAGES,
     DocumentSettings,
     Page,
     Passage,
@@ -191,6 +192,25 @@ def test_text_pages_preserve_form_feed_numbers_and_offsets():
     result = chunks(DOCUMENT_ID, pages, len)
     assert [chunk.page for chunk in result] == [1, 3]
     assert result[1].text == pages[2].text[result[1].start : result[1].end]
+
+
+@pytest.mark.parametrize("suffix", [".txt", ".md"])
+def test_text_rejects_over_page_limit_before_building_pages(monkeypatch, suffix):
+    def unexpected_page(*args):
+        pytest.fail("Page constructed before checking the text page limit")
+
+    monkeypatch.setattr("app.document_ingest.Page", unexpected_page)
+    with pytest.raises(
+        ValueError, match="Document exceeds page or extracted-text limits"
+    ):
+        extract(b"First page." + b"\f" * MAX_PAGES, suffix)
+
+
+@pytest.mark.parametrize("suffix", [".txt", ".md"])
+def test_text_accepts_exact_page_limit(suffix):
+    pages = extract(b"First page." + b"\f" * (MAX_PAGES - 1), suffix)
+    assert len(pages) == MAX_PAGES
+    assert pages[-1] == Page(MAX_PAGES, "")
 
 
 def test_chunking_preserves_all_page_text_and_token_budget():

@@ -119,6 +119,8 @@ def ocr_pdf_page(data: bytes, index: int) -> str:
 def extract(data: bytes, suffix: str) -> list[Page]:
     if suffix != ".pdf":
         text = data.decode("utf-8-sig")
+        if text.count("\f") >= MAX_PAGES:
+            raise ValueError("Document exceeds page or extracted-text limits.")
         pages = [Page(i, value) for i, value in enumerate(text.split("\f"), 1)]
     else:
         from pypdf import PdfReader
