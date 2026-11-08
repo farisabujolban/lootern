@@ -97,12 +97,12 @@ of Chroma for the document store. Each file follows this sequence.
 The [pinned local Chroma server](https://github.com/chroma-core/chroma/blob/1.5.9/rust/log/src/sqlite_log.rs#L326-L396)
 logs each write request and applies it before acknowledging success. A document
 can require several requests, so the importer stages page and chunk records
-under a version key. After all batches succeed, it upserts one publication
-record for the document. Search filters on the versions in a snapshot of those
-records. Page lookup reads the publication record, then fetches that version's
-page by ID. A failed batch leaves the previous version searchable. Concurrent
-imports with different version keys stage independently. The last successful
-publication selects the complete version visible to new readers.
+under a version key. After all batches succeed, it upserts the active publication
+record and a record for that version in the same request. Search filters on the
+active versions in a snapshot of those records. A failed batch leaves the previous
+version searchable. Concurrent imports with different version keys stage
+independently. The last successful publication selects the complete version
+visible to new readers.
 
 The version key hashes the indexed payload, including title and extracted
 pages. Identical imports use the same storage IDs even if they race. An
@@ -143,10 +143,11 @@ The character cap is not a promise about the model's total token count.
 
 The strict tool result uses the existing `ok`, `data`, `metadata` envelope.
 `data.passages` contains `source_id` (the stable SHA-256 chunk ID), `document_id`
-(the original's SHA-256), `title`, physical `page`, exact `start`/`end` offsets,
-and complete `text`. These fields supply citation metadata; rank changes never
-rename sources. `returned_rows` counts passages, and document evidence cannot
-be passed to `display_table`. Empty retrieval succeeds with zero passages.
+(the original's SHA-256), `generation` (the indexed version's SHA-256), `title`,
+physical `page`, exact `start`/`end` offsets, and complete `text`. These fields
+supply citation metadata. Rank changes never rename sources. `returned_rows`
+counts passages, and document evidence cannot be passed to `display_table`.
+Empty retrieval succeeds with zero passages.
 Failures return a safe `document_index_unavailable` error and error activity,
 not successful empty evidence. The model may still use available database tools.
 
@@ -192,6 +193,9 @@ follow-up starts with fresh evidence and budgets.
 
 Page links open an escaped HTML page showing the stored title, SHA-256, page
 number, extraction method, complete page text, and a link to the scanned original.
+Citation links include the retrieved `generation` and resolve that published
+version even after a reimport. A missing version returns 404. Page links
+without a generation continue to resolve the active version.
 PDF originals include the native `#page=` fragment. Originals are served only
 from the configured directory using validated identities and stored extensions.
 Page and original endpoints are read-only and available only while document retrieval is enabled.
