@@ -16,9 +16,7 @@ from app.documents import (
     Passage,
     chunks,
     evidence_text,
-    fuse,
     select_context,
-    terms,
 )
 from app.factory import create_app
 from app.settings import Settings
@@ -177,14 +175,6 @@ def test_chunking_preserves_all_page_text_and_token_budget():
         assert len(chunk.text) <= 240
     assert result[-1].ocr is True
     assert result == chunks(DOCUMENT_ID, pages, len)
-
-
-def test_rrf_rewards_both_rankings_and_ignores_duplicate_ids():
-    first, second, both = passage("a"), passage("b"), passage("c")
-    result = fuse([first, both, both], [second, both])
-    assert result[0] == both
-    assert len(result) == 3
-    assert terms("HADES, hades! Café") == ["hades", "hades", "café"]
 
 
 def test_context_removes_exact_and_overlapping_passages_and_counts_headers():

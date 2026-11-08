@@ -184,6 +184,26 @@ async def test_database_only_selection_does_not_load_encoder(retrieval, monkeypa
     assert retrieval == [] and answer == "No schema tables were returned."
 
 
+async def test_schema_only_turn_without_claims_uses_neutral_fallback(monkeypatch):
+    async def schema(settings):
+        return SchemaResult(tables=[])
+
+    monkeypatch.setattr("app.query_tools.get_database_schema", schema)
+    model = GraphModel(
+        script=[
+            AIMessage(
+                content="", tool_calls=[call("get_database_schema", identity="db")]
+            ),
+            final(documents=False),
+        ]
+    )
+    answer, _, activity = await ChatService(config(), model=model).answer_with_activity(
+        "Which tables exist?"
+    )
+    assert [a.name for a in activity] == ["get_database_schema"]
+    assert answer == "I don't have enough evidence to answer this question."
+
+
 async def test_mixed_document_schema_sql_and_table_share_one_loop(
     retrieval, monkeypatch
 ):
@@ -322,7 +342,8 @@ async def test_retrieval_failure_is_safe_typed_and_can_use_database(monkeypatch)
         and failure["error"]["retryable"]
     )
     assert activity[0].status == "error" and activity[1].status == "success"
-    assert "The document search index is unavailable." in limitations and answer
+    assert "The document search index is unavailable." in limitations
+    assert answer == f"The database returned Hades.\n\n{NO_EVIDENCE}"
 
 
 @pytest.mark.parametrize("limit", ["agent_tool_calls", "agent_model_calls"])
@@ -616,7 +637,7 @@ def test_cli_search_is_bounded_read_only_and_needs_no_llm(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["passages"][0]["source_id"] == SOURCE
 
 
-def test_retrieval_uses_local_encoder_and_existing_hybrid_pipeline(monkeypatch):
+def test_retrieval_uses_local_encoder_and_cosine_search(monkeypatch):
     events = []
 
     class Encoder:
@@ -624,8 +645,9 @@ def test_retrieval_uses_local_encoder_and_existing_hybrid_pipeline(monkeypatch):
             assert "allow_download" not in kwargs
             events.append("local encoder")
 
-        def encode(self, texts):
-            return [[0.1]]
+        def embed_query(self, text):
+            assert text == "guide"
+            return [0.1]
 
     class Store:
         def __init__(self, settings):
@@ -637,14 +659,15 @@ def test_retrieval_uses_local_encoder_and_existing_hybrid_pipeline(monkeypatch):
         def __exit__(self, *args):
             pass
 
-        def search(self, query, vector, limit):
-            events.append("hybrid search")
-            return [PASSAGE], [PASSAGE]
+        def search(self, vector, limit):
+            assert vector == [0.1]
+            events.append("cosine search")
+            return [PASSAGE]
 
     monkeypatch.setattr("app.document_answer.Encoder", Encoder)
     monkeypatch.setattr("app.document_answer.DocumentStore", Store)
     assert retrieve(DocumentSettings(), "guide") == [PASSAGE]
-    assert events == ["local encoder", "hybrid search"]
+    assert events == ["local encoder", "cosine search"]
 
 
 def test_startup_constructs_no_encoder_store_or_import(monkeypatch, tmp_path):

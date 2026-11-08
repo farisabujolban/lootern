@@ -20,7 +20,7 @@ Analytical SQL policy: [ADR 013, pglast validation before restricted execution](
 The optional [document retrieval capability](document-retrieval.md) registers
 `search_documents` alongside the enabled database tools. The LLM chooses which
 tools to use for each question, including mixed document/database requests.
-RAG uses the same bounded graph and conversation lifecycle, with its own Neo4j
+RAG uses the same bounded graph and conversation lifecycle, with its own Chroma
 indexes and validated page citations. The separate `/documents` page uploads files
 through the scanned ingestion pipeline without adding chat navigation links.
 Disabling RAG preserves the existing
@@ -1155,7 +1155,7 @@ them to the model. Schema generation does not replace runtime validation.
 | `get_database_schema()` | Empty object; no caller-selected schema or table names. | `data.tables` describes all approved tables, columns, types, nullability, keys, relationships, and analytical meanings. |
 | `search_games(keywords, filters)` | Optional keyword string and a typed filter object, defaulting to no filters. | `data.games` contains one record per matching Steam AppID, with title, release date, and nullable platform booleans. |
 | `execute_sql(query)` | One nonblank SQL string, subject to bounded parser input. | `data.columns` contains ordered column names and types; `data.rows` contains corresponding ordered cell arrays. Arrays preserve duplicate SQL column labels. |
-| `search_documents(query)` | A nonblank standalone query of at most 1,000 characters. Available only with `LOOTERN_DOCUMENT_RAG=true`. | Bounded hybrid retrieval returns stable chunk/source IDs, original IDs, titles, pages, offsets, and text. The [document contract](document-retrieval.md) owns evidence limits and citation publication. |
+| `search_documents(query)` | A nonblank standalone query of at most 1,000 characters. Available only with `LOOTERN_DOCUMENT_RAG=true`. | Bounded dense retrieval returns stable chunk/source IDs, original IDs, titles, pages, offsets, and text. The [document contract](document-retrieval.md) owns evidence limits and citation publication. |
 | `display_table(result_id, column_keys, title?)` | A current-request result reference, 1 to 32 unique valid keys, and an optional nonblank title of at most 200 characters. | Stages selected columns and returns only `data.attachment_id`. No database access or repeated rows. |
 
 Use a discriminated result with `ok: true`, typed `data`, and `metadata` for

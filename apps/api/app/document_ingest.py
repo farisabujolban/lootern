@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import os
 import shutil
 import socket
 import struct
@@ -11,6 +12,8 @@ import time
 from pathlib import Path
 
 from .documents import MAX_FILE_BYTES, MAX_PAGES, MAX_TEXT_CHARS, Page
+
+WORKER_TESSERACT_ENV = "LOOTERN_WORKER_TESSERACT"
 
 
 def validate_file(path: Path) -> tuple[bytes, str]:
@@ -82,8 +85,10 @@ def ocr_pdf_page(data: bytes, index: int) -> str:
     import pypdfium2 as pdfium
     from PIL import Image
 
-    executable = shutil.which("tesseract")
+    executable = os.environ.get(WORKER_TESSERACT_ENV)
     if executable is None:
+        executable = shutil.which("tesseract")
+    if not executable:
         raise ValueError("Install Tesseract for scanned PDF pages.")
     with pdfium.PdfDocument(data) as pdf:
         page = pdf[index]

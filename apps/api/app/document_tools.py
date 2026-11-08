@@ -16,7 +16,7 @@ def as_passage(value: DocumentPassage) -> Passage:
 
 async def search_documents(query: str, budget: ToolBudget) -> Success[DocumentData]:
     settings = DocumentSettings()
-    # Native encoding/Neo4j work cannot be cancelled by cancelling to_thread.
+    # Native encoding/Chroma work cannot be cancelled by cancelling to_thread.
     # Retain admission through teardown and discard late results on cancellation.
     task = asyncio.create_task(asyncio.to_thread(retrieve, settings, query))
     try:

@@ -1493,7 +1493,7 @@ All ephemeral chats are lost; no database rollback is required.
 
 ## Document chat
 
-Document chat is optional and uses local scanned originals plus Neo4j. Its
+Document chat is optional and uses local scanned originals plus Chroma. Its
 [design](docs/design/document-retrieval.md) defines formats, page references,
 indexing, retrieval, citation checks, and limits. It does not import game catalog
 rows. Follow the ordinary application setup first, including the existing reader
@@ -1509,12 +1509,11 @@ available through `brew install tesseract`; on Debian/Ubuntu/WSL use
 uv sync --locked --extra documents
 ```
 
-Set a new `NEO4J_PASSWORD` in your root `.env`. Preserve an existing graph's password
-and volumes. Then start only the optional supporting services:
+Start the optional document services and explicitly create the collections.
 
 ```sh
 docker compose -f compose.yaml -f compose.documents.yaml config --quiet
-docker compose -f compose.yaml -f compose.documents.yaml up -d --wait --wait-timeout 360 neo4j clamav
+docker compose -f compose.yaml -f compose.documents.yaml up -d --wait --wait-timeout 360 chroma clamav
 pnpm documents:setup
 pnpm documents:warmup
 pnpm documents:import /absolute/path/to/guide.pdf /absolute/path/to/notes.txt
@@ -1523,8 +1522,8 @@ pnpm documents:import /absolute/path/to/guide.pdf /absolute/path/to/notes.txt
 The importer accepts PDF, UTF-8 TXT, and Markdown, up to 25 MiB and 300 pages per
 file. DOCX and standalone image uploads are not supported. Imports require a
 healthy ClamAV service; there is no scan bypass. They preserve scanned originals
-in `data/documents/`, outside Git. A failed file does not commit a partial graph;
-previously completed files remain. Reimport the same file to retry. The model
+in `data/documents/`, outside Git. An import becomes searchable after every page
+and chunk batch succeeds. Reimport the same file to retry. The model
 cache defaults to `.tools/document-model/hub`. Imports and warmup may download the
 pinned model; questions use only the local cache.
 
@@ -1544,11 +1543,10 @@ Regular chat chooses document and database tools without a mode selector.
 The backend accepts one multipart file per request, requires ClamAV, and uses the
 same ingestion pipeline as the CLI. Uploads are rate-limited and one may run at a
 time. Receipt is limited to 60 seconds and 25 MiB plus multipart overhead;
-processing runs in a separate worker with a 180-second deadline. Neo4j writes
-have a 120-second server transaction timeout. Larger documents
-may exceed these limits. An interrupted response can leave a committed index;
-check retrieval before retrying. Originals are content-addressed, so retries do
-not duplicate chunks. Scanned originals can remain after failed extraction/indexing.
+processing runs in a separate worker with a 180-second deadline. Larger documents
+may exceed these limits. If the response is interrupted during publication, check
+retrieval before retrying. Identical imports reuse the same chunk records. Scanned
+originals can remain after failed extraction or indexing.
 
 For the built application, run explicit setup and warmup on the host first. The
 override includes document dependencies and English Tesseract, a writable original
@@ -1563,20 +1561,45 @@ docker compose -f compose.yaml -f compose.documents.yaml --profile app up -d --b
 
 The override enables document retrieval, respects `LOOTERN_ANALYTICAL_TOOLS`,
 and selects a 2 GiB app memory limit. Allow additional
-memory for Neo4j and ClamAV. Service ports bind to loopback. This local setup
+memory for Chroma and ClamAV. Service ports bind to loopback. This local setup
 provides no per-user document permissions. No import, index maintenance, or model
 download runs on application startup.
 
 `DOCUMENT_CONTEXT_CHARS` can lower the 16,000-character evidence ceiling, and
 `DOCUMENT_SEARCH_LIMIT` controls candidates per search, default 20 and maximum 50.
 `DOCUMENT_ORIGINALS` and `DOCUMENT_MODEL_CACHE` override host paths; adjust the
-Compose bind mounts too if you relocate them. `NEO4J_URI`, `NEO4J_DATABASE`,
-`NEO4J_USER`, `NEO4J_PASSWORD`, `CLAMAV_HOST`, and `CLAMAV_PORT` configure host
-connections. The override uses the bundled Neo4j and ClamAV services for the app.
+Compose bind mounts too if you relocate them. `CHROMA_HOST` and `CHROMA_PORT`
+configure the host API and CLI. The port defaults to 8000 and also controls the
+Compose loopback binding. The container API uses `chroma:8000`. The upload
+worker inherits the API's settings. Set `CLAMAV_HOST` and `CLAMAV_PORT` for a
+different host scanner.
 Keep a single app worker. Upload memory and ingestion share the 2 GiB app limit.
 The worker also caps CPU at 180 seconds, file output at 64 MiB, native threads at
 one, and Linux virtual address space at 8 GiB. macOS host runs have no physical
 memory limit. Compose keeps the physical memory bound for built delivery.
+
+### Rebuild from scanned originals
+
+Start Chroma and ClamAV and run `pnpm documents:setup` and `pnpm documents:warmup`
+as shown above. Reimport the originals to populate the new `document_chroma`
+volume. Each import runs ClamAV again and regenerates extracted pages, chunks,
+and embeddings. Use the directory configured by `DOCUMENT_ORIGINALS` if it
+differs from the default.
+
+```sh
+find data/documents -type f \( -name '*.pdf' -o -name '*.txt' -o -name '*.md' \) \
+  -exec pnpm documents:import {} +
+```
+
+Stored originals are named by SHA-256, so importing them directly uses that name
+as the display title. To preserve a known title, import a copy with the original
+filename and identical bytes. The file hash and unchanged chunk offsets produce
+the same source IDs. Check the import output for failures and retry any files
+that were skipped after a failure. The previous Neo4j volume
+(`lootern_document_graph` with the default project name) is separate. Keep it for
+rollback and avoid volume removal during the migration.
+
+### Verify document chat
 
 Test retrieval without an LLM after explicit setup/import. This command reads the
 existing indexes and local model cache; it performs no ingestion or downloads:

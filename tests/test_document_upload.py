@@ -2,9 +2,11 @@
 
 import asyncio
 import hashlib
+import signal
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -18,6 +20,7 @@ from app.factory import create_app
 from app.settings import Settings
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from starlette.types import Message, Scope
 
 from tests.test_clarification_graph import GraphModel
 
@@ -59,7 +62,8 @@ def ingestion(monkeypatch, tmp_path):
         def __exit__(self, *args):
             pass
 
-        def put(self, identifier, title, suffix, pages, chunks, vectors):
+        def put(self, identifier, title, suffix, pages, chunks, encoder):
+            encoder.encode([chunk.text for chunk in chunks])
             assert title == "guide.txt"
             assert (config.originals / f"{identifier}.txt").is_file()
             events.append("index")
@@ -155,6 +159,38 @@ def test_invalid_files_fail_before_scanning(ingestion, name, data):
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_document"
     assert events == []
+
+
+@pytest.mark.parametrize(
+    "filename,charset",
+    [
+        (b"guide\x00.txt", "utf-8"),
+        (b"folder\x00/guide.txt", "utf-8"),
+        (b"C:\\folder\x00\\guide.txt", "utf-8"),
+        (b"guide+AAA-.txt", "utf-7"),
+    ],
+)
+def test_upload_rejects_nul_in_original_filename(monkeypatch, filename, charset):
+    async def spawn(*args, **kwargs):
+        raise AssertionError("Upload attempted to spawn the worker")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    body = (
+        b"--test\r\n"
+        b'Content-Disposition: form-data; name="file"; filename="%s"\r\n'
+        b"\r\nReadable text.\r\n"
+        b"--test--\r\n"
+    ) % filename
+    with TestClient(create_app(service=service())) as client:
+        response = client.post(
+            "/api/documents/upload",
+            content=body,
+            headers={
+                "Content-Type": f"multipart/form-data; boundary=test; charset={charset}"
+            },
+        )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_document"
 
 
 def test_upload_disabled_and_multipart_shape(ingestion):
@@ -287,6 +323,99 @@ async def test_slow_upload_receipt_has_deadline(monkeypatch):
             headers={"Content-Type": "multipart/form-data; boundary=test"},
         )
     assert response.status_code == 408
+
+
+async def test_disconnect_after_receipt_holds_upload_slot_until_worker_exit(
+    monkeypatch,
+):
+    started, killed, allow_exit = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    paths: list[Path] = []
+
+    class Process:
+        pid = 123
+
+        def __init__(self, first: bool) -> None:
+            self.first = first
+            self.returncode: int | None = None
+
+        async def communicate(self, _input: bytes) -> tuple[bytes, bytes]:
+            if self.first:
+                started.set()
+                await allow_exit.wait()
+                self.returncode = -signal.SIGKILL
+                return b"", b""
+            self.returncode = 0
+            result = uploads.DocumentUploaded(
+                document_id="a" * 64, pages=1, chunks=1, status="indexed"
+            )
+            return result.model_dump_json().encode(), b""
+
+    async def spawn(_exe, _flag, _module, path, *args, **kwargs):
+        paths.append(Path(path))
+        return Process(first=len(paths) == 1)
+
+    def kill_group(pid: int, sig: int) -> None:
+        assert pid == Process.pid and sig == signal.SIGKILL
+        killed.set()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(uploads.os, "killpg", kill_group)
+    app = create_app(service=service())
+    url = "/api/documents/upload"
+    scope: Scope = {
+        "type": "http",
+        "method": "POST",
+        "path": url,
+        "headers": [(b"content-type", b"multipart/form-data; boundary=test")],
+        "query_string": b"",
+    }
+    messages: asyncio.Queue[Message] = asyncio.Queue()
+    messages.put_nowait(
+        {
+            "type": "http.request",
+            "body": b'--test\r\nContent-Disposition: form-data; name="file"; filename="guide.txt"\r\n\r\n',
+            "more_body": True,
+        }
+    )
+    messages.put_nowait(
+        {
+            "type": "http.request",
+            "body": b"Readable text.\r\n--test--\r\n",
+            "more_body": False,
+        }
+    )
+
+    async def send(_message: Message) -> None:
+        pytest.fail("The disconnected upload sent a response")
+
+    first = asyncio.create_task(app(scope, messages.get, send))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        messages.put_nowait({"type": "http.disconnect"})
+        await asyncio.wait_for(killed.wait(), 2)
+        assert paths[0].read_bytes() == b"Readable text."
+        assert not first.done()
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            files = {"file": ("guide.txt", b"Next upload.")}
+            busy = await client.post(url, files=files)
+            assert busy.status_code == 429
+            assert busy.json()["error"]["code"] == "concurrency_limit"
+            assert len(paths) == 1
+
+            allow_exit.set()
+            await asyncio.wait_for(first, 2)
+            assert not paths[0].exists()
+            accepted = await asyncio.wait_for(client.post(url, files=files), 2)
+            assert accepted.status_code == 201
+            assert len(paths) == 2
+    finally:
+        allow_exit.set()
+        if not first.done():
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
 
 
 @pytest.mark.parametrize("cancel", [False, True])

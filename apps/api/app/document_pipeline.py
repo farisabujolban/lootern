@@ -59,14 +59,13 @@ def import_document(
     try:
         encoder = Encoder(allow_download=allow_download, cache=settings.model_cache)
         passages = chunks(identifier, pages, encoder.token_count)
-        vectors = encoder.encode([chunk.text for chunk in passages])
         title = " ".join((title or path.name).split())[:200]
         with DocumentStore(settings) as store:
-            store.put(identifier, title, suffix, pages, passages, vectors)
+            store.put(identifier, title, suffix, pages, passages, encoder)
     except Exception as error:
         raise AppError(
             "document_indexing_failed",
-            "Indexing failed. Ask an operator to check the prewarmed model cache and Neo4j indexes, then retry. The scanned original may remain.",
+            "Indexing failed. Ask an operator to check the prewarmed model cache and Chroma collections, then retry. The scanned original may remain.",
             503,
         ) from error
     return identifier, len(pages), len(passages)

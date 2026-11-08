@@ -1,7 +1,7 @@
-"""Verify documents against disposable Neo4j and ClamAV containers."""
+"""Verify documents against disposable Chroma and ClamAV containers."""
 
 import os
-import secrets
+import shlex
 import shutil
 import socket
 import subprocess
@@ -11,54 +11,59 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "apps/api"))
 
-from app.document_store import DocumentStore  # noqa: E402
-from app.documents import DocumentSettings  # noqa: E402
-from pydantic import SecretStr  # noqa: E402
-
-NEO4J_IMAGE = "neo4j:5.26-community@sha256:42ef3ebfd671ebd01fdebb6dcbe80cf7b45eef2aa3d346ef4132f7ef31e67d2f"
+CHROMA_IMAGE = "chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6"
 CLAMAV_IMAGE = "clamav/clamav:stable-debian@sha256:c21aa18cc0a358678255a3dfb343a4555b58f71b97d7b869df8fdf7ea0a5b4b1"
 
 
-def docker(*args: str, env: dict[str, str] | None = None, timeout: int = 45) -> str:
+def docker(*args: str, timeout: int = 45) -> str:
     return subprocess.check_output(  # noqa: S603
         ["docker", *args],  # noqa: S607
         text=True,
         stderr=subprocess.PIPE,
-        env=env,
         timeout=timeout,
     ).strip()
 
 
+def wait_for_chroma(port: int, timeout: float = 60) -> None:
+    expires = time.monotonic() + timeout
+    while time.monotonic() < expires:
+        try:
+            response = httpx.get(f"http://127.0.0.1:{port}/api/v2/heartbeat", timeout=2)
+            if response.is_success:
+                return
+        except httpx.RequestError:
+            pass
+        time.sleep(1)
+    raise RuntimeError("Disposable Chroma did not become ready.")
+
+
 def main() -> int:
-    graph = f"lootern-doc-graph-{uuid4().hex}"
+    chroma = f"lootern-doc-chroma-{uuid4().hex}"
     scanner = f"lootern-doc-scan-{uuid4().hex}"
-    password = secrets.token_hex(24)
     tools = tempfile.TemporaryDirectory(prefix="lootern-doc-tools-")
     environment = {
         **os.environ,
-        "NEO4J_AUTH": f"neo4j/{password}",
-        "NEO4J_PASSWORD": password,
-        "NEO4J_USER": "neo4j",
-        "NEO4J_DATABASE": "neo4j",
         "HF_HOME": str(ROOT / ".tools/document-model"),
     }
     try:
+        # Docker can reassign a random published port when a container restarts.
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            chroma_port = probe.getsockname()[1]
         docker(
             "run",
             "-d",
             "--name",
-            graph,
-            "--tmpfs",
-            "/data",
+            chroma,
+            "--mount",
+            "type=volume,destination=/data",
             "-p",
-            "127.0.0.1::7687",
-            "-e",
-            "NEO4J_AUTH",
-            NEO4J_IMAGE,
-            env=environment,
+            f"127.0.0.1:{chroma_port}:8000",
+            CHROMA_IMAGE,
         )
         docker(
             "run",
@@ -71,27 +76,22 @@ def main() -> int:
             "CLAMD_CONF_AlertExceedsMax=yes",
             CLAMAV_IMAGE,
         )
-        graph_port = int(docker("port", graph, "7687/tcp").rsplit(":", 1)[1])
         scan_port = int(docker("port", scanner, "3310/tcp").rsplit(":", 1)[1])
         environment.update(
             {
-                "NEO4J_URI": f"bolt://127.0.0.1:{graph_port}",
+                "CHROMA_HOST": "127.0.0.1",
+                "CHROMA_PORT": str(chroma_port),
+                "DOCUMENT_MODEL_CACHE": str(ROOT / ".tools/document-model/hub"),
+                "DOCUMENT_TEST_CHROMA_CONTAINER": chroma,
                 "CLAMAV_HOST": "127.0.0.1",
                 "CLAMAV_PORT": str(scan_port),
                 "DOCUMENT_TEST_ISOLATED": "true",
             }
         )
-        settings = DocumentSettings(
-            uri=environment["NEO4J_URI"],
-            password=SecretStr(password),
-            database="neo4j",
-            user="neo4j",
-        )
+        wait_for_chroma(chroma_port)
         expires = time.monotonic() + 300
         while True:
             try:
-                with DocumentStore(settings) as store:
-                    store.read("RETURN 1 AS ready")
                 with socket.create_connection(
                     ("127.0.0.1", scan_port), timeout=2
                 ) as connection:
@@ -106,6 +106,9 @@ def main() -> int:
                     ) from None
                 time.sleep(1)
         if shutil.which("tesseract") is None:
+            docker_path = shutil.which("docker")
+            if docker_path is None:
+                raise RuntimeError("Docker is required for container-based OCR.")
             # Install only inside this disposable scanner. The host is unchanged.
             docker("exec", scanner, "apt-get", "-qq", "update", timeout=180)
             docker(
@@ -121,7 +124,9 @@ def main() -> int:
             )
             wrapper = Path(tools.name) / "tesseract"
             wrapper.write_text(
-                f'#!/bin/sh\nexec docker exec -i {scanner} tesseract stdin stdout -l eng < "$1"\n',
+                f"#!/bin/sh\n"
+                f"exec {shlex.quote(str(Path(docker_path).resolve()))} exec -i "
+                f'{scanner} tesseract stdin stdout -l eng < "$1"\n',
                 encoding="utf-8",
             )
             wrapper.chmod(0o700)
@@ -142,7 +147,7 @@ def main() -> int:
         return 1
     finally:
         tools.cleanup()
-        for name in (scanner, graph):
+        for name in (scanner, chroma):
             try:
                 docker("rm", "-f", "-v", name)
             except subprocess.SubprocessError:

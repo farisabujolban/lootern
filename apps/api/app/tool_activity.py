@@ -53,7 +53,7 @@ def describe_tool_activity(
         details = "\n".join(table["name"] for table in tables)
     elif name == "search_documents":
         passages = result["data"]["passages"]
-        summary = f"Selected {len(passages)} passages using BM25, vector search, and reciprocal rank fusion."
+        summary = f"Selected {len(passages)} passages by semantic similarity."
         details = "\n".join(f"{p['title']}, page {p['page']}" for p in passages)
     elif name == "display_table":
         summary = "Selected a table for the answer"

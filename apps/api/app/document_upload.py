@@ -3,11 +3,12 @@
 import asyncio
 import json
 import os
+import shutil
 import signal
 import sys
 import tempfile
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,15 +17,29 @@ from starlette.datastructures import FormData, UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
 from .contracts import AppError
+from .document_ingest import WORKER_TESSERACT_ENV
 from .documents import MAX_FILE_BYTES, DocumentSettings
 from .settings import ROOT
 
 UPLOAD_BODY_BYTES = MAX_FILE_BYTES + 64 * 1024
 UPLOAD_RECEIVE_SECONDS = 60
 UPLOAD_PROCESS_SECONDS = 180
+T = TypeVar("T")
 
 
 class UploadParser(MultiPartParser):
+    def on_headers_finished(self) -> None:
+        # python-multipart can strip Windows paths while parsing Content-Disposition.
+        disposition = self._current_part.content_disposition
+        if disposition is not None and b"\x00" in disposition:
+            raise AppError(
+                "invalid_document",
+                "The multipart Content-Disposition header contains a NUL byte.",
+                422,
+                False,
+            )
+        super().on_headers_finished()
+
     async def parse(self) -> FormData:
         try:
             return await super().parse()
@@ -44,11 +59,15 @@ class DocumentUploaded(BaseModel):
     status: Literal["indexed"]
 
 
-async def ingest_upload(
+async def start_worker(
     path: Path, title: str, settings: DocumentSettings
-) -> DocumentUploaded:
+) -> tuple[asyncio.subprocess.Process, asyncio.Task[tuple[bytes, bytes]]]:
     config = settings.model_dump(mode="json")
-    config["password"] = settings.password.get_secret_value()
+    # Resolve OCR from the API's configured PATH, ignoring relative and empty entries.
+    search_path = os.pathsep.join(
+        directory for directory in os.get_exec_path() if Path(directory).is_absolute()
+    )
+    tesseract = shutil.which("tesseract", path=search_path)
     # The worker has document settings only, never provider or PostgreSQL secrets.
     process = await asyncio.create_subprocess_exec(
         sys.executable,
@@ -58,6 +77,7 @@ async def ingest_upload(
         title,
         env={
             "PATH": os.defpath,
+            WORKER_TESSERACT_ENV: tesseract or "",
             "PYTHONPATH": str(ROOT / "apps/api"),
             "OMP_NUM_THREADS": "1",
             "MKL_NUM_THREADS": "1",
@@ -72,41 +92,65 @@ async def ingest_upload(
         start_new_session=True,
     )
     work = asyncio.create_task(process.communicate(json.dumps(config).encode()))
+    return process, work
+
+
+async def wait_for_teardown(task: asyncio.Future[T]) -> None:
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            continue
+
+
+async def ingest_upload(
+    path: Path, title: str, settings: DocumentSettings
+) -> DocumentUploaded:
+    # A disconnect can arrive while asyncio is still opening the worker pipes.
+    # Keep startup alive so teardown can signal the new process group.
+    startup = asyncio.create_task(start_worker(path, title, settings))
     try:
-        output, _ = await asyncio.wait_for(asyncio.shield(work), UPLOAD_PROCESS_SECONDS)
-        if process.returncode != 0:
-            raise ValueError("Upload worker failed")
-        result = json.loads(output)
-        if "code" in result:
-            raise AppError(
-                result["code"], result["message"], result["status"], result["retryable"]
+        process, work = await asyncio.shield(startup)
+        try:
+            output, _ = await asyncio.wait_for(
+                asyncio.shield(work), UPLOAD_PROCESS_SECONDS
             )
-        return DocumentUploaded.model_validate(result)
-    except asyncio.TimeoutError as error:
-        raise AppError(
-            "document_processing_timeout",
-            "Processing exceeded 180 seconds. Try a smaller document. The scanned original may remain; check retrieval before retrying.",
-            504,
-        ) from error
-    except (ValueError, OSError) as error:
-        raise AppError(
-            "document_processing_failed",
-            "Processing stopped before confirmation. Ask an operator to check memory, model cache, and document services. Check retrieval before retrying.",
-            503,
-        ) from error
+            if process.returncode != 0:
+                raise ValueError("Upload worker failed")
+            result = json.loads(output)
+            if "code" in result:
+                raise AppError(
+                    result["code"],
+                    result["message"],
+                    result["status"],
+                    result["retryable"],
+                )
+            return DocumentUploaded.model_validate(result)
+        except asyncio.TimeoutError as error:
+            raise AppError(
+                "document_processing_timeout",
+                "Processing exceeded 180 seconds. Try a smaller document. The scanned original may remain; check retrieval before retrying.",
+                504,
+            ) from error
+        except (ValueError, OSError) as error:
+            raise AppError(
+                "document_processing_failed",
+                "Processing stopped before confirmation. Ask an operator to check memory, model cache, and document services. Check retrieval before retrying.",
+                503,
+            ) from error
     finally:
         # Kill OCR descendants too. Hold upload admission and the temporary file
         # until the child is reaped, even under repeated cancellation.
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        while not work.done():
+        await wait_for_teardown(startup)
+        if not startup.cancelled() and startup.exception() is None:
+            process, work = startup.result()
             try:
-                await asyncio.shield(work)
-            except asyncio.CancelledError:
-                continue
-        await asyncio.gather(work, return_exceptions=True)
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            await wait_for_teardown(work)
+            if not work.cancelled():
+                work.exception()
 
 
 async def upload_document(
@@ -138,7 +182,15 @@ async def upload_document(
                     422,
                     False,
                 )
-            title = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+            filename = file.filename or ""
+            if "\x00" in filename:
+                raise AppError(
+                    "invalid_document",
+                    "The filename contains a NUL character.",
+                    422,
+                    False,
+                )
+            title = filename.replace("\\", "/").rsplit("/", 1)[-1]
             suffix = Path(title).suffix.lower()
             if suffix not in {".pdf", ".txt", ".md"}:
                 raise AppError(

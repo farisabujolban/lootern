@@ -223,6 +223,7 @@ class RequestContext:
     ) -> None:
         size = 0
         expires = time.monotonic() + UPLOAD_RECEIVE_SECONDS
+        body_received = asyncio.Event()
 
         async def limited_receive() -> Message:
             nonlocal size
@@ -244,9 +245,36 @@ class RequestContext:
                     413,
                     False,
                 )
+            if part["type"] == "http.request" and not part.get("more_body", False):
+                body_received.set()
             return part
 
-        await self.app(scope, limited_receive, send)
+        async def watch_disconnect() -> None:
+            await body_received.wait()
+            while (await receive())["type"] != "http.disconnect":
+                pass
+
+        async def send_if_connected(message: Message) -> None:
+            if not watcher.done():
+                await send(message)
+
+        watcher = asyncio.create_task(watch_disconnect())
+        upload = asyncio.ensure_future(
+            self.app(scope, limited_receive, send_if_connected)
+        )
+        try:
+            done, _ = await asyncio.wait(
+                {upload, watcher}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if upload in done:
+                await upload
+            else:
+                await watcher
+        finally:
+            watcher.cancel()
+            upload.cancel()
+            # The caller holds admission until the cancelled route has torn down.
+            await asyncio.gather(upload, watcher, return_exceptions=True)
 
     async def dispatch_body(
         self, request: Request, scope: Scope, receive: Receive, send_response: Send

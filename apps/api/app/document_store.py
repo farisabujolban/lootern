@@ -1,11 +1,15 @@
-"""Neo4j page records, BM25 postings, and cosine vector search."""
+"""Chroma cosine search and versioned publication of complete documents."""
 
+import hashlib
+import json
 import math
 import threading
-from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 from types import TracebackType
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from langchain_core.embeddings import Embeddings
 
 from .documents import (
     DIMENSIONS,
@@ -16,15 +20,21 @@ from .documents import (
     DocumentSettings,
     Page,
     Passage,
-    terms,
 )
 from .settings import ROOT
+
+if TYPE_CHECKING:
+    from langchain_chroma import Chroma
+
+CHUNK_COLLECTION = "lootern-document-chunks"
+RECORD_COLLECTION = "lootern-document-records"
+WRITE_BATCH_SIZE = 64
 
 _encoder_lock = threading.Lock()
 _encoder: Any = None
 
 
-class Encoder:
+class Encoder(Embeddings):
     def __init__(
         self,
         *,
@@ -68,68 +78,22 @@ class Encoder:
             raise ValueError("Encoder returned invalid vectors.")
         return result
 
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return self.encode(texts)
 
-SCHEMA = (
-    "CREATE CONSTRAINT lootern_document_id IF NOT EXISTS "
-    "FOR (n:LooternDocument) REQUIRE n.id IS UNIQUE",
-    "CREATE CONSTRAINT lootern_page_id IF NOT EXISTS "
-    "FOR (n:LooternPage) REQUIRE n.id IS UNIQUE",
-    "CREATE CONSTRAINT lootern_chunk_id IF NOT EXISTS "
-    "FOR (n:LooternChunk) REQUIRE n.id IS UNIQUE",
-    "CREATE CONSTRAINT lootern_term_key IF NOT EXISTS "
-    "FOR (n:LooternTerm) REQUIRE n.value IS UNIQUE",
-    "CREATE CONSTRAINT lootern_corpus_id IF NOT EXISTS "
-    "FOR (n:LooternCorpus) REQUIRE n.id IS UNIQUE",
-    "CREATE VECTOR INDEX lootern_chunk_vectors IF NOT EXISTS "
-    "FOR (n:LooternChunk) ON (n.embedding) OPTIONS {indexConfig: {"
-    "`vector.dimensions`: 384, `vector.similarity_function`: 'cosine'}}",
-)
-
-PROJECTION = """
-RETURN c.id AS id, c.document_id AS document_id, d.title AS title,
-       c.page AS page, c.start AS start, c.end AS end, c.text AS text, score
-ORDER BY score DESC, c.id LIMIT $limit
-"""
-
-BM25 = (
-    """
-MATCH (corpus:LooternCorpus {id: 'documents', version: $version})
-UNWIND $terms AS word
-MATCH (term:LooternTerm {value: word})
-WITH corpus, term, COUNT { (term)<-[:HAS_TERM]-(:LooternChunk) } AS df
-MATCH (term)<-[posting:HAS_TERM]-(c:LooternChunk)<-[:HAS_CHUNK]-(d:LooternDocument)
-WITH c, d, sum(
-    log(1.0 + (corpus.chunks - df + 0.5) / (df + 0.5)) *
-    (posting.frequency * 2.5) /
-    (posting.frequency + 1.5 * (0.25 + 0.75 * c.length / corpus.average_length))
-) AS score
-"""
-    + PROJECTION
-)
-
-VECTOR = (
-    """
-CALL db.index.vector.queryNodes('lootern_chunk_vectors', $limit, $vector)
-YIELD node AS c, score
-MATCH (d:LooternDocument {version: $version})-[:HAS_CHUNK]->(c)
-"""
-    + PROJECTION
-)
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed_documents([text])[0]
 
 
 class DocumentStore:
     def __init__(self, settings: DocumentSettings) -> None:
-        from neo4j import GraphDatabase
+        from chromadb import HttpClient
+        from chromadb.config import Settings
 
-        if not settings.password.get_secret_value():
-            raise ValueError("Configure NEO4J_PASSWORD for the document database.")
-        self.database = settings.database
-        self.driver = GraphDatabase.driver(
-            settings.uri,
-            auth=(settings.user, settings.password.get_secret_value()),
-            connection_timeout=5,
-            max_transaction_retry_time=5,
-            max_connection_pool_size=4,
+        self.client = HttpClient(
+            host=settings.chroma_host,
+            port=settings.chroma_port,
+            settings=Settings(anonymized_telemetry=False),
         )
 
     def __enter__(self) -> "DocumentStore":
@@ -141,24 +105,39 @@ class DocumentStore:
         _error: BaseException | None,
         _trace: TracebackType | None,
     ) -> None:
-        self.driver.close()
-
-    def read(self, query: str, **parameters: Any) -> list[dict[str, Any]]:
-        from neo4j import READ_ACCESS, Query
-
-        with self.driver.session(
-            database=self.database, default_access_mode=READ_ACCESS
-        ) as session:
-            return [
-                record.data()
-                for record in session.run(Query(query, timeout=10), parameters)
-            ]
+        self.client.close()
 
     def setup(self) -> None:
-        with self.driver.session(database=self.database) as session:
-            for statement in SCHEMA:
-                session.run(statement).consume()
-            session.run("CALL db.awaitIndexes(120)").consume()
+        from langchain_chroma import Chroma
+
+        Chroma(
+            client=self.client,
+            collection_name=CHUNK_COLLECTION,
+            collection_metadata={"index_version": INDEX_VERSION},
+            collection_configuration={"hnsw": {"space": "cosine"}},
+        )
+        # Pages and publication records are keyed lookups and have no text encoder.
+        self.client.get_or_create_collection(RECORD_COLLECTION, embedding_function=None)
+        self._chunks()
+
+    def _chunks(self, encoder: Encoder | None = None) -> "Chroma":
+        from langchain_chroma import Chroma
+
+        collection = self.client.get_collection(
+            CHUNK_COLLECTION, embedding_function=None
+        )
+        if (collection.metadata or {}).get(
+            "index_version"
+        ) != INDEX_VERSION or collection.configuration.get("hnsw", {}).get(
+            "space"
+        ) != "cosine":
+            raise ValueError("Document collection has an incompatible model or metric.")
+        return Chroma(
+            client=self.client,
+            collection_name=CHUNK_COLLECTION,
+            embedding_function=encoder,
+            create_collection_if_not_exists=False,
+        )
 
     def put(
         self,
@@ -167,120 +146,110 @@ class DocumentStore:
         suffix: str,
         pages: list[Page],
         chunks: list[Chunk],
-        vectors: list[list[float]],
+        encoder: Encoder,
     ) -> None:
-        from neo4j import unit_of_work
+        vectors = self._chunks(encoder)
+        records = self.client.get_collection(RECORD_COLLECTION, embedding_function=None)
+        # Equal imports share storage IDs, even if both start before publication.
+        # Hash all indexed content so concurrent writes to the same IDs agree.
+        payload = [
+            INDEX_VERSION,
+            document_id,
+            title,
+            suffix,
+            [asdict(page) for page in pages],
+            [asdict(chunk) for chunk in chunks],
+        ]
+        generation = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False).encode()
+        ).hexdigest()
+        current = records.get(ids=[document_id], include=["metadatas"])["metadatas"]
+        if current and current[0]["generation"] == generation:
+            return
 
-        required = {
-            "lootern_document_id",
-            "lootern_page_id",
-            "lootern_chunk_id",
-            "lootern_term_key",
-            "lootern_corpus_id",
-            "lootern_chunk_vectors",
-        }
-        indexes = self.read("SHOW INDEXES YIELD name, state RETURN name, state")
-        online = {row["name"] for row in indexes if row["state"] == "ONLINE"}
-        if not required <= online:
-            raise ValueError(
-                "Run documents:setup explicitly and wait for indexes to be online."
+        batch_size = min(WRITE_BATCH_SIZE, self.client.get_max_batch_size())
+        for start in range(0, len(chunks), batch_size):
+            batch = chunks[start : start + batch_size]
+            vectors.add_texts(
+                [chunk.text for chunk in batch],
+                metadatas=[
+                    {
+                        "source_id": chunk.id,
+                        "document_id": document_id,
+                        "title": title,
+                        "page": chunk.page,
+                        "start": chunk.start,
+                        "end": chunk.end,
+                        "ocr": chunk.ocr,
+                        "generation": generation,
+                    }
+                    for chunk in batch
+                ],
+                ids=[f"{generation}:{chunk.id}" for chunk in batch],
             )
-        rows = []
-        for chunk, vector in zip(chunks, vectors, strict=True):
-            counts = Counter(terms(chunk.text))
-            rows.append(
+        for start in range(0, len(pages), batch_size):
+            page_batch = pages[start : start + batch_size]
+            records.upsert(
+                ids=[f"{generation}:{page.number}" for page in page_batch],
+                documents=[page.text for page in page_batch],
+                metadatas=[{"ocr": page.ocr} for page in page_batch],
+                embeddings=[[1.0] for _ in page_batch],
+            )
+        # Publish only after all batches succeed. Keep old rows for readers that
+        # already took a snapshot of the publication records.
+        records.upsert(
+            ids=[document_id],
+            embeddings=[[1.0]],
+            metadatas=[
                 {
-                    **vars(chunk),
-                    "embedding": vector,
-                    "length": max(1, sum(counts.values())),
-                    "postings": [
-                        {"term": key, "frequency": value}
-                        for key, value in counts.items()
-                    ],
+                    "kind": "manifest",
+                    "generation": generation,
+                    "title": title,
+                    "suffix": suffix,
                 }
+            ],
+        )
+
+    def search(self, vector: list[float], limit: int) -> list[Passage]:
+        vectors = self._chunks()
+        records = self.client.get_collection(RECORD_COLLECTION, embedding_function=None)
+        manifests = records.get(where={"kind": "manifest"}, include=["metadatas"])
+        generations = [record["generation"] for record in manifests["metadatas"] or []]
+        if not generations:
+            return []
+        matches = vectors.similarity_search_by_vector_with_relevance_scores(
+            vector, k=limit, filter={"generation": {"$in": generations}}
+        )
+        passages = [
+            Passage(
+                id=doc.metadata["source_id"],
+                document_id=doc.metadata["document_id"],
+                title=doc.metadata["title"],
+                page=doc.metadata["page"],
+                start=doc.metadata["start"],
+                end=doc.metadata["end"],
+                text=doc.page_content,
+                score=1.0 - distance,
+                ocr=doc.metadata["ocr"],
             )
-        with self.driver.session(database=self.database) as session:
-            write = unit_of_work(timeout=120)(self._put)
-            session.execute_write(write, document_id, title, suffix, pages, rows)
-
-    @staticmethod
-    def _put(
-        tx: Any,
-        document_id: str,
-        title: str,
-        suffix: str,
-        pages: list[Page],
-        rows: list[dict[str, Any]],
-    ) -> None:
-        # Serialize imports and update the BM25 corpus statistics in this transaction.
-        record = tx.run(
-            "MERGE (s:LooternCorpus {id: 'documents'}) "
-            "SET s.lock = coalesce(s.lock, 0) + 1 RETURN s.version AS version"
-        ).single()
-        if record["version"] not in (None, INDEX_VERSION):
-            raise ValueError("Document index version differs; use a separate database.")
-        tx.run(
-            "MERGE (d:LooternDocument {id: $id}) "
-            "SET d.title=$title, d.suffix=$suffix, d.version=$version, "
-            "d.imported_at=datetime()",
-            id=document_id,
-            title=title,
-            suffix=suffix,
-            version=INDEX_VERSION,
-        ).consume()
-        tx.run(
-            "MATCH (d:LooternDocument {id: $id})-[:HAS_CHUNK]->(c) DETACH DELETE c",
-            id=document_id,
-        ).consume()
-        tx.run(
-            "MATCH (d:LooternDocument {id: $id})-[:HAS_PAGE]->(p) DETACH DELETE p",
-            id=document_id,
-        ).consume()
-        tx.run(
-            "MATCH (d:LooternDocument {id: $id}) UNWIND $pages AS page "
-            "CREATE (d)-[:HAS_PAGE]->(:LooternPage {id: $id + ':' + toString(page.number), "
-            "number: page.number, text: page.text, ocr: page.ocr})",
-            id=document_id,
-            pages=[vars(page) for page in pages],
-        ).consume()
-        tx.run(
-            "MATCH (d:LooternDocument {id: $id}) UNWIND $rows AS row "
-            "CREATE (d)-[:HAS_CHUNK]->(c:LooternChunk) "
-            "SET c = row{.id, .document_id, .page, .start, .end, .text, .ocr, .embedding, .length} "
-            "WITH c, row UNWIND row.postings AS posting "
-            "MERGE (t:LooternTerm {value: posting.term}) "
-            "CREATE (c)-[:HAS_TERM {frequency: posting.frequency}]->(t)",
-            id=document_id,
-            rows=rows,
-        ).consume()
-        tx.run(
-            "MATCH (c:LooternChunk) WITH count(c) AS n, avg(c.length) AS avg_length "
-            "MATCH (s:LooternCorpus {id: 'documents'}) "
-            "SET s.chunks=n, s.average_length=avg_length, s.version=$version",
-            version=INDEX_VERSION,
-        ).consume()
-
-    def search(
-        self, query: str, vector: list[float], limit: int
-    ) -> tuple[list[Passage], list[Passage]]:
-        lexical = self.read(
-            BM25,
-            terms=list(dict.fromkeys(terms(query)))[:128],
-            version=INDEX_VERSION,
-            limit=limit,
-        )
-        semantic = self.read(VECTOR, vector=vector, version=INDEX_VERSION, limit=limit)
-        return (
-            [Passage(**row) for row in lexical],
-            [Passage(**row) for row in semantic],
-        )
+            for doc, distance in matches
+        ]
+        return sorted(passages, key=lambda passage: (-passage.score, passage.id))
 
     def page(self, document_id: str, number: int) -> dict[str, Any] | None:
-        rows = self.read(
-            "MATCH (d:LooternDocument {id: $id})-[:HAS_PAGE]->(p {number: $page}) "
-            "RETURN d.id AS document_id, d.title AS title, d.suffix AS suffix, "
-            "p.number AS page, p.text AS text, p.ocr AS ocr",
-            id=document_id,
-            page=number,
-        )
-        return rows[0] if rows else None
+        records = self.client.get_collection(RECORD_COLLECTION, embedding_function=None)
+        manifests = records.get(ids=[document_id], include=["metadatas"])["metadatas"]
+        if not manifests:
+            return None
+        manifest = manifests[0]
+        page = records.get(ids=[f"{manifest['generation']}:{number}"])
+        if not page["ids"]:
+            return None
+        return {
+            "document_id": document_id,
+            "title": manifest["title"],
+            "suffix": manifest["suffix"],
+            "page": number,
+            "text": page["documents"][0],
+            "ocr": page["metadatas"][0]["ocr"],
+        }

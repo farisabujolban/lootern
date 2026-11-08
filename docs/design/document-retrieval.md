@@ -24,8 +24,8 @@ load game rows or replace the catalog selected by ADR 002.
 `POST /api/documents/upload` accepts exactly one multipart `file`, with no other
 fields. It requires `LOOTERN_DOCUMENT_RAG=true`. The backend validates bytes and
 format, regardless of browser checks or the supplied MIME type. HTTP 201 returns
-`status: indexed`, `document_id`, `pages`, and `chunks` only after the index
-transaction completes. Structured `ApiError` responses distinguish invalid input,
+`status: indexed`, `document_id`, `pages`, and `chunks` only after the document
+version is published. Structured `ApiError` responses distinguish invalid input,
 scan rejection, scanner/storage unavailability, extraction/indexing failures,
 receipt timeout, and processing timeout. Failures never return success.
 
@@ -43,18 +43,18 @@ and spools after 1 MiB. Partial spool files close on limits and cancellation.
 One temporary copy passes to a separate Python worker, which calls the shared
 CLI ingestion pipeline with downloads disabled. The API kills and reaps the
 worker process group, including OCR descendants, after 180 seconds or cancellation
-before releasing admission or deleting its temporary copy. Neo4j writes have a
-120-second server transaction timeout. The worker caps CPU
+before releasing admission or deleting its temporary copy. The worker caps CPU
 at 180 seconds, individual output files at 64 MiB, native thread pools at one,
 and Linux virtual address space at 8 GiB. The document Compose app has a 2 GiB
 physical memory limit shared with chat. These limits can reject large valid files.
 Host physical memory has no container limit; the virtual-address limit is Linux-only.
-A timeout around transaction commit can leave an indexed file without a confirmed
-response; check retrieval before retrying. Content-addressed retries are idempotent.
+A timeout during publication can leave an indexed file without a confirmed
+response. Check retrieval before retrying. Identical imports reuse record IDs.
 
 ## Import and storage
 
-Each file follows this sequence:
+[ADR 015](../decisions/015-use-chroma-for-document-retrieval.md) records the choice
+of Chroma for the document store. Each file follows this sequence.
 
 1. Validate a nonempty regular file, a 25 MiB size ceiling, and its supported
    format. PDFs require a PDF signature. TXT and Markdown require UTF-8 text
@@ -86,27 +86,37 @@ Each file follows this sequence:
    dimensions. Linux installations select PyTorch's official CPU wheel index.
    Only explicit CLI import/warmup commands may download model files;
    HTTP uploads and question handling load the local cache.
-7. Require the existing constraints and vector index to be online, without
-   creating them. Commit document metadata, complete extracted pages, chunk text/offsets,
-   embeddings, term frequencies, and BM25 corpus statistics to Neo4j together.
+7. Require the two existing Chroma collections. The LangChain Chroma store writes
+   and queries the chunk collection, which uses cosine distance. Each chunk stores
+   its stable source ID, document ID, title, physical page, offsets, and OCR flag.
+   The native client writes complete pages to a separate collection with placeholder
+   vectors and reads those pages by ID. Similarity search only queries chunks.
 
-The graph uses `LooternDocument`, `LooternPage`, `LooternChunk`, `LooternTerm`, and
-`LooternCorpus` labels. Unique constraints protect identities. Term relationships
-form a persistent inverted index. Neo4j's vector index uses cosine similarity.
-BM25 uses chunk frequency, chunk length, corpus mean length, `k1=1.5`, and `b=0.75`.
-This is BM25 scoring over stored postings, rather than a full-text score renamed
-as BM25. Tokenization case-folds Unicode words and retains words of at most 100
-characters. It has no stemming or language-specific stopword list.
+### Publication and retries
 
-An import locks the corpus record before replacing the matching document's graph
-records and refreshing statistics. Reimporting the same bytes does not add
-duplicate chunks. A failed transaction preserves the prior graph. Original files
-and Neo4j do not share a filesystem transaction. A failed extraction or index
-write may leave a scanned, unindexed original, which a later retry reuses. A batch
-commits each file independently; earlier completed files remain on a later failure.
-Different original bytes create a different document, even with the same filename.
-An incompatible chunk/model version requires a separate graph database; the
-importer does not silently mix versions or reset a corpus.
+The [pinned local Chroma server](https://github.com/chroma-core/chroma/blob/1.5.9/rust/log/src/sqlite_log.rs#L326-L396)
+logs each write request and applies it before acknowledging success. A document
+can require several requests, so the importer stages page and chunk records
+under a version key. After all batches succeed, it upserts one publication
+record for the document. Search filters on the versions in a snapshot of those
+records. Page lookup reads the publication record, then fetches that version's
+page by ID. A failed batch leaves the previous version searchable. Concurrent
+imports with different version keys stage independently. The last successful
+publication selects the complete version visible to new readers.
+
+The version key hashes the indexed payload, including title and extracted
+pages. Identical imports use the same storage IDs even if they race. An
+identical active import skips the writes. Superseded versions and staged
+batches remain on disk so that readers can finish using their snapshot and
+concurrent imports can complete. They are filtered out of new searches. For
+this local setup, rebuild into a fresh Chroma volume to reclaim that space.
+
+Original files are stored before index publication. A failed extraction or index
+write may leave a scanned original that a later retry reuses. A CLI invocation
+publishes each file independently. Different original bytes create a different
+document even when the filename is the same. Setup checks the chunk collection's
+model and cosine configuration before use. A model or chunking change that
+alters the index version requires a new collection and a rebuild.
 
 ## Retrieval and answer publication
 
@@ -116,9 +126,8 @@ server-owned turns. It resolves references into a standalone `query` of 1 to
 context, never answer evidence. There is no extra query-rewrite model stage.
 The application never accepts client-supplied conversation transcripts.
 
-Search obtains up to `DOCUMENT_SEARCH_LIMIT` results from each index. It merges
-their ranks with reciprocal rank fusion, `sum(1 / (60 + rank))`. Score magnitudes
-from the two searches are not compared. It removes passages with identical
+Search embeds the query with the local encoder and retrieves up to
+`DOCUMENT_SEARCH_LIMIT` chunks in cosine similarity order. It removes passages with identical
 normalized text and passages whose same-page offset overlap covers at least half
 the shorter passage. Selection retains at most eight complete passages and counts
 serialized source IDs, titles, document IDs, pages and offsets against
@@ -167,10 +176,10 @@ retains the existing citation-validation boundary rather than claiming a semanti
 verifier. No unvalidated free-text document answer is published.
 
 Every search attempt reserves an ordinary tool slot before argument validation;
-failed and duplicate calls count. Native encoder/Neo4j work runs off the event
+failed and duplicate calls count. Native encoder/Chroma work runs off the event
 loop. Cancellation joins that work before releasing admission and discards its
-late result. Neo4j reads retain their own timeouts; a request deadline can expire
-before native teardown finishes. No results can publish after cancellation or
+late result. The pinned Chroma HTTP client has no request timeout, so a chat
+deadline can expire before the search returns. No results can publish after cancellation or
 expiration. Evidence and counters survive only in private pending graph state
 through clarification, then follow the existing cleanup rules. A new completed
 follow-up starts with fresh evidence and budgets.
@@ -189,26 +198,22 @@ untrusted input to the model, and it receives no write or execution tools.
 
 ## Operations and verification
 
-Neo4j constraints/indexes are created only by `documents:setup`. Startup performs
-no import, schema changes, or model downloads. Document retrieval has its own optional
-Python extra and Compose override. The built app receives a writable original
-mount and a read-only prewarmed model cache, with a 2 GiB app memory limit.
-The document image includes English Tesseract. Compose points uploads at ClamAV
-and waits for its health check. Set the documented UID/GID to match the host
-original directory owner; no startup chown or data migration runs.
-This limit is configuration, not a measured capacity guarantee. Neo4j and ClamAV
-consume additional memory. The schema-only image does not install these extras.
+Only `documents:setup` creates the Chroma collections. Startup performs no
+collection creation, import, or model download. The document Compose override
+uses one Chroma server and a persistent volume. Host tools use the loopback
+port. The container API uses the Compose service name and passes that same
+connection to its upload worker.
 
-The supplied Compose configuration is local-only, binding service ports to
-loopback. Neo4j Community uses its local account for both maintenance and reads.
-Read-mode sessions do not constitute server-enforced role restrictions. For a
-deployment with Neo4j role-based access, separate retrieval and upload credentials
-would require additional configuration support. The current app uses one
-account and requires write privileges for ingestion. This local mode has no per-user
-document permissions or public-hosting authentication.
+The optional container installs the document dependencies and English Tesseract.
+It mounts originals read-write and the model cache read-only. The app limit is
+2 GiB, shared by chat and the upload worker. Chroma and ClamAV need separate
+memory. The default app image does not install the document extras.
+
+The provided configuration binds service ports to loopback. This local Chroma
+configuration has no authentication or per-user document permissions.
 
 `tests/test_documents.py` covers validation, scanning, originals, page offsets,
-chunk bounds, fusion/deduplication, citations, and source routes.
+chunk bounds, context deduplication, citations, and source routes.
 `tests/test_document_upload.py` covers HTTP validation, scan/extraction/index failures,
 streamed limits, concurrency, deadlines, and worker teardown.
 `tests/test_document_agent.py` covers registration, document/database/mixed
@@ -217,19 +222,41 @@ and citation rejection through the production tool graph. Clarification tests
 also verify restoration of evidence and counters without replaying retrieval.
 The existing analytical and lifecycle suites continue to cover the shared graph.
 
-`documents:search` runs the same read-only hybrid retrieval without a provider,
-using only the local encoder cache. `documents:test` creates disposable Neo4j and
-ClamAV containers and checks real PDF import, BM25/vector search, reimport counts,
-rollback, real HTTP worker uploads, EICAR rejection, and scanned-PDF OCR. If host
-Tesseract is absent, the runner installs it only inside its disposable scanner and supplies a temporary
-wrapper. No developer volumes are used. The root [setup and test instructions](../../README.md#document-chat)
-own exact commands and live-provider tool-selection checks. Scripted model tests
+`documents:search` runs the same dense retrieval without a provider and uses the
+local encoder cache. `documents:test` uses disposable Chroma and ClamAV containers.
+It checks PDF import, citation offsets, duplicate imports, an interrupted
+multi-batch reimport, HTTP worker uploads, restart persistence, EICAR rejection,
+and scanned-PDF OCR. If host Tesseract is absent, the runner installs it inside
+the disposable scanner and uses a temporary wrapper. The root
+[setup and test instructions](../../README.md#document-chat) own the commands.
+Scripted model tests
 verify orchestration; they do not measure live-provider tool-selection quality.
+
+### Dense retrieval comparison
+
+On November 7, 2026, the migration compared 12 queries against the same seven
+PDFs on macOS arm64. The comparison ran the CLI retrieval pipeline in the
+Chroma worktree and in Neo4j revision `8240031`, with the same local model and
+search limits.
+The sample included one local catalog PDF and six generated game guides or
+release notes with similar names and identifiers. Both versions found the
+expected page within the returned evidence for 11 queries. Both missed a
+paraphrase about which upgrades persist between runs in Hades.
+
+| Query group | Queries | Expected page at rank 1, BM25 + cosine | Expected page at rank 1, cosine |
+| --- | ---: | ---: | ---: |
+| Exact identifiers | 4 | 3 | 1 |
+| Uncommon names | 3 | 3 | 2 |
+| Paraphrases | 5 | 0 | 2 |
+
+The catalog identifier `1,116,458` dropped from rank 1 to 6. `HDS-3186` and
+`Zivana Petrovic` dropped from rank 1 to 2. These ranks measure selected
+passages before answer generation on this sample.
 
 Protocol and API references:
 [ClamAV INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html),
 [Sentence Transformers encoding](https://www.sbert.net/docs/package_reference/sentence_transformer/SentenceTransformer.html),
-[Neo4j 5 vector indexes](https://neo4j.com/docs/cypher-manual/5/indexes/semantic-indexes/vector-indexes/).
+[LangChain Chroma](https://reference.langchain.com/python/langchain-chroma/vectorstores/Chroma).
 
 UI sources: [shadcn Attachment](https://ui.shadcn.com/docs/components/radix/attachment),
 [shadcn file Input](https://ui.shadcn.com/docs/components/radix/input#file).

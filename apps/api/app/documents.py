@@ -1,13 +1,12 @@
-"""Document settings and deterministic chunking, fusion, and context selection."""
+"""Document settings and deterministic chunking and context selection."""
 
 import hashlib
 import json
-import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from .settings import ROOT
@@ -31,11 +30,9 @@ class DocumentSettings(BaseSettings):
         hide_input_in_errors=True,
         frozen=True,
     )
-    uri: str = Field(default="bolt://127.0.0.1:7687", validation_alias="NEO4J_URI")
-    database: str = Field(default="neo4j", validation_alias="NEO4J_DATABASE")
-    user: str = Field(default="neo4j", validation_alias="NEO4J_USER")
-    password: SecretStr = Field(
-        default=SecretStr(""), validation_alias="NEO4J_PASSWORD", repr=False
+    chroma_host: str = Field(default="127.0.0.1", validation_alias="CHROMA_HOST")
+    chroma_port: int = Field(
+        default=8000, ge=1, le=65535, validation_alias="CHROMA_PORT"
     )
     originals: Path = Field(
         default=ROOT / "data/documents", validation_alias="DOCUMENT_ORIGINALS"
@@ -82,10 +79,7 @@ class Passage:
     end: int
     text: str
     score: float = 0
-
-
-def terms(text: str) -> list[str]:
-    return [word for word in re.findall(r"\w+", text.casefold()) if len(word) <= 100]
+    ocr: bool = False
 
 
 def chunks(
@@ -122,22 +116,6 @@ def chunks(
                 break
             start = max(start + 1, end - min(150, (end - start) // 5))
     return result
-
-
-def fuse(*rankings: Sequence[Passage], k: int = 60) -> list[Passage]:
-    scores: dict[str, float] = {}
-    passages: dict[str, Passage] = {}
-    for ranking in rankings:
-        seen: set[str] = set()
-        for rank, passage in enumerate(ranking, 1):
-            if passage.id in seen:
-                continue
-            seen.add(passage.id)
-            passages[passage.id] = passage
-            scores[passage.id] = scores.get(passage.id, 0) + 1 / (k + rank)
-    return [
-        passages[key] for key in sorted(scores, key=lambda key: (-scores[key], key))
-    ]
 
 
 def evidence_text(passage: Passage, label: str) -> str:

@@ -1,4 +1,4 @@
-"""Retrieve hybrid evidence and publish checked document and database claims."""
+"""Retrieve document evidence and publish checked document and database claims."""
 
 import re
 
@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .contracts import AppError
 from .document_store import DocumentStore, Encoder
-from .documents import DocumentSettings, Passage, fuse, select_context
+from .documents import DocumentSettings, Passage, select_context
 
 NO_EVIDENCE = "I could not find enough evidence in the imported documents to answer this question."
 DOCUMENT_LIMITATION = (
@@ -96,8 +96,10 @@ def publish_tool_answer(
             False,
         )
     output = [markdown_text(claim.text) for claim in result.database_claims]
-    if result.claims or document_attempted or not output:
+    if result.claims or document_attempted:
         output.append(publish(result, passages))
+    elif not output:
+        output.append("I don't have enough evidence to answer this question.")
     answer = "\n\n".join(output)
     if len(answer) > 12000:
         raise AppError(
@@ -156,10 +158,10 @@ def publish(result: GroundedAnswer, passages: list[Passage]) -> str:
 
 def retrieve(settings: DocumentSettings, query: str) -> list[Passage]:
     try:
-        vector = Encoder(cache=settings.model_cache).encode([query])[0]
+        vector = Encoder(cache=settings.model_cache).embed_query(query)
         with DocumentStore(settings) as store:
-            lexical, semantic = store.search(query, vector, settings.search_limit)
-        return select_context(fuse(lexical, semantic), settings.context_chars)
+            ranked = store.search(vector, settings.search_limit)
+        return select_context(ranked, settings.context_chars)
     except Exception as error:
         raise AppError(
             "document_index_unavailable",

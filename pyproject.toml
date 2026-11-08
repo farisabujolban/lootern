@@ -36,7 +36,8 @@ prompt-guard = [
     "transformers==5.20.2",
 ]
 documents = [
-    "neo4j>=5.28,<6",
+    "chromadb==1.5.9",
+    "langchain-chroma==1.1.0",
     "pillow>=13.0.0,<14",
     "pypdf>=6,<7",
     "pypdfium2>=4.30,<6",
@@ -116,7 +117,7 @@ ignore_missing_imports = true
 follow_imports = "skip"
 
 [[tool.mypy.overrides]]
-module = ["neo4j", "neo4j.*", "pypdf", "pypdf.*", "pypdfium2", "sentence_transformers", "PIL", "PIL.*"]
+module = ["chromadb", "chromadb.*", "langchain_chroma", "pypdf", "pypdf.*", "pypdfium2", "sentence_transformers", "PIL", "PIL.*"]
 # Document dependencies are optional; pypdfium2 does not publish typing metadata.
 ignore_missing_imports = true
 follow_imports = "skip"

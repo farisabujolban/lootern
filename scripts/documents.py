@@ -23,7 +23,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser(
-        "setup", help="Explicitly create Neo4j constraints and indexes."
+        "setup", help="Explicitly create the Chroma document collections."
     )
     commands.add_parser("warmup", help="Download and load the pinned embedding model.")
     importer = commands.add_parser(
@@ -31,7 +31,7 @@ def main() -> int:
     )
     importer.add_argument("files", type=Path, nargs="+")
     search = commands.add_parser(
-        "search", help="Test read-only hybrid retrieval without an LLM."
+        "search", help="Test read-only semantic retrieval without an LLM."
     )
     search.add_argument("query", help="Standalone query, at most 1000 characters.")
     args = parser.parse_args()
@@ -69,15 +69,15 @@ def main() -> int:
     except Exception:
         if args.command == "search":
             print(
-                "Document search failed. Check the query, existing indexes, local model cache, "
-                "and Neo4j configuration. No import or index maintenance was performed.",
+                "Document search failed. Check the query, existing collections, local model cache, "
+                "and Chroma configuration. No import or index maintenance was performed.",
                 file=sys.stderr,
             )
             return 1
         print(
             "Document operation failed. Check the supported format and limits, ClamAV, "
-            "Tesseract, model availability, and Neo4j configuration. "
-            "Earlier completed files remain; the failed file's index transaction was rolled back.",
+            "Tesseract, model availability, and Chroma configuration. "
+            "Only complete document versions are searchable.",
             file=sys.stderr,
         )
         return 1
