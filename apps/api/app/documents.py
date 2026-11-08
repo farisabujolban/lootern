@@ -81,6 +81,7 @@ class Passage:
     start: int
     end: int
     text: str
+    generation: str
     score: float = 0
     ocr: bool = False
 
@@ -127,6 +128,7 @@ def evidence_text(passage: Passage, label: str) -> str:
         {
             "source_id": label,
             "document_id": passage.document_id,
+            "generation": passage.generation,
             "title": passage.title,
             "page": passage.page,
             "start": passage.start,

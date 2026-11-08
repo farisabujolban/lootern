@@ -110,7 +110,10 @@ def test_real_pdf_import_cosine_citation_and_idempotent_reimport(
             }
         )
         published = publish(answer, ranked)
-        assert f"/api/documents/{identifier}/pages/2" in published
+        assert (
+            f"/api/documents/{identifier}/pages/2?generation={evidence.generation}"
+            in published
+        )
         assert "Hades supports a single player" in published
         before = tuple(
             store.client.get_collection(name).count()
@@ -122,7 +125,7 @@ def test_real_pdf_import_cosine_citation_and_idempotent_reimport(
             store.client.get_collection(name).count()
             for name in (CHUNK_COLLECTION, RECORD_COLLECTION)
         )
-        assert before == after == (2, 3)
+        assert before == after == (2, 4)
         assert [item.id for item in store.search(vector, 10)] == [
             item.id for item in ranked
         ]

@@ -209,19 +209,24 @@ class DocumentStore:
                 metadatas=[{"ocr": page.ocr} for page in page_batch],
                 embeddings=[[1.0] for _ in page_batch],
             )
-        # Publish only after all batches succeed. Keep old rows for readers that
-        # already took a snapshot of the publication records.
+        # Publish the active pointer and the citation's permanent manifest together.
+        manifest = {
+            "kind": "manifest",
+            "generation": generation,
+            "title": title,
+            "suffix": suffix,
+        }
+        ids = [document_id, f"{document_id}:{generation}"]
+        metadatas = [manifest, {**manifest, "kind": "version"}]
+        if current:
+            # Older indexes have only an active manifest. Preserve it before
+            # replacing the pointer so their pages can still be cited.
+            ids.append(f"{document_id}:{current[0]['generation']}")
+            metadatas.append({**current[0], "kind": "version"})
         records.upsert(
-            ids=[document_id],
-            embeddings=[[1.0]],
-            metadatas=[
-                {
-                    "kind": "manifest",
-                    "generation": generation,
-                    "title": title,
-                    "suffix": suffix,
-                }
-            ],
+            ids=ids,
+            embeddings=[[1.0] for _ in ids],
+            metadatas=metadatas,
         )
 
     def search(self, vector: list[float], limit: int) -> list[Passage]:
@@ -246,6 +251,7 @@ class DocumentStore:
                 start=metadata["start"],
                 end=metadata["end"],
                 text=text,
+                generation=metadata["generation"],
                 score=1.0 - distance,
                 ocr=metadata["ocr"],
             )
@@ -259,12 +265,24 @@ class DocumentStore:
         ]
         return sorted(passages, key=lambda passage: (-passage.score, passage.id))
 
-    def page(self, document_id: str, number: int) -> dict[str, Any] | None:
+    def page(
+        self, document_id: str, number: int, generation: str | None = None
+    ) -> dict[str, Any] | None:
         records = self.client.get_collection(RECORD_COLLECTION, embedding_function=None)
-        manifests = records.get(ids=[document_id], include=["metadatas"])["metadatas"]
-        if not manifests:
+        ids = [document_id]
+        if generation is not None:
+            ids.append(f"{document_id}:{generation}")
+        manifests = records.get(ids=ids, include=["metadatas"])["metadatas"] or []
+        manifest = next(
+            (
+                record
+                for record in manifests
+                if generation is None or record["generation"] == generation
+            ),
+            None,
+        )
+        if manifest is None:
             return None
-        manifest = manifests[0]
         page = records.get(ids=[f"{manifest['generation']}:{number}"])
         if not page["ids"]:
             return None

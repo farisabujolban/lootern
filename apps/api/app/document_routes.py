@@ -4,7 +4,7 @@ import asyncio
 from html import escape
 from typing import Annotated, Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi import Path as PathParameter
 from fastapi.responses import FileResponse, HTMLResponse
 
@@ -16,12 +16,18 @@ from .documents import MAX_PAGES, DocumentSettings
 
 DocumentId = Annotated[str, PathParameter(pattern=r"^[a-f0-9]{64}$")]
 PageNumber = Annotated[int, PathParameter(ge=1, le=MAX_PAGES)]
+Generation = Annotated[str | None, Query(pattern=r"^[a-f0-9]{64}$")]
 
 
-def load_page(settings: DocumentSettings, identifier: str, page: int) -> dict[str, Any]:
+def load_page(
+    settings: DocumentSettings,
+    identifier: str,
+    page: int,
+    generation: str | None = None,
+) -> dict[str, Any]:
     try:
         with DocumentStore(settings) as store:
-            record = store.page(identifier, page)
+            record = store.page(identifier, page, generation)
     except Exception as error:
         raise AppError(
             "document_index_unavailable", "The document index is unavailable.", 503
@@ -71,8 +77,12 @@ def register_document_routes(app: FastAPI) -> None:
         return await upload_document(request, settings())
 
     @app.get("/api/documents/{identifier}/pages/{number}", include_in_schema=False)
-    async def evidence_page(identifier: DocumentId, number: PageNumber) -> HTMLResponse:
-        record = await asyncio.to_thread(load_page, settings(), identifier, number)
+    async def evidence_page(
+        identifier: DocumentId, number: PageNumber, generation: Generation = None
+    ) -> HTMLResponse:
+        record = await asyncio.to_thread(
+            load_page, settings(), identifier, number, generation
+        )
         paragraphs = "".join(
             f"<p>{escape(line)}</p>" for line in record["text"].splitlines()
         )

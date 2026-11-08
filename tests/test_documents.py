@@ -27,6 +27,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import Field, SecretStr
 
 DOCUMENT_ID = "a" * 64
+GENERATION = "b" * 64
 READER = SecretStr("test-reader")
 SOURCE_ID = hashlib.sha256(b"one").hexdigest()
 
@@ -40,6 +41,7 @@ def passage(key="one", text="Hades supports a single player.", page=2, start=0):
         start,
         start + len(text),
         text,
+        GENERATION,
     )
 
 
@@ -205,7 +207,7 @@ def test_citation_links_are_generated_from_evidence_and_include_quotes():
     result = GroundedAnswer.model_validate(grounded())
     result.claims[0].text = "Hades [download](https://evil.example) <script>"
     answer = publish(result, [passage()])
-    assert f"/api/documents/{DOCUMENT_ID}/pages/2" in answer
+    assert f"/api/documents/{DOCUMENT_ID}/pages/2?generation={GENERATION}" in answer
     assert "Hades supports a single player." in answer
     assert "[download](https" not in answer
     assert "<script>" not in answer

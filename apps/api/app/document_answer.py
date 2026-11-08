@@ -141,7 +141,10 @@ def publish(result: GroundedAnswer, passages: list[Passage]) -> str:
                     502,
                     False,
                 )
-            url = f"/api/documents/{passage.document_id}/pages/{passage.page}"
+            url = (
+                f"/api/documents/{passage.document_id}/pages/{passage.page}"
+                f"?generation={passage.generation}"
+            )
             link = f"[{markdown_text(passage.title)}, p. {passage.page}]({url})"
             if link not in links:
                 links.append(link)

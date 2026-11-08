@@ -36,6 +36,7 @@ class DocumentSearchInput(ToolModel):
 class DocumentPassage(ToolModel):
     source_id: str = Field(pattern=r"^[a-f0-9]{64}$")
     document_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+    generation: str = Field(pattern=r"^[a-f0-9]{64}$")
     title: str = Field(min_length=1, max_length=200)
     page: int = Field(ge=1, le=300)
     start: int = Field(ge=0)
