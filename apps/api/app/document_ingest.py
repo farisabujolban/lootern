@@ -54,8 +54,17 @@ def scan(data: bytes, host: str, port: int) -> None:
             if not part:
                 break
             response.extend(part)
-    if bytes(response) != b"stream: OK\0":
+    verdict, terminator, trailing = response.partition(b"\0")
+    if not terminator or trailing:
+        raise OSError("ClamAV returned an incomplete or malformed reply.")
+    if verdict == b"stream: OK":
+        return
+    if verdict == b"INSTREAM size limit exceeded. ERROR" or (
+        verdict.startswith(b"stream: ")
+        and verdict.removeprefix(b"stream: ").endswith((b" FOUND", b" ERROR"))
+    ):
         raise ValueError("ClamAV did not report the file as clean.")
+    raise OSError("ClamAV returned an unrecognized verdict.")
 
 
 def store_original(data: bytes, suffix: str, root: Path) -> tuple[str, Path]:
@@ -132,13 +141,12 @@ def extract(data: bytes, suffix: str) -> list[Page]:
         size = 0
         for index, page in enumerate(reader.pages):
             text = page.extract_text() or ""
-            needs_ocr = len(text.strip()) < 30
-            if needs_ocr:
-                text = ocr_pdf_page(data, index)
+            ocr_text = ocr_pdf_page(data, index) if len(text.strip()) < 30 else ""
+            text = ocr_text or text
             size += len(text)
             if size > MAX_TEXT_CHARS:
                 raise ValueError("Extracted text exceeds 2 million characters.")
-            pages.append(Page(index + 1, text, needs_ocr))
+            pages.append(Page(index + 1, text, bool(ocr_text)))
     if len(pages) > MAX_PAGES or sum(len(page.text) for page in pages) > MAX_TEXT_CHARS:
         raise ValueError("Document exceeds page or extracted-text limits.")
     if not any(page.text.strip() for page in pages):

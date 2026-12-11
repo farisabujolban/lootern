@@ -207,6 +207,40 @@ def test_failed_upload_never_reports_indexed(
 
 
 @pytest.mark.parametrize(
+    "reply",
+    [
+        pytest.param([b""], id="empty"),
+        pytest.param([b"stream: OK", b""], id="truncated"),
+    ],
+)
+def test_upload_can_retry_after_scanner_disconnect(ingestion, monkeypatch, reply):
+    events, config = ingestion
+    connection = Mock(recv=Mock(side_effect=[*reply, b"stream: OK\0"]))
+    monkeypatch.setattr(pipeline, "scan", document_ingest.scan)
+    monkeypatch.setattr(
+        document_ingest.socket,
+        "create_connection",
+        Mock(return_value=nullcontext(connection)),
+    )
+
+    files = {"file": ("guide.txt", b"A readable guide.")}
+    with TestClient(
+        create_app(service=service()), headers=SAME_ORIGIN_HEADERS
+    ) as client:
+        response = client.post("/api/documents/upload", files=files)
+        assert response.status_code == 503, response.text
+        error = response.json()["error"]
+        assert error["code"] == "document_scanner_unavailable"
+        assert error["retryable"] is True
+        assert not config.originals.exists()
+        assert events == []
+
+        retry = client.post("/api/documents/upload", files=files)
+        assert retry.status_code == 201, retry.text
+        assert retry.json()["status"] == "indexed"
+
+
+@pytest.mark.parametrize(
     "clock_readings,socket_error",
     [
         pytest.param((0, 60), None, id="send-deadline"),

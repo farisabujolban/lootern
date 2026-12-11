@@ -1,7 +1,9 @@
 import hashlib
+from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from app import document_pipeline as importer
@@ -106,16 +108,21 @@ def test_limits_input_before_reading(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "reply",
+    "reply,error",
     [
-        b"stream: malware FOUND\0",
-        b"stream: error ERROR\0",
-        b"stream: OK",
-        b"",
-        b"stream: OK\0extra",
+        (b"stream: malware FOUND\0", ValueError),
+        (b"stream: error ERROR\0", ValueError),
+        (b"INSTREAM size limit exceeded. ERROR\0", ValueError),
+        (b"stream: OK", OSError),
+        (b"stream: malware FOUND", OSError),
+        (b"", OSError),
+        (b"stream: OK\0extra", OSError),
+        (b"unexpected reply\0", OSError),
     ],
 )
-def test_clamav_rejects_every_nonclean_reply(monkeypatch, reply):
+def test_clamav_distinguishes_rejections_from_unusable_replies(
+    monkeypatch, reply, error
+):
     class Connection:
         def __enter__(self):
             return self
@@ -138,7 +145,7 @@ def test_clamav_rejects_every_nonclean_reply(monkeypatch, reply):
         "app.document_ingest.socket.create_connection",
         lambda *args, **kwargs: Connection(),
     )
-    with pytest.raises(ValueError, match="clean"):
+    with pytest.raises(error, match="ClamAV"):
         scan(b"test", "127.0.0.1", 3310)
 
 
@@ -192,6 +199,35 @@ def test_text_pages_preserve_form_feed_numbers_and_offsets():
     result = chunks(DOCUMENT_ID, pages, len)
     assert [chunk.page for chunk in result] == [1, 3]
     assert result[1].text == pages[2].text[result[1].start : result[1].end]
+
+
+def test_short_pdf_page_keeps_native_text_when_ocr_is_empty(monkeypatch):
+    pypdf = pytest.importorskip("pypdf")
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+    writer = pypdf.PdfWriter()
+    page = writer.add_blank_page(612, 792)
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+    )
+    contents = DecodedStreamObject()
+    contents.set_data(b"BT /F1 14 Tf 30 700 Td (Patch ID HDS-3186) Tj ET")
+    page.replace_contents(contents)
+    pdf = BytesIO()
+    writer.write(pdf)
+    data = pdf.getvalue()
+    ocr = Mock(return_value="")
+    monkeypatch.setattr("app.document_ingest.ocr_pdf_page", ocr)
+
+    assert extract(data, ".pdf") == [Page(1, "Patch ID HDS-3186")]
+    ocr.assert_called_once_with(data, 0)
 
 
 @pytest.mark.parametrize("suffix", [".txt", ".md"])
