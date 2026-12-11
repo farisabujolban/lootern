@@ -64,7 +64,7 @@ function stopTracks(stream: MediaStream) {
     for (const track of stream.getTracks()) track.stop()
 }
 
-export function useVoice() {
+export function useVoice(createRoom?: () => Room) {
     const operation = useRef<Operation | null>(null)
     const [enabled, setEnabled] = useState(false)
     const [status, setStatus] = useState<VoiceStatus | null>(null)
@@ -197,7 +197,7 @@ export function useVoice() {
             }
 
             const worker = session.worker
-            const connection = new Room()
+            const connection = createRoom ? createRoom() : new Room()
             room = connection
             connection
                 .on(RoomEvent.TrackSubscribed, (track, _, participant) => {

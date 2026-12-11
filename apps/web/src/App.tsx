@@ -14,6 +14,7 @@ import {
     RequestError,
 } from './api'
 import type { ChatResponse, Handle, Snapshot, PendingSubmission } from './api'
+import type { Room } from 'livekit-client'
 import { ClarificationFlow } from '@/components/chat/clarification-flow'
 import { QuestionForm } from '@/components/chat/question-form'
 import { useVoice } from './voice'
@@ -57,13 +58,17 @@ function UserMessage({ text, sentAt }: { text: string; sentAt: string }) {
     )
 }
 
-export default function App() {
+export default function App({
+    createVoiceRoom,
+}: {
+    createVoiceRoom?: () => Room
+}) {
     const [message, setMessage] = useState('')
     const [turns, setTurns] = useState<Turn[]>([])
     const [activeQuestion, setActiveQuestion] = useState<Question | null>(null)
     const [error, setError] = useState('')
     const [pending, setPending] = useState(false)
-    const voice = useVoice()
+    const voice = useVoice(createVoiceRoom)
     const voiceSubmission = useRef<string | null>(null)
     const voiceTurn = useRef<string | null>(null)
     const [voiceRefreshNeeded, setVoiceRefreshNeeded] = useState(false)
