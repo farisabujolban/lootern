@@ -172,7 +172,15 @@ class Session:
             pending = asyncio.get_running_loop().create_future()
             self.receipt = (identifier, pending)
             await self.send("transcript", submission_id=identifier, text=transcript)
-            revision = await asyncio.wait_for(pending, timeout=5)
+            try:
+                revision = await asyncio.wait_for(pending, timeout=5)
+            except asyncio.TimeoutError:
+                await self.send(
+                    "settled",
+                    submission_id=identifier,
+                    message="The voice question timed out before it could be sent. Try again or type your question.",
+                )
+                return
             if revision is None:
                 return
             await self.send("thinking")
