@@ -77,3 +77,33 @@ test('restart loss offers a new chat without replaying the old text', async ({
     expect(await calls(request)).toEqual([])
     await expect(page.getByRole('article', { name: 'Answer' })).toHaveCount(0)
 })
+
+test('a failed first question after reset can be sent again without a clarification warning', async ({
+    page,
+    request,
+}) => {
+    await request.post('/__fixture/reset', {
+        data: { mode: 'error-once', memory: true },
+    })
+    await page.goto('/')
+    const reset = page.getByRole('button', { name: 'Reset chat' })
+    const question = page.getByRole('textbox', { name: 'Your question' })
+    const ask = page.getByRole('button', { name: 'Ask Lootern' })
+
+    await reset.click()
+    await expect(reset).toBeEnabled()
+    await question.fill('Describe game')
+    await ask.click()
+    await expect(page.getByRole('alert')).toContainText(
+        'Synthetic service unavailable.',
+    )
+    await expect(
+        page.getByText('The continuation failed.', { exact: false }),
+    ).toHaveCount(0)
+
+    await ask.click()
+    await expect(page.getByRole('article', { name: 'Answer' })).toHaveText(
+        renderedAnswer,
+    )
+    expect(await calls(request)).toEqual(['Describe game', 'Describe game'])
+})

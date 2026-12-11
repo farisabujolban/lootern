@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import { DataTable } from '@/components/chat/data-table'
 import remarkGfm from 'remark-gfm'
@@ -11,9 +12,11 @@ import { Bubble, BubbleContent } from '@/components/ui/bubble'
 export function Answer({
     result,
     timestamp,
+    readAloud,
 }: {
     result: ChatResponse
     timestamp?: string
+    readAloud?: ReactNode
 }) {
     return (
         <>
@@ -70,11 +73,14 @@ export function Answer({
                         </AlertDescription>
                     </Alert>
                 ))}
-            <CopyMessage
-                text={result.answer}
-                label="Copy answer"
-                timestamp={timestamp}
-            />
+            <div className="flex items-center gap-1">
+                <CopyMessage
+                    text={result.answer}
+                    label="Copy answer"
+                    timestamp={timestamp}
+                />
+                {readAloud}
+            </div>
         </>
     )
 }
