@@ -19,6 +19,12 @@ _ = (
     dynamic.delete_conversation,
     dynamic.answer_clarification,
     dynamic.cancel_clarification,
+    # FastAPI routes and Pydantic validation in app/voice.py.
+    dynamic.voice_status,
+    dynamic.start_voice,
+    dynamic.stop_voice,
+    dynamic.read_reply,
+    dynamic.browser_origin,
     # LangGraph dispatches these saver overrides through its checkpoint protocol.
     dynamic.put,
     dynamic.put_writes,

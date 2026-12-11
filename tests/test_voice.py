@@ -1,0 +1,272 @@
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import httpx
+import pytest
+from app.admission import AdmissionSettings
+from app.agent import ChatService
+from app.contracts import LIMITATION
+from app.factory import create_app
+from app.settings import Settings
+from app.voice import VoiceDispatch, VoiceSettings
+from livekit import api
+from pydantic import SecretStr
+
+from tests.fakes import SchemaModel
+
+SETTINGS = VoiceSettings.model_construct(
+    enabled=True,
+    api_key="test-key",
+    api_secret=SecretStr("test-secret-for-voice-token-signing"),
+)
+
+
+class Service:
+    def __init__(self):
+        self.messages = []
+
+    async def answer(self, message):
+        self.messages.append(message)
+        return f"Answer for {message}"
+
+
+@pytest.fixture
+def dispatch(monkeypatch):
+    create = AsyncMock()
+    monkeypatch.setattr(
+        api.agent_dispatch_service.AgentDispatchService, "create_dispatch", create
+    )
+    return create
+
+
+def client(service, settings=SETTINGS):
+    app = create_app(
+        service=service,
+        memory_enabled=True,
+        voice_settings=settings,
+        admission_settings=AdmissionSettings(requests=100),
+    )
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    )
+
+
+async def conversation(http):
+    created = (await http.post("/api/conversations", json={})).json()
+    return created["conversation_id"], {
+        "Authorization": "Bearer " + created["capability"]
+    }
+
+
+def body(identifier, message, revision):
+    return {
+        "conversation_id": identifier,
+        "message": message,
+        "expected_revision": revision,
+        "submission_id": str(uuid4()),
+        "supports_clarification": True,
+    }
+
+
+async def start(http, identifier, bearer, dispatch):
+    response = await http.post(f"/api/conversations/{identifier}/voice", headers=bearer)
+    assert response.status_code == 200
+    request = dispatch.call_args.args[0]
+    metadata = VoiceDispatch.model_validate_json(request.metadata)
+    return response.json(), {"Authorization": f"Voice {metadata.proof}"}
+
+
+@pytest.mark.asyncio
+async def test_text_voice_reconnect_and_text_share_the_same_turns(
+    dispatch, monkeypatch
+):
+    service = ChatService(
+        Settings.model_construct(analytical_tools=False), model=SchemaModel()
+    )
+
+    async def answer(message, **_kwargs):
+        return f"Answer for {message}", [LIMITATION], []
+
+    model_answer = AsyncMock(side_effect=answer)
+    monkeypatch.setattr(service, "answer_with_activity", model_answer)
+    async with client(service) as http:
+        identifier, bearer = await conversation(http)
+        first = body(identifier, "typed", 0)
+        second = body(identifier, "voice follow-up", 1)
+        third = body(identifier, "typed again", 2)
+        assert (
+            await http.post("/api/chat", json=first, headers=bearer)
+        ).status_code == 200
+        room, agent = await start(http, identifier, bearer, dispatch)
+        accepted = await http.post("/api/chat", json=second, headers=agent)
+        assert accepted.status_code == 200
+        assert (
+            await http.delete(
+                f"/api/conversations/{identifier}/voice/{room['room']}", headers=bearer
+            )
+        ).status_code == 204
+        _, new_agent = await start(http, identifier, bearer, dispatch)
+        assert (
+            await http.post("/api/chat", json=second, headers=agent)
+        ).status_code == 404
+        replay = await http.post("/api/chat", json=second, headers=new_agent)
+        assert replay.json() == accepted.json()
+        assert (
+            await http.post("/api/chat", json=third, headers=bearer)
+        ).status_code == 200
+        snapshot = (
+            await http.get(f"/api/conversations/{identifier}", headers=bearer)
+        ).json()
+        assert [turn["submission_id"] for turn in snapshot["turns"]] == [
+            item["submission_id"] for item in (first, second, third)
+        ]
+        assert [call.args[0] for call in model_answer.await_args_list] == [
+            "typed",
+            "voice follow-up",
+            "typed again",
+        ]
+        assert [call.kwargs["history"] for call in model_answer.await_args_list] == [
+            [],
+            [("typed", "Answer for typed")],
+            [
+                ("typed", "Answer for typed"),
+                ("voice follow-up", "Answer for voice follow-up"),
+            ],
+        ]
+
+
+@pytest.mark.asyncio
+async def test_room_and_worker_access_are_scoped(dispatch):
+    async with client(Service()) as http:
+        identifier, bearer = await conversation(http)
+        other, wrong = await conversation(http)
+        headers_to_reject: tuple[dict[str, str], ...] = ({}, wrong)
+        for headers in headers_to_reject:
+            response = await http.post(
+                f"/api/conversations/{identifier}/voice", headers=headers
+            )
+            assert response.status_code == 404
+        dispatch.assert_not_called()
+        room, agent = await start(http, identifier, bearer, dispatch)
+        claims = api.TokenVerifier(
+            SETTINGS.api_key, SETTINGS.api_secret.get_secret_value()
+        ).verify(room["token"])
+        assert claims.video and claims.video.room == room["room"]
+        assert claims.video.can_publish_sources == ["microphone"]
+        assert claims.identity.startswith("browser-")
+        assert (
+            await http.post(
+                "/api/chat", json=body(other, "forbidden", 0), headers=agent
+            )
+        ).status_code == 404
+        assert (
+            await http.get(f"/api/conversations/{identifier}", headers=agent)
+        ).status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("voice_first", [False, True])
+async def test_text_and_voice_compete_for_one_reservation(dispatch, voice_first):
+    import asyncio
+
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class Blocking:
+        async def answer(self, message):
+            started.set()
+            await release.wait()
+            return f"Answer for {message}"
+
+    async with client(Blocking()) as http:
+        identifier, bearer = await conversation(http)
+        _, agent = await start(http, identifier, bearer, dispatch)
+        first, second = (agent, bearer) if voice_first else (bearer, agent)
+        task = asyncio.create_task(
+            http.post("/api/chat", json=body(identifier, "winner", 0), headers=first)
+        )
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            blocked = await http.post(
+                "/api/chat", json=body(identifier, "loser", 0), headers=second
+            )
+            assert blocked.status_code == 409
+            assert blocked.json()["error"]["code"] == "conversation_busy"
+        finally:
+            release.set()
+        assert (await task).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_read_reply_stream_proxies_pcm_and_closes_speech_response(monkeypatch):
+    closed = False
+
+    @asynccontextmanager
+    async def stream(_client, method, url, *, params, content, headers):
+        nonlocal closed
+        assert method == "POST"
+        assert url.endswith("/speak")
+        assert params == {"stream": "true"}
+        assert content == b"Read this reply."
+        assert headers["Content-Type"] == "text/plain; charset=utf-8"
+        try:
+            yield httpx.Response(200, content=b"\x00\x20\x00\xe0")
+        finally:
+            closed = True
+
+    monkeypatch.setattr(httpx.AsyncClient, "stream", stream)
+    async with client(Service()) as http:
+        reply = await http.post(
+            "/api/voice/read?stream=true", json={"answer": "Read this reply."}
+        )
+    assert reply.status_code == 200
+    assert reply.headers["content-type"] == "application/octet-stream"
+    assert reply.content == b"\x00\x20\x00\xe0"
+    assert closed
+
+
+@pytest.mark.asyncio
+async def test_speech_failures_leave_committed_answer_and_next_turn_available(
+    monkeypatch,
+):
+    async with client(Service()) as http:
+        identifier, bearer = await conversation(http)
+        accepted = await http.post(
+            "/api/chat", json=body(identifier, "first", 0), headers=bearer
+        )
+        assert accepted.status_code == 200
+
+        async def broken(*_args, **_kwargs):
+            raise httpx.ReadTimeout("synthetic speech timeout")
+
+        with monkeypatch.context() as mocks:
+            mocks.setattr(httpx.AsyncClient, "post", broken)
+            read = await http.request(
+                "POST", "/api/voice/read", json={"answer": accepted.json()["answer"]}
+            )
+            dictate = await http.request(
+                "POST", "/api/voice/dictate", content=b"recording"
+            )
+            assert read.status_code == dictate.status_code == 503
+            assert read.json()["error"]["code"] == "voice_unavailable"
+
+        snapshot = (
+            await http.get(f"/api/conversations/{identifier}", headers=bearer)
+        ).json()
+        assert [turn["answer"] for turn in snapshot["turns"]] == ["Answer for first"]
+        assert (
+            await http.post(
+                "/api/chat", json=body(identifier, "next", 1), headers=bearer
+            )
+        ).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_voice_defaults_off(dispatch):
+    async with client(Service(), VoiceSettings.model_construct()) as http:
+        identifier, bearer = await conversation(http)
+        assert (await http.get("/api/voice")).json() == {"enabled": False}
+        assert (
+            await http.post(f"/api/conversations/{identifier}/voice", headers=bearer)
+        ).status_code == 503
+        dispatch.assert_not_called()

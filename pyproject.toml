@@ -5,6 +5,7 @@ description = "AI-powered Steam game discovery, comparisons, and player statisti
 requires-python = ">=3.11"
 dependencies = [
     "alembic>=1.20.0",
+    "anyio>=4.15.1",
     "fastapi>=0.143.0",
     "google-genai==2.30.1",
     "httpx==0.28.1",
@@ -13,6 +14,7 @@ dependencies = [
     "langchain-google-genai>=4.4.2",
     "langgraph>=1.2.15",
     "langgraph-checkpoint>=4.3.0",
+    "livekit-api==1.2.2",
     "pglast==7.21",
     "psycopg[binary]>=3.3.6",
     "pydantic>=2.14.1",
@@ -72,6 +74,8 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.deptry]
+# The independently locked speech service has its own environment.
+extend_exclude = ["apps/voice"]
 known_first_party = ["app", "scripts"]
 package_module_name_map = { numpy = ["numpy"], matplotlib = ["matplotlib"], pillow = ["PIL"] }
 
