@@ -87,6 +87,8 @@ async def start_worker(
         title,
         env={
             "PATH": os.defpath,
+            # Keep worker scratch files in the upload directory the API cleans up.
+            "TMPDIR": str(path.parent),
             WORKER_TESSERACT_ENV: tesseract or "",
             "PYTHONPATH": str(ROOT / "apps/api"),
             "OMP_NUM_THREADS": "1",

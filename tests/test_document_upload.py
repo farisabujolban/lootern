@@ -600,6 +600,62 @@ async def test_worker_timeout_or_cancel_kills_and_reaps_process(
     assert processes[0].returncode is not None and processes[0].returncode != 0
 
 
+async def test_cancelled_upload_removes_worker_scratch_files(monkeypatch, tmp_path):
+    ready = tmp_path / "ocr-ready"
+    original = asyncio.create_subprocess_exec
+    worker = """
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ready = Path(sys.argv[1])
+os.environ.setdefault("TMPDIR", str(ready.parent))
+with tempfile.TemporaryDirectory(prefix="lootern-ocr-") as directory:
+    page = Path(directory) / "page.png"
+    page.write_bytes(b"rendered page")
+    marker = ready.with_suffix(".pending")
+    marker.write_text(str(page))
+    marker.rename(ready)
+    time.sleep(60)
+"""
+
+    async def spawn(*args, **kwargs):
+        return await original(sys.executable, "-c", worker, str(ready), **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(service=service())),
+        base_url="http://testserver",
+        headers=SAME_ORIGIN_HEADERS,
+    ) as client:
+        upload = asyncio.create_task(
+            client.post(
+                "/api/documents/upload", files={"file": ("guide.pdf", b"%PDF-")}
+            )
+        )
+
+        async def wait_for_scratch() -> None:
+            while not ready.exists():
+                if upload.done():
+                    pytest.fail(
+                        "Upload ended before the worker created OCR scratch data."
+                    )
+                await asyncio.sleep(0.01)
+
+        try:
+            await asyncio.wait_for(wait_for_scratch(), timeout=5)
+            page = Path(ready.read_text())
+            assert page.is_file()
+        finally:
+            upload.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await upload
+
+    assert not page.parent.exists()
+
+
 def test_built_documents_route_and_upload_openapi(tmp_path):
     (tmp_path / "index.html").write_text('<html lang="en"><body>app</body></html>')
     with TestClient(create_app(service=service(), web_dist=tmp_path)) as client:
