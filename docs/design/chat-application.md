@@ -473,12 +473,18 @@ continues, including non-retryable execution limits and optional rate
 `Cache-Control: no-store` to all conversation and chat responses, including
 errors. Keep secrets out of validation diagnostics.
 
-Preserve admission ordering. Rate-limit chat, conversation creation, reads, and
-deletion before body parsing, using the existing direct-client policy. After
-validation and authorization, deduplicate and check the expected revision, then reserve the conversation
-before acquiring a global run slot. Do not hold a run slot while waiting for another
-turn; reject busy conversations immediately. Release request execution reservations on all exits. A pending clarification
-retains its logical conversation reservation until it is resolved or invalidated. Creation and reads do not use model-run slots but remain bounded.
+Rate-limit chat, conversation creation, and deletion before body parsing. Typed
+and spoken chat attempts share the browser IP's budget. Snapshot reads check the
+conversation capability first. Authorized reads use a separate IP-based limiter
+with the same request, window, and client-key settings. Snapshot requests with
+failed authorization use the shared request budget.
+
+After validation and authorization, deduplicate and check the expected revision,
+then reserve the conversation before acquiring a global run slot. Reject busy
+conversations immediately and release request execution reservations on all exits.
+A pending clarification retains its logical conversation reservation until it is
+resolved or invalidated. Conversation creation and reads are rate-limited and
+use no model-run slots.
 
 React's `api.ts` must retain error codes and retryability instead of throwing
 only a message string. Runtime-check new response fields while keeping incoming

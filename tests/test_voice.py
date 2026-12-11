@@ -78,6 +78,111 @@ async def start(http, identifier, bearer, dispatch):
 
 
 @pytest.mark.asyncio
+async def test_four_turn_voice_smoke_flow_with_default_admission(dispatch):
+    app = create_app(
+        service=Service(),
+        memory_enabled=True,
+        voice_settings=SETTINGS,
+        admission_settings=AdmissionSettings.model_construct(),
+        clock=lambda: 100.0,
+    )
+    async with (
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as browser,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("192.0.2.2", 123)),
+            base_url="http://testserver",
+        ) as worker,
+    ):
+        identifier, bearer = await conversation(browser)
+        path = f"/api/conversations/{identifier}"
+        messages = [
+            "What does the game catalog contain?",
+            "Which games have the best reviews?",
+            "Which of those games run on Linux?",
+            "Show the catalog again.",
+        ]
+        turns = [
+            body(identifier, message, index) for index, message in enumerate(messages)
+        ]
+
+        first = await browser.post("/api/chat", json=turns[0], headers=bearer)
+        assert first.status_code == 200
+        assert (await browser.get(path, headers=bearer)).status_code == 200
+        room, agent = await start(browser, identifier, bearer, dispatch)
+
+        for turn in turns[1:3]:
+            spoken = await worker.post("/api/chat", json=turn, headers=agent)
+            assert spoken.status_code == 200
+            assert (await browser.get(path, headers=bearer)).status_code == 200
+
+        stopped = await browser.delete(f"{path}/voice/{room['room']}", headers=bearer)
+        assert stopped.status_code == 204
+        last = await browser.post("/api/chat", json=turns[3], headers=bearer)
+        assert last.status_code == 200
+        assert (await browser.get(path, headers=bearer)).status_code == 200
+
+        final = await browser.get(path, headers=bearer)
+        assert final.status_code == 200, final.json()
+        assert final.json()["revision"] == 4
+        assert [turn["submission_id"] for turn in final.json()["turns"]] == [
+            turn["submission_id"] for turn in turns
+        ]
+        assert [turn["message"] for turn in final.json()["turns"]] == messages
+
+
+@pytest.mark.asyncio
+async def test_snapshot_quota_is_bounded_and_separate_from_chat_and_room_quota(
+    dispatch,
+):
+    app = create_app(
+        service=Service(),
+        memory_enabled=True,
+        voice_settings=SETTINGS,
+        admission_settings=AdmissionSettings.model_construct(requests=4),
+        clock=lambda: 100.0,
+    )
+    async with (
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as browser,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("192.0.2.2", 123)),
+            base_url="http://testserver",
+        ) as worker,
+    ):
+        identifier, bearer = await conversation(browser)
+        path = f"/api/conversations/{identifier}"
+        _, agent = await start(browser, identifier, bearer, dispatch)
+
+        assert (await browser.get(path)).status_code == 404
+        for _ in range(2):
+            assert (await browser.get(path, headers=bearer)).status_code == 200
+
+        spoken = await worker.post(
+            "/api/chat", json=body(identifier, "spoken", 0), headers=agent
+        )
+        assert spoken.status_code == 200
+
+        for _ in range(2):
+            assert (await browser.get(path, headers=bearer)).status_code == 200
+        limited = await browser.get(path, headers=bearer)
+        assert limited.status_code == 429
+        assert limited.json()["error"]["code"] == "rate_limited"
+        assert limited.headers["retry-after"] == "60"
+        assert limited.headers["cache-control"] == "no-store"
+        assert (await worker.get(path, headers=bearer)).status_code == 200
+
+        for submitter, headers in ((browser, bearer), (worker, agent)):
+            blocked = await submitter.post(
+                "/api/chat", json=body(identifier, "over quota", 1), headers=headers
+            )
+            assert blocked.status_code == 429
+            assert blocked.json()["error"]["code"] == "rate_limited"
+
+
+@pytest.mark.asyncio
 async def test_text_voice_reconnect_and_text_share_the_same_turns(
     dispatch, monkeypatch
 ):

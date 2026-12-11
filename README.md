@@ -523,6 +523,10 @@ development. The API development task receives shell overrides; the Compose
 values when adding the examples.
 
 Every attempted chat POST counts, including malformed input and failed runs.
+Typed and spoken submissions share the browser IP's request budget. Authorized
+conversation snapshot reads have a separate per-IP budget with the same request,
+window, and client-key limits. Snapshot attempts without a valid conversation
+capability draw from the shared request budget.
 Rate or concurrent-run exhaustion returns 429; new clients receive 503 when
 the client table is full. The UI retains the question for manual retry. The
 [admission design](docs/design/chat-application.md#implemented-chat-request-admission)

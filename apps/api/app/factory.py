@@ -170,6 +170,10 @@ def register_error_handlers(app: FastAPI) -> None:
         )
 
 
+def client_peer(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 class RequestContext:
     def __init__(self, app: ASGIApp, admission: Admission, voice: Voice) -> None:
         self.app = app
@@ -225,12 +229,17 @@ class RequestContext:
             await self.dispatch_body(request, scope, receive, send_response)
 
     def check_rate(self, request: Request, path: str) -> None:
+        if request.method == "GET" and path.startswith("/api/conversations/"):
+            identifier = path.removeprefix("/api/conversations/")
+            if identifier and "/" not in identifier:
+                # The snapshot route selects the quota after checking authorization.
+                return
         release = (
             request.method == "DELETE"
             and path.startswith("/api/conversations/")
             and "/voice/" in path
         )
-        peer = request.client.host if request.client else "unknown"
+        peer = client_peer(request)
         if path == "/api/documents/upload":
             self.admission.check_rate(peer)
         elif not release and path.startswith(
@@ -603,6 +612,34 @@ def analytical_turn(
     return None
 
 
+def register_snapshot_route(
+    app: FastAPI,
+    conversations: Conversations,
+    admission: Admission,
+    responses: dict[int | str, dict[str, Any]],
+) -> None:
+    snapshot_admission = Admission(admission.settings, admission.clock)
+
+    @app.get(
+        "/api/conversations/{identifier}",
+        operation_id="getConversation",
+        response_model=ConversationSnapshot,
+        responses=responses,
+    )
+    async def get_conversation(
+        identifier: str, request: Request, authorization: CapabilityHeader = None
+    ) -> ConversationSnapshot:
+        peer = client_peer(request)
+        try:
+            require_memory(app)
+            entry = await conversations.authorize(identifier, authorization)
+        except AppError:
+            admission.check_rate(peer)
+            raise
+        snapshot_admission.check_rate(peer)
+        return conversations.snapshot(identifier, entry)
+
+
 def register_conversation_routes(
     app: FastAPI, conversations: Conversations, admission: Admission
 ) -> None:
@@ -621,18 +658,7 @@ def register_conversation_routes(
         require_memory(app)
         return await conversations.create()
 
-    @app.get(
-        "/api/conversations/{identifier}",
-        operation_id="getConversation",
-        response_model=ConversationSnapshot,
-        responses=conversation_errors,
-    )
-    async def get_conversation(
-        identifier: str, authorization: CapabilityHeader = None
-    ) -> ConversationSnapshot:
-        require_memory(app)
-        entry = await conversations.authorize(identifier, authorization)
-        return conversations.snapshot(identifier, entry)
+    register_snapshot_route(app, conversations, admission, conversation_errors)
 
     @app.post(
         "/api/conversations/{identifier}/clarification/answers",
