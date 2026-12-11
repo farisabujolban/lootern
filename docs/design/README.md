@@ -42,6 +42,7 @@ source as historical records.
 | [Chat application](chat-application.md) | Request flow, API/UI behavior, reusable local grammar input, tools, execution limits, settings, generated types, server-owned conversation checkpoints, delivery, optional local Semgrep analysis, optional local ZAP baseline scanning, opt-in Promptfoo agent and red-team smoke checks, and a standalone local Prompt Guard 2 check. |
 | [Document retrieval](document-retrieval.md) | Operator imports, local originals, ClamAV/OCR, Chroma collections, dense search, follow-ups, evidence budgets, and verifiable page citations. |
 | [Conversation clarification](conversation-clarification.md) | Backend clarification tool and graph boundaries, interrupt/resume, answer/cancellation transitions, budgets, replay, and restart limits. |
+| [Voice in chat](voice.md) | LiveKit rooms, local speech models, dictation, read-aloud and deployment. |
 | [Integration and database access](database-access.md) | Application schema, restricted access, migration history, and test boundaries. |
 | [Catalog import](catalog-import.md) | March field mappings, loader failures, joins, and first-import validation. |
 | [Metrics](metrics.md) | Snapshot and monthly measurements, keys, source evidence, and missing-value semantics. |

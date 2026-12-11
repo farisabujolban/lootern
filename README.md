@@ -331,6 +331,9 @@ queries remain unimplemented; current application setup follows below.
 
 ## Application setup
 
+See [Voice in Lootern chat](docs/design/voice.md) for LiveKit setup, local speech
+inference, dictation, and reply playback.
+
 The root `.node-version` and `.nvmrc` both pin Node 22.23.4. With nvm, run
 `nvm install` once and `nvm use` when entering the checkout, or configure
 [nvm automatic directory switching](https://github.com/nvm-sh/nvm#zsh) in your
