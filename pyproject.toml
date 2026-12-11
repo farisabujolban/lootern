@@ -2,7 +2,7 @@
 name = "lootern"
 version = "0.1.0"
 description = "AI-powered Steam game discovery, comparisons, and player statistics through natural-language queries"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "alembic>=1.20.0",
     "fastapi>=0.143.0",
@@ -17,6 +17,7 @@ dependencies = [
     "psycopg[binary]>=3.3.6",
     "pydantic>=2.14.1",
     "pydantic-settings>=2.15.0",
+    "python-multipart>=0.0.32",
     "rfc8785==0.1.4",
     "sqlalchemy>=2.0.54",
     "starlette>=0.40",
@@ -34,6 +35,15 @@ prompt-guard = [
     "torch==2.14.1",
     "transformers==5.20.2",
 ]
+documents = [
+    "chromadb==1.5.9",
+    "pillow>=13.0.0,<14",
+    "pypdf>=6,<7",
+    "pypdfium2>=4.30,<6",
+    "sentence-transformers>=5,<6",
+    "torch==2.14.1",
+]
+ragas = ["ragas==0.4.4"]
 
 [dependency-groups]
 dev = [
@@ -52,9 +62,18 @@ dev = [
 [tool.uv]
 package = false
 
+[tool.uv.sources]
+# Both local model checks and document embeddings run on CPU.
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.deptry]
 known_first_party = ["app", "scripts"]
-package_module_name_map = { numpy = ["numpy"], matplotlib = ["matplotlib"] }
+package_module_name_map = { numpy = ["numpy"], matplotlib = ["matplotlib"], pillow = ["PIL"] }
 
 [tool.deptry.per_rule_ignores]
 # Invoked by package scripts and the container CMD, not imported by Python.
@@ -84,7 +103,7 @@ output = "coverage/python/coverage.xml"
 python_version = "3.10"
 mypy_path = "$MYPY_CONFIG_FILE_DIR/apps/api"
 explicit_package_bases = true
-files = ["apps/api/app", "scripts/browser_checks.py", "scripts/browser_probe.py", "scripts/export_openapi.py", "scripts/measure_conversation_memory.py", "scripts/database.py", "scripts/schema_snapshot.py", "scripts/check_image.py", "scripts/check_dockerfile.py", "scripts/scan_image.py", "scripts/scan_zap.py", "scripts/scan_code.py", "scripts/test_database.py", "scripts/promptfoo_adapter.py", "scripts/run_promptfoo.py", "scripts/verify_python_checks.py", "scripts/check_secrets.py", "scripts/audit_python.py", "scripts/audit_javascript.py", "migrations", "tests"]
+files = ["apps/api/app", "scripts/browser_checks.py", "scripts/browser_probe.py", "scripts/export_openapi.py", "scripts/measure_conversation_memory.py", "scripts/database.py", "scripts/schema_snapshot.py", "scripts/check_image.py", "scripts/check_dockerfile.py", "scripts/scan_image.py", "scripts/scan_zap.py", "scripts/scan_code.py", "scripts/test_database.py", "scripts/documents.py", "scripts/test_documents.py", "scripts/promptfoo_adapter.py", "scripts/run_promptfoo.py", "scripts/verify_python_checks.py", "scripts/check_secrets.py", "scripts/audit_python.py", "scripts/audit_javascript.py", "migrations", "tests"]
 check_untyped_defs = true
 disallow_incomplete_defs = true
 warn_unused_ignores = true
@@ -94,6 +113,12 @@ warn_unused_configs = true
 [[tool.mypy.overrides]]
 module = "transformers"
 # This local smoke-check dependency is absent in ordinary development installs.
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+module = ["chromadb", "chromadb.*", "pypdf", "pypdf.*", "pypdfium2", "sentence_transformers", "PIL", "PIL.*", "ragas.*"]
+# Document and evaluation dependencies are optional.
 ignore_missing_imports = true
 follow_imports = "skip"
 

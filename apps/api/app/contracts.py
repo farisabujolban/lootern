@@ -75,6 +75,7 @@ class ToolActivity(BaseModel):
     name: Literal[
         "get_database_schema",
         "search_games",
+        "search_documents",
         "execute_sql",
         "display_table",
         "unknown_tool",

@@ -7,6 +7,7 @@ from .contracts import AppError
 from .model_execution import ExecutionDeadline
 from .settings import Settings
 from .table_attachments import ResultRegistry
+from .tool_contracts import DocumentPassage
 
 
 @dataclass
@@ -17,6 +18,7 @@ class ToolBudget:
     results: ResultRegistry = field(init=False)
     calls: int = 0
     schema_succeeded: bool = False
+    document_passages: list[DocumentPassage] = field(default_factory=list)
 
     def __post_init__(self, execution: ExecutionDeadline | None) -> None:
         self.results = ResultRegistry(
@@ -46,3 +48,7 @@ class ToolBudget:
                 "execution_limit", "The tool call limit was reached.", 502, False
             )
         self.calls += 1
+
+    def clear(self) -> None:
+        self.results.clear()
+        self.document_passages.clear()

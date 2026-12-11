@@ -92,6 +92,17 @@ _ = (
     dynamic.require_reader,
     dynamic.default_blank_values,
     dynamic.parse_port,
+    # Pydantic validates document queries and exact passage offsets.
+    dynamic.nonblank_query,
+    dynamic.exact_offsets,
+    # LangGraph reads this TypedDict field through string keys.
+    dynamic.grounded_answer_repairs,
+    # FastAPI dispatches the existing read-only evidence pages.
+    dynamic.evidence_page,
+    # LangChain invokes this evaluation callback with completed model output.
+    dynamic.on_llm_end,
+    # Ragas invokes the judge through its structured LLM interface.
+    dynamic.agenerate,
     # ConnectionOptions keys are unpacked into Psycopg connection keyword arguments.
     dynamic.dbname,
     dynamic.user,
@@ -127,6 +138,9 @@ _ = (
     # FastAPI registers fixture-only routes in tests/browser_server.py.
     dynamic.reset,
     dynamic.release,
+    # BaseHTTPRequestHandler dispatches these in the stalled Chroma fixture.
+    dynamic.do_GET,
+    dynamic.do_POST,
     # Fixture-only admission controls exercise accepted-but-undispatched answers.
     dynamic.hold,
     dynamic.unhold,
@@ -134,4 +148,10 @@ _ = (
     dynamic.editor,
     # Pytest injects the tests/test_clean_data.py fixture by argument name.
     dynamic.workdir,
+    # FastAPI registers the upload endpoint; pytest discovers the autouse fixture.
+    dynamic.upload,
+    dynamic.fixture_upload,
+    dynamic.isolated_dotenv,
+    # Starlette registers the multipart parser's closing boundary callback.
+    dynamic.on_end,
 )

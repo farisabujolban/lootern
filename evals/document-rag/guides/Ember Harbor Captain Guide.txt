@@ -1,0 +1,7 @@
+# Ember Harbor Captain Guide
+
+The Lantern Gate opens when the crew places three copper seals in the harbor
+signal box. The gate remains open until the end of the current watch.
+
+To recruit the tide navigator, deliver a blue chart to Sela at the east pier.
+The navigator joins only at dawn, even if Sela receives the chart earlier.

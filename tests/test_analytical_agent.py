@@ -82,7 +82,9 @@ def tool_call(name: str, arguments: dict[str, Any], count: int = 1) -> AIMessage
 
 def config(**values: Any) -> Settings:
     return Settings(
-        reader_password=SecretStr("test-reader"), analytical_tools=True, **values
+        reader_password=SecretStr("test-reader"),
+        analytical_tools=True,
+        **{"document_rag": False, "clarification_enabled": False, **values},
     )
 
 

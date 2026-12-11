@@ -62,9 +62,11 @@ def test_import_and_lifespan_never_load_developer_configuration(
         assert client.post("/__fixture/reset", json={"mode": "error-once"}).is_success
         assert client.post("/api/chat", json={"message": "Error"}).status_code == 502
         assert client.post("/api/chat", json={"message": "Retry"}).status_code == 200
+    environment = runner.server_environment()
+    assert environment.pop("LOOTERN_DOCUMENT_RAG") == "false"
     assert not any(
         key.startswith(("POSTGRES", "GOOGLE", "GEMINI", "CHAT_", "LOOTERN_"))
-        for key in runner.server_environment()
+        for key in environment
     )
 
 

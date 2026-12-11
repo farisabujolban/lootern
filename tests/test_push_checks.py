@@ -14,7 +14,7 @@ def push_runner(tmp_path):
     log = tmp_path / "commands"
     tools = tmp_path / "bin"
     tools.mkdir()
-    for name in ("docker", "pnpm", "uv"):
+    for name in ("docker", "node", "pnpm", "uv"):
         tool = tools / name
         tool.write_text(
             '#!/bin/sh\ncommand="${0##*/} $*"\n'
@@ -65,6 +65,7 @@ def test_missing_docker_fails_before_running_checks(push_runner):
     "failure",
     [
         "pnpm check",
+        "node --test scripts/dev-env.test.mjs",
         "pnpm api:types:verify",
         "pnpm knip",
         "pnpm knip:verify",
