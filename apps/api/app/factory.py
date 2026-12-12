@@ -52,6 +52,7 @@ logger = logging.getLogger(__name__)
 
 BYTES_PER_KIB = 1024
 DEFAULT_BODY_BYTES = 64 * BYTES_PER_KIB
+SPEECH_BODY_RECEIVE_SECONDS = 10.0
 
 
 CapabilityHeader = Annotated[
@@ -224,7 +225,9 @@ class RequestContext:
             ):
                 # Hold admission before buffering audio or opening a speech connection.
                 with self.voice.proxy_slots.run_slot():
-                    await self.dispatch_body(request, scope, receive, send_response)
+                    await self.dispatch_body(
+                        request, scope, receive, send_response, speech_proxy=True
+                    )
                 return
         except AdmissionError as exc:
             await error_response(request, exc)(scope, receive, send_response)
@@ -310,7 +313,13 @@ class RequestContext:
             await asyncio.gather(upload, watcher, return_exceptions=True)
 
     async def dispatch_body(
-        self, request: Request, scope: Scope, receive: Receive, send_response: Send
+        self,
+        request: Request,
+        scope: Scope,
+        receive: Receive,
+        send_response: Send,
+        *,
+        speech_proxy: bool = False,
     ) -> None:
         if request.method in {
             "POST",
@@ -319,13 +328,11 @@ class RequestContext:
         } and request.url.path.startswith("/api/"):
             chunks: list[bytes] = []
             size = 0
-            dictation = (
-                request.url.path == "/api/voice/dictate" and self.voice.settings.enabled
-            )
+            dictation = speech_proxy and request.url.path == "/api/voice/dictate"
             limit = DICTATION_BYTES if dictation else DEFAULT_BODY_BYTES
-            expires = time.monotonic() + 10
+            expires = time.monotonic() + SPEECH_BODY_RECEIVE_SECONDS
             while True:
-                if dictation:
+                if speech_proxy:
                     try:
                         part = await asyncio.wait_for(
                             receive(), max(0, expires - time.monotonic())
@@ -335,7 +342,9 @@ class RequestContext:
                             request,
                             AppError(
                                 "speech_upload_timeout",
-                                "Recording upload timed out.",
+                                "Recording upload timed out."
+                                if dictation
+                                else "Read-aloud request upload timed out.",
                                 408,
                             ),
                         )(scope, receive, send_response)

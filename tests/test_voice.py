@@ -1,15 +1,18 @@
+import asyncio
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
 import pytest
+from app import factory
 from app.admission import AdmissionSettings
 from app.agent import ChatService
 from app.contracts import LIMITATION
 from app.factory import create_app
 from app.settings import Settings
-from app.voice import VoiceDispatch, VoiceSettings
+from app.voice import Voice, VoiceDispatch, VoiceSettings
+from fastapi import Response
 from livekit import api
 from pydantic import SecretStr, ValidationError
 
@@ -302,8 +305,6 @@ async def test_room_and_worker_access_are_scoped(dispatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("voice_first", [False, True])
 async def test_text_and_voice_compete_for_one_reservation(dispatch, voice_first):
-    import asyncio
-
     started, release = asyncio.Event(), asyncio.Event()
 
     class Blocking:
@@ -329,6 +330,44 @@ async def test_text_and_voice_compete_for_one_reservation(dispatch, voice_first)
         finally:
             release.set()
         assert (await task).status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["dictate", "read"])
+async def test_speech_body_timeout_releases_proxy_slot(monkeypatch, endpoint):
+    active, release = asyncio.Event(), asyncio.Event()
+
+    async def proxy(_voice, _operation, content, _media_type):
+        if content == b"Active reply":
+            active.set()
+            await release.wait()
+        return Response(b"speech result")
+
+    async def unfinished_body():
+        yield b"partial"
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(Voice, "proxy", proxy)
+    async with client(Service()) as http:
+        held = asyncio.create_task(
+            http.post("/api/voice/read", json={"answer": "Active reply"})
+        )
+        try:
+            await asyncio.wait_for(active.wait(), 3)
+            with monkeypatch.context() as mocks:
+                mocks.setattr(factory, "SPEECH_BODY_RECEIVE_SECONDS", 0.05)
+                timed_out = await asyncio.wait_for(
+                    http.post(f"/api/voice/{endpoint}", content=unfinished_body()), 3
+                )
+            assert timed_out.status_code == 408
+            assert timed_out.json()["error"]["code"] == "speech_upload_timeout"
+
+            follow_up = await http.post("/api/voice/dictate", content=b"recording")
+            assert follow_up.status_code == 200
+            assert follow_up.content == b"speech result"
+        finally:
+            release.set()
+            await held
 
 
 @pytest.mark.asyncio
