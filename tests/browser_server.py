@@ -179,6 +179,7 @@ def fixture_app(dist: Path) -> FastAPI:
         app.state.memory_enabled = scenario.memory
         configure_scenario(app, scenario)
         app.state.admission.clients.clear()
+        app.state.snapshot_admission.clients.clear()
         return {"reset": True}
 
     @app.post("/__fixture/hold", include_in_schema=False)

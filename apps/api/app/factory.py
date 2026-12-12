@@ -619,6 +619,7 @@ def register_snapshot_route(
     responses: dict[int | str, dict[str, Any]],
 ) -> None:
     snapshot_admission = Admission(admission.settings, admission.clock)
+    app.state.snapshot_admission = snapshot_admission
 
     @app.get(
         "/api/conversations/{identifier}",
