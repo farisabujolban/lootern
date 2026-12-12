@@ -411,6 +411,7 @@ export default function App({
 
         if (
             !handle ||
+            message.length > 0 ||
             sending.current ||
             resetting.current ||
             submission.current ||
@@ -873,7 +874,8 @@ export default function App({
                             aria-pressed={!!voice.status}
                             disabled={
                                 !voice.status &&
-                                (pending ||
+                                (message.length > 0 ||
+                                    pending ||
                                     running ||
                                     awaitingClarification ||
                                     voiceRefreshNeeded)

@@ -9,6 +9,95 @@ import App from '../src/App'
 import type { Snapshot } from '../src/api'
 import { completed, handle } from './clarification-fixtures'
 
+test('voice starts only with an empty composer and stops without clearing the chat', async () => {
+    const room = new Room()
+    vi.spyOn(room, 'connect').mockResolvedValue(undefined)
+    vi.spyOn(room, 'startAudio').mockResolvedValue(undefined)
+
+    const disconnect = vi.spyOn(room, 'disconnect').mockResolvedValue(undefined)
+
+    const setMicrophoneEnabled = vi
+        .spyOn(room.localParticipant, 'setMicrophoneEnabled')
+        .mockResolvedValue(undefined)
+
+    sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+    const conversation = `/api/conversations/${handle.conversation_id}`
+    const snapshot = completed()
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation((path) => {
+        switch (path) {
+            case '/api/voice':
+                return Promise.resolve(Response.json({ enabled: true }))
+            case conversation:
+                return Promise.resolve(Response.json(snapshot))
+            case `${conversation}/voice`:
+                return Promise.resolve(
+                    Response.json({
+                        url: 'wss://voice.test',
+                        token: 'token',
+                        room: 'room',
+                        worker: 'worker',
+                    }),
+                )
+            case `${conversation}/voice/room`:
+                return Promise.resolve(new Response(null, { status: 204 }))
+            default:
+                return Promise.reject(new Error('Unexpected fetch request'))
+        }
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    const user = userEvent.setup()
+    render(<App createVoiceRoom={() => room} />)
+    const start = await screen.findByRole('button', { name: 'Start voice' })
+    const input = screen.getByRole('textbox', { name: 'Your question' })
+    const editor = EditorView.findFromDOM(input)!
+
+    function edit(text: string) {
+        act(() =>
+            editor.dispatch({
+                changes: { from: 0, to: editor.state.doc.length, insert: text },
+            }),
+        )
+    }
+
+    for (const draft of ['Unsent question', '   ']) {
+        edit(draft)
+        expect(start).toBeDisabled()
+        expect(
+            screen.getByRole('button', { name: 'Dictate into composer' }),
+        ).toBeEnabled()
+        await user.click(start)
+    }
+
+    expect(fetchMock.mock.calls.map(([path]) => path)).not.toContain(
+        `${conversation}/voice`,
+    )
+
+    edit('')
+    expect(start).toBeEnabled()
+    await user.click(start)
+    await waitFor(() =>
+        expect(setMicrophoneEnabled.mock.calls[0]?.[0]).toBe(true),
+    )
+
+    edit('Draft while voice is active')
+    const stop = screen.getByRole('button', { name: 'Stop voice' })
+    expect(stop).toBeEnabled()
+    await user.click(stop)
+
+    expect(disconnect).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: 'Start voice' })).toBeDisabled()
+    expect(editor.state.doc.toString()).toBe('Draft while voice is active')
+    expect(sessionStorage.getItem('lootern-conversation')).toBe(
+        JSON.stringify(handle),
+    )
+    const [turn] = snapshot.turns
+    expect(screen.getByText(turn.message)).toBeVisible()
+    expect(screen.getByText(turn.answer)).toBeVisible()
+})
+
 test('a transcript acknowledgment timeout reopens the composer while voice keeps listening', async () => {
     const room = new Room()
     vi.spyOn(room, 'connect').mockResolvedValue(undefined)

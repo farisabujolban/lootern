@@ -74,7 +74,12 @@ function edit(text: string) {
 beforeEach(() => {
     sessionStorage.clear()
     fetchMock.mockReset()
-    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('fetch', (path: string, options?: RequestInit) => {
+        if (path === '/api/voice' && (options?.method ?? 'GET') === 'GET')
+            return Promise.resolve(Response.json({ enabled: false }))
+
+        return fetchMock(path, options)
+    })
 })
 
 test('restores only the server snapshot after same-tab refresh', async () => {
