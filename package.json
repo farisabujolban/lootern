@@ -65,7 +65,7 @@
     "@puppeteer/browsers": "3.2.6",
     "eslint": "9.39.5",
     "globals": "17.13.0",
-    "knip": "6.41.0",
+    "knip": "6.55.0",
     "openapi-typescript": "7.13.0",
     "oxlint": "1.90.0",
     "prettier": "3.9.10",
