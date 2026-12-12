@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { EditorView } from '@codemirror/view'
 import {
     useEffect,
     useEffectEvent,
@@ -64,6 +65,7 @@ export default function App({
     createVoiceRoom?: () => Room
 }) {
     const [message, setMessage] = useState('')
+    const editorRef = useRef<EditorView>(null)
     const [turns, setTurns] = useState<Turn[]>([])
     const [activeQuestion, setActiveQuestion] = useState<Question | null>(null)
     const [error, setError] = useState('')
@@ -140,7 +142,8 @@ export default function App({
 
         if (attempt?.status === 'completed' && reconcileTerminal) {
             setActiveQuestion(null)
-            setMessage('')
+
+            if (!preserveDraft) setMessage('')
             submission.current = undefined
             sessionStorage.removeItem(
                 `lootern-chat-submission:${snapshot.conversation_id}`,
@@ -412,6 +415,7 @@ export default function App({
         if (
             !handle ||
             message.length > 0 ||
+            !!editorRef.current?.state.doc.length ||
             sending.current ||
             resetting.current ||
             submission.current ||
@@ -865,6 +869,7 @@ export default function App({
                 </Button>
             )}
             <QuestionForm
+                editorRef={editorRef}
                 handsFree={
                     voice.enabled && handle ? (
                         <Button

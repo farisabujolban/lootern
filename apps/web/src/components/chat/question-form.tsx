@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
-import type { FormEventHandler, ReactNode } from 'react'
+import { useCallback, useState } from 'react'
+import type { FormEventHandler, ReactNode, RefObject } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { safePrefix } from '@/lib/editor/input-extensions'
 import { VoiceIcon } from './voice-icon'
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/input-group'
 
 type QuestionFormProps = {
+    editorRef: RefObject<EditorView | null>
     message: string
     context?: string
     pending: boolean
@@ -25,6 +26,7 @@ type QuestionFormProps = {
 }
 
 export function QuestionForm({
+    editorRef,
     message,
     context = 'Each question is independent.',
     pending,
@@ -41,16 +43,17 @@ export function QuestionForm({
     const [grammarControls, setGrammarControls] =
         useState<HTMLDivElement | null>(null)
 
-    const editor = useRef<EditorView>(null)
-
-    const onEditor = useCallback((view: EditorView | null) => {
-        editor.current = view
-    }, [])
+    const onEditor = useCallback(
+        (view: EditorView | null) => {
+            editorRef.current = view
+        },
+        [editorRef],
+    )
 
     const sendBlocked = blocked || !!dictation
 
     function insertTranscript(transcript: string) {
-        const view = editor.current
+        const view = editorRef.current
 
         if (!view || view.state.readOnly) return
         const { head } = view.state.selection.main

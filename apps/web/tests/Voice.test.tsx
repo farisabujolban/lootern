@@ -9,6 +9,17 @@ import App from '../src/App'
 import type { Snapshot } from '../src/api'
 import { completed, handle } from './clarification-fixtures'
 
+function workerEvent(room: Room, event: Record<string, string>) {
+    room.emit(
+        RoomEvent.DataReceived,
+        new TextEncoder().encode(JSON.stringify(event)),
+        // SAFETY: The data handler reads only the participant identity.
+        { identity: 'worker' } as RemoteParticipant,
+        undefined,
+        'lootern.voice',
+    )
+}
+
 test('voice starts only with an empty composer and stops without clearing the chat', async () => {
     const room = new Room()
     vi.spyOn(room, 'connect').mockResolvedValue(undefined)
@@ -20,9 +31,12 @@ test('voice starts only with an empty composer and stops without clearing the ch
         .spyOn(room.localParticipant, 'setMicrophoneEnabled')
         .mockResolvedValue(undefined)
 
+    vi.spyOn(room.localParticipant, 'publishData').mockResolvedValue(undefined)
+
     sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
     const conversation = `/api/conversations/${handle.conversation_id}`
-    const snapshot = completed()
+
+    let snapshot = completed()
 
     const fetchMock = vi.fn<typeof fetch>().mockImplementation((path) => {
         switch (path) {
@@ -62,6 +76,15 @@ test('voice starts only with an empty composer and stops without clearing the ch
         )
     }
 
+    expect(start).toBeEnabled()
+    act(() => {
+        editor.dispatch({ changes: { from: 0, insert: 'a' } })
+        // The document changed, but React has not committed the button state.
+        expect(start).toBeEnabled()
+        start.click()
+    })
+    expect(screen.queryByRole('button', { name: 'Stop voice' })).toBeNull()
+
     for (const draft of ['Unsent question', '   ']) {
         edit(draft)
         expect(start).toBeDisabled()
@@ -83,17 +106,48 @@ test('voice starts only with an empty composer and stops without clearing the ch
     )
 
     edit('Draft while voice is active')
+
+    const [turn] = snapshot.turns
+
+    const voiceTurn = {
+        ...turn,
+        submission_id: 'voice-turn',
+        message: 'Recommend a game',
+        answer: 'Voice reply.',
+        revision: snapshot.revision + 1,
+    }
+
+    act(() =>
+        workerEvent(room, {
+            kind: 'transcript',
+            submission_id: voiceTurn.submission_id,
+            text: voiceTurn.message,
+        }),
+    )
+    expect(screen.getByRole('button', { name: 'Working…' })).toBeDisabled()
+
+    snapshot = {
+        ...snapshot,
+        revision: voiceTurn.revision,
+        attempt: {
+            ...snapshot.attempt!,
+            submission_id: voiceTurn.submission_id,
+            message: voiceTurn.message,
+        },
+        turns: [turn, voiceTurn],
+    }
+
     const stop = screen.getByRole('button', { name: 'Stop voice' })
     expect(stop).toBeEnabled()
     await user.click(stop)
 
+    expect(await screen.findByText(voiceTurn.answer)).toBeVisible()
     expect(disconnect).toHaveBeenCalledOnce()
     expect(screen.getByRole('button', { name: 'Start voice' })).toBeDisabled()
     expect(editor.state.doc.toString()).toBe('Draft while voice is active')
     expect(sessionStorage.getItem('lootern-conversation')).toBe(
         JSON.stringify(handle),
     )
-    const [turn] = snapshot.turns
     expect(screen.getByText(turn.message)).toBeVisible()
     expect(screen.getByText(turn.answer)).toBeVisible()
 })
@@ -167,17 +221,6 @@ test('a transcript acknowledgment timeout reopens the composer while voice keeps
 
     vi.stubGlobal('fetch', fetchMock)
 
-    function workerEvent(event: Record<string, string>) {
-        room.emit(
-            RoomEvent.DataReceived,
-            new TextEncoder().encode(JSON.stringify(event)),
-            // SAFETY: The data handler reads only the participant identity.
-            { identity: 'worker' } as RemoteParticipant,
-            undefined,
-            'lootern.voice',
-        )
-    }
-
     const user = userEvent.setup()
     render(<App createVoiceRoom={() => room} />)
     await user.click(await screen.findByRole('button', { name: 'Start voice' }))
@@ -185,9 +228,9 @@ test('a transcript acknowledgment timeout reopens the composer while voice keeps
         expect(room.listenerCount(RoomEvent.DataReceived)).toBe(1),
     )
     act(() => {
-        workerEvent({ kind: 'listening' })
-        workerEvent({ kind: 'transcribing' })
-        workerEvent({
+        workerEvent(room, { kind: 'listening' })
+        workerEvent(room, { kind: 'transcribing' })
+        workerEvent(room, {
             kind: 'transcript',
             submission_id: 'voice-turn',
             text: 'Compare games',
@@ -199,13 +242,13 @@ test('a transcript acknowledgment timeout reopens the composer while voice keeps
     expect(publishData).toHaveBeenCalledOnce()
 
     act(() => {
-        workerEvent({
+        workerEvent(room, {
             kind: 'settled',
             submission_id: 'voice-turn',
             message:
                 'The voice question timed out before it could be sent. Try again or type your question.',
         })
-        workerEvent({ kind: 'listening' })
+        workerEvent(room, { kind: 'listening' })
     })
 
     expect(
