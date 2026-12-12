@@ -1,5 +1,12 @@
 import { z } from 'zod'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import type { EditorView } from '@codemirror/view'
+import {
+    useEffect,
+    useEffectEvent,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
 import {
     sendMessage,
     createConversation,
@@ -8,8 +15,11 @@ import {
     RequestError,
 } from './api'
 import type { ChatResponse, Handle, Snapshot, PendingSubmission } from './api'
+import type { Room } from 'livekit-client'
 import { ClarificationFlow } from '@/components/chat/clarification-flow'
 import { QuestionForm } from '@/components/chat/question-form'
+import { useVoice } from './voice'
+import { VoiceIcon } from '@/components/chat/voice-icon'
 import { Answer } from '@/components/chat/answer'
 import { CopyMessage } from '@/components/chat/copy-message'
 import { DataNotes } from '@/components/chat/data-notes'
@@ -49,12 +59,23 @@ function UserMessage({ text, sentAt }: { text: string; sentAt: string }) {
     )
 }
 
-export default function App() {
+export default function App({
+    createVoiceRoom,
+}: {
+    createVoiceRoom?: () => Room
+}) {
     const [message, setMessage] = useState('')
+    const editorRef = useRef<EditorView>(null)
     const [turns, setTurns] = useState<Turn[]>([])
     const [activeQuestion, setActiveQuestion] = useState<Question | null>(null)
     const [error, setError] = useState('')
     const [pending, setPending] = useState(false)
+    const voice = useVoice(createVoiceRoom)
+    const voiceSubmission = useRef<string | null>(null)
+    const voiceTurn = useRef<string | null>(null)
+    const voiceSync = useRef<symbol | null>(null)
+    const resolveVoiceReconciliation = useRef<(() => void) | null>(null)
+    const [voiceRefreshNeeded, setVoiceRefreshNeeded] = useState(false)
 
     const [mode, setMode] = useState<
         'loading' | 'memory' | 'independent' | 'unavailable'
@@ -74,9 +95,35 @@ export default function App() {
     const initializing = useRef(false)
     const focusOnReady = useRef(false)
 
-    function restore(snapshot: Snapshot) {
+    const currentVoice = useRef({ revision: 0, blocked: true })
+
+    const awaitingClarification =
+        snapshot?.attempt?.status === 'awaiting_clarification'
+
+    const running = snapshot?.attempt?.status === 'running'
+    useLayoutEffect(() => {
+        currentVoice.current = {
+            revision,
+            blocked:
+                pending ||
+                running ||
+                awaitingClarification ||
+                voiceRefreshNeeded,
+        }
+    })
+
+    useEffect(() => {
+        if (pending || voiceTurn.current) return
+        const resolve = resolveVoiceReconciliation.current
+        resolveVoiceReconciliation.current = null
+        resolve?.()
+    })
+
+    function restore(snapshot: Snapshot, preserveDraft = false) {
         setSnapshot(snapshot)
         const attempt = snapshot.attempt
+        preserveDraft ||=
+            !!attempt && attempt.submission_id === voiceSubmission.current
 
         const ownsDraft =
             !draftOwner.current || draftOwner.current === attempt?.submission_id
@@ -91,12 +138,12 @@ export default function App() {
             ownsDraft &&
             reconciledTerminal.current !== attempt.submission_id
 
-        if (active) {
+        if (active && !preserveDraft) {
             draftOwner.current = attempt.submission_id
             setMessage('')
         }
 
-        if (reconcileTerminal) {
+        if (reconcileTerminal && !preserveDraft) {
             draftOwner.current = attempt.submission_id
             reconciledTerminal.current = attempt.submission_id
             focusOnReady.current = true
@@ -104,7 +151,8 @@ export default function App() {
 
         if (attempt?.status === 'completed' && reconcileTerminal) {
             setActiveQuestion(null)
-            setMessage('')
+
+            if (!preserveDraft) setMessage('')
             submission.current = undefined
             sessionStorage.removeItem(
                 `lootern-chat-submission:${snapshot.conversation_id}`,
@@ -113,7 +161,7 @@ export default function App() {
 
         if (
             attempt &&
-            (active || reconcileTerminal) &&
+            (active || reconcileTerminal || preserveDraft) &&
             !snapshot.turns.some(
                 (turn) => turn.submission_id === attempt.submission_id,
             )
@@ -129,6 +177,7 @@ export default function App() {
             )
 
             if (
+                !preserveDraft &&
                 attempt.status !== 'running' &&
                 attempt.status !== 'awaiting_clarification'
             ) {
@@ -140,6 +189,8 @@ export default function App() {
             }
         }
 
+        if (preserveDraft && attempt?.status === 'completed')
+            setActiveQuestion(null)
         setRevision(snapshot.revision)
         setTruncated(snapshot.context_truncated)
         setTurns(
@@ -269,12 +320,23 @@ export default function App() {
         }
     }, [pending, mode, snapshot?.attempt?.status])
 
-    async function reset() {
-        if (sending.current || resetting.current) return
+    async function reset(preserveDraft = false) {
+        if (
+            sending.current ||
+            resetting.current ||
+            voiceTurn.current ||
+            voice.releaseState
+        )
+            return
         resetting.current = true
         setPending(true)
 
         try {
+            const stopped = voice.stop()
+
+            if (stopped && !(await stopped)) return
+            voiceSubmission.current = null
+            setVoiceRefreshNeeded(false)
             const previousHandle = handle ?? readSavedHandle()
 
             if (previousHandle) {
@@ -308,7 +370,8 @@ export default function App() {
             submission.current = undefined
             draftOwner.current = undefined
             reconciledTerminal.current = undefined
-            setMessage('')
+
+            if (!preserveDraft) setMessage('')
             await initialize()
         } catch (failure) {
             setError(
@@ -320,10 +383,127 @@ export default function App() {
         }
     }
 
+    async function syncVoice(
+        conversation: Handle,
+        id: string | null,
+        errorMessage?: string,
+    ) {
+        const sync = Symbol()
+        voiceSync.current = sync
+
+        try {
+            let next = await getConversation(conversation)
+
+            if (voiceSync.current !== sync) return
+
+            // On disconnect, the API still owns cancellation and can briefly report running.
+            if (
+                id &&
+                next.attempt?.submission_id === id &&
+                next.attempt.status === 'running'
+            ) {
+                await new Promise((resolve) => setTimeout(resolve, 700))
+
+                if (voiceSync.current !== sync) return
+                next = await getConversation(conversation)
+
+                if (voiceSync.current !== sync) return
+            }
+
+            setActiveQuestion(null)
+            restore(next, true)
+            setVoiceRefreshNeeded(next.attempt?.status === 'running')
+
+            if (next.attempt?.status === 'awaiting_clarification')
+                void voice.stop()
+
+            if (
+                errorMessage &&
+                !next.turns.some((turn) => turn.submission_id === id)
+            )
+                setError(errorMessage)
+        } catch {
+            if (voiceSync.current !== sync) return
+            setVoiceRefreshNeeded(true)
+            setError(
+                'Could not refresh the voice question. Reconnect to the chat to see its status.',
+            )
+        } finally {
+            if (voiceSync.current === sync) {
+                voiceSync.current = null
+                voiceTurn.current = null
+                setPending(false)
+            }
+        }
+    }
+
+    function toggleVoice() {
+        if (voice.status || voice.releaseState === 'failed') {
+            void voice.stop()
+
+            return
+        }
+
+        if (
+            !handle ||
+            message.length > 0 ||
+            !!editorRef.current?.state.doc.length ||
+            sending.current ||
+            resetting.current ||
+            submission.current ||
+            voice.releaseState ||
+            currentVoice.current.blocked
+        )
+            return
+        void voice.handsFree(handle, {
+            transcript: (id, text) => {
+                if (
+                    voiceTurn.current ||
+                    sending.current ||
+                    resetting.current ||
+                    submission.current ||
+                    currentVoice.current.blocked
+                )
+                    return null
+                voiceSubmission.current = id
+                voiceTurn.current = id
+                setActiveQuestion({
+                    id,
+                    text,
+                    sentAt: new Date().toISOString(),
+                })
+                setError('')
+                setPending(true)
+
+                return currentVoice.current.revision
+            },
+            settled: (message) =>
+                new Promise<void>((resolve) => {
+                    // Release any queued transcript after the snapshot commits.
+                    resolveVoiceReconciliation.current = resolve
+                    void syncVoice(handle, voiceTurn.current, message)
+                }),
+            expired: (message) => {
+                // An in-flight refresh for this handle can still settle after release.
+                voiceSync.current = null
+                voiceSubmission.current = null
+                voiceTurn.current = null
+                setVoiceRefreshNeeded(false)
+                setActiveQuestion(null)
+                setSnapshot(undefined)
+                setPending(false)
+                initializationFailed(new Error(message))
+            },
+        })
+    }
+
     async function submit(text: string) {
         if (
             sending.current ||
             resetting.current ||
+            voiceTurn.current ||
+            voice.releaseState ||
+            voiceRefreshNeeded ||
             pending ||
             (mode !== 'memory' && mode !== 'independent') ||
             snapshot?.attempt?.status === 'awaiting_clarification' ||
@@ -333,6 +513,14 @@ export default function App() {
         )
             return
         sending.current = true
+        const stopped = voice.stop()
+
+        if (stopped && !(await stopped)) {
+            sending.current = false
+
+            return
+        }
+
         const unresolved = submission.current
 
         if (unresolved && unresolved.message !== text.trim()) {
@@ -531,7 +719,7 @@ export default function App() {
             {mode === 'memory' && (
                 <Button
                     variant="outline"
-                    disabled={pending}
+                    disabled={pending || !!voice.releaseState}
                     onClick={() => void reset()}
                 >
                     Reset chat
@@ -543,7 +731,7 @@ export default function App() {
                         This chat may have expired or been lost when the server
                         restarted.
                     </p>
-                    <Button onClick={() => void reset()}>
+                    <Button onClick={() => void reset(true)}>
                         Start a new chat
                     </Button>
                     <Button variant="outline" onClick={() => void initialize()}>
@@ -589,6 +777,47 @@ export default function App() {
                                             <Answer
                                                 result={turn.result}
                                                 timestamp={turn.answeredAt}
+                                                readAloud={
+                                                    voice.enabled ? (
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            aria-label={
+                                                                voice.reading ===
+                                                                turn.id
+                                                                    ? 'Stop reading reply'
+                                                                    : 'Read reply aloud'
+                                                            }
+                                                            title={
+                                                                voice.reading ===
+                                                                turn.id
+                                                                    ? 'Stop reading reply'
+                                                                    : 'Read reply aloud'
+                                                            }
+                                                            disabled={
+                                                                pending ||
+                                                                !!voice.releaseState
+                                                            }
+                                                            onClick={() =>
+                                                                void voice.read(
+                                                                    turn.id,
+                                                                    turn.result
+                                                                        .answer,
+                                                                )
+                                                            }
+                                                        >
+                                                            <VoiceIcon
+                                                                kind={
+                                                                    voice.reading ===
+                                                                    turn.id
+                                                                        ? 'stop'
+                                                                        : 'speaker'
+                                                                }
+                                                            />
+                                                        </Button>
+                                                    ) : undefined
+                                                }
                                             />
                                         </MessageContent>
                                     </Message>
@@ -660,6 +889,8 @@ export default function App() {
                         className="shrink-0 cursor-pointer"
                         disabled={
                             pending ||
+                            !!voice.releaseState ||
+                            voiceRefreshNeeded ||
                             mode === 'loading' ||
                             mode === 'unavailable'
                         }
@@ -673,12 +904,85 @@ export default function App() {
                     </Button>
                 </div>
             )}
+            {(voice.status ||
+                voice.dictation ||
+                voice.releaseState === 'stopping') && (
+                <p role="status" className="mb-2 text-sm text-muted-foreground">
+                    {voice.releaseState === 'stopping'
+                        ? 'Stopping voice…'
+                        : (voice.dictation ?? voice.status)}
+                </p>
+            )}
+            {voice.releaseState === 'failed' && (
+                <p role="alert" className="mb-2 text-sm">
+                    Could not stop the voice session. Retry stopping voice to
+                    continue.
+                </p>
+            )}
+            {voice.error && (
+                <p role="alert" className="mb-2 text-sm">
+                    {voice.error}
+                </p>
+            )}
+            {voiceRefreshNeeded && handle && (
+                <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pending || !!voice.releaseState}
+                    onClick={() => {
+                        setPending(true)
+                        setError('')
+                        void syncVoice(handle, voiceSubmission.current)
+                    }}
+                >
+                    Refresh conversation
+                </Button>
+            )}
             <QuestionForm
+                editorRef={editorRef}
+                handsFree={
+                    voice.enabled && mode === 'memory' && handle ? (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-pressed={!!voice.status}
+                            disabled={
+                                voice.releaseState === 'stopping' ||
+                                (!voice.status &&
+                                    !voice.releaseState &&
+                                    (message.length > 0 ||
+                                        pending ||
+                                        running ||
+                                        awaitingClarification ||
+                                        voiceRefreshNeeded))
+                            }
+                            onClick={toggleVoice}
+                        >
+                            {voice.releaseState === 'failed'
+                                ? 'Retry stopping voice'
+                                : voice.releaseState === 'stopping'
+                                  ? 'Stopping voice…'
+                                  : voice.status
+                                    ? 'Stop voice'
+                                    : 'Start voice'}
+                        </Button>
+                    ) : undefined
+                }
+                dictation={voice.dictation}
+                onDictate={
+                    voice.enabled
+                        ? (insert) => void voice.dictate(insert)
+                        : undefined
+                }
+                onCancelDictation={() => void voice.stop()}
                 message={message}
                 pending={pending}
                 disabled={
                     mode === 'loading' ||
                     mode === 'unavailable' ||
+                    !!voice.releaseState ||
+                    voiceRefreshNeeded ||
                     snapshot?.attempt?.status === 'running' ||
                     snapshot?.attempt?.status === 'awaiting_clarification'
                 }

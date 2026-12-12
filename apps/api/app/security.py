@@ -25,7 +25,7 @@ SECURITY_HEADERS = {
 }
 
 
-def application_page(path: Path) -> HTMLResponse:
+def application_page(path: Path, *, extra_policy: str = "") -> HTMLResponse:
     nonce = token_urlsafe(32)
     html = path.read_text(encoding="utf-8").replace(
         "</head>", f'<meta name="csp-nonce" content="{nonce}"></head>'
@@ -36,6 +36,7 @@ def application_page(path: Path) -> HTMLResponse:
             "style-src 'self'", f"style-src 'self' 'nonce-{nonce}'"
         )
         + "; worker-src 'self'"
+        + extra_policy
     )
     return HTMLResponse(
         html,

@@ -44,10 +44,15 @@ from .security import (
 )
 from .settings import ROOT, Settings
 from .table_attachments import TableAttachment
+from .voice import DICTATION_BYTES, Voice, VoiceSettings
 
 logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(message)s")
 logging.getLogger("app").setLevel(logging.INFO)
 logger = logging.getLogger(__name__)
+
+BYTES_PER_KIB = 1024
+DEFAULT_BODY_BYTES = 64 * BYTES_PER_KIB
+SPEECH_BODY_RECEIVE_SECONDS = 10.0
 
 
 CapabilityHeader = Annotated[
@@ -169,11 +174,16 @@ def register_error_handlers(app: FastAPI) -> None:
         )
 
 
+def client_peer(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 class RequestContext:
-    def __init__(self, app: ASGIApp, admission: Admission) -> None:
+    def __init__(self, app: ASGIApp, admission: Admission, voice: Voice) -> None:
         self.app = app
         self.admission = admission
         self.uploads = Admission(admission.settings.model_copy(update={"max_runs": 1}))
+        self.voice = voice
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -190,7 +200,7 @@ class RequestContext:
                     headers.setdefault(name, value)
                 headers.setdefault("X-Request-ID", request.state.request_id)
                 if request.url.path.startswith(
-                    ("/api/chat", "/api/conversations", "/api/documents")
+                    ("/api/chat", "/api/conversations", "/api/documents", "/api/voice")
                 ):
                     headers["Cache-Control"] = "no-store"
                 logger.info(
@@ -201,22 +211,48 @@ class RequestContext:
                 )
             await send(message)
 
+        path = request.url.path
         try:
-            if (
-                request.url.path.startswith(("/api/chat", "/api/conversations"))
-                or request.url.path == "/api/documents/upload"
-            ):
-                self.admission.check_rate(
-                    request.client.host if request.client else "unknown"
-                )
-            if request.url.path == "/api/documents/upload" and request.method == "POST":
+            self.check_rate(request, path)
+            if path == "/api/documents/upload" and request.method == "POST":
                 with self.uploads.run_slot():
                     await self.dispatch_upload(request, scope, receive, send_response)
+                return
+            if (
+                self.voice.settings.enabled
+                and request.method == "POST"
+                and path in {"/api/voice/dictate", "/api/voice/read"}
+            ):
+                # Hold admission before buffering audio or opening a speech connection.
+                with self.voice.proxy_slots.run_slot():
+                    await self.dispatch_body(
+                        request, scope, receive, send_response, speech_proxy=True
+                    )
                 return
         except AdmissionError as exc:
             await error_response(request, exc)(scope, receive, send_response)
         else:
             await self.dispatch_body(request, scope, receive, send_response)
+
+    def check_rate(self, request: Request, path: str) -> None:
+        if request.method == "GET" and path.startswith("/api/conversations/"):
+            identifier = path.removeprefix("/api/conversations/")
+            if identifier and "/" not in identifier:
+                # The snapshot route selects the quota after checking authorization.
+                return
+        release = (
+            request.method == "DELETE"
+            and path.startswith("/api/conversations/")
+            and "/voice/" in path
+        )
+        peer = client_peer(request)
+        if path == "/api/documents/upload":
+            self.admission.check_rate(peer)
+        elif not release and path.startswith(
+            ("/api/chat", "/api/conversations", "/api/voice/")
+        ):
+            session = self.voice.session(request.headers.get("Authorization"))
+            self.admission.check_rate(session.peer if session else peer)
 
     async def dispatch_upload(
         self, request: Request, scope: Scope, receive: Receive, send: Send
@@ -277,7 +313,13 @@ class RequestContext:
             await asyncio.gather(upload, watcher, return_exceptions=True)
 
     async def dispatch_body(
-        self, request: Request, scope: Scope, receive: Receive, send_response: Send
+        self,
+        request: Request,
+        scope: Scope,
+        receive: Receive,
+        send_response: Send,
+        *,
+        speech_proxy: bool = False,
     ) -> None:
         if request.method in {
             "POST",
@@ -286,18 +328,39 @@ class RequestContext:
         } and request.url.path.startswith("/api/"):
             chunks: list[bytes] = []
             size = 0
+            dictation = speech_proxy and request.url.path == "/api/voice/dictate"
+            limit = DICTATION_BYTES if dictation else DEFAULT_BODY_BYTES
+            expires = time.monotonic() + SPEECH_BODY_RECEIVE_SECONDS
             while True:
-                part = await receive()
+                if speech_proxy:
+                    try:
+                        part = await asyncio.wait_for(
+                            receive(), max(0, expires - time.monotonic())
+                        )
+                    except asyncio.TimeoutError:
+                        await error_response(
+                            request,
+                            AppError(
+                                "speech_upload_timeout",
+                                "Recording upload timed out."
+                                if dictation
+                                else "Read-aloud request upload timed out.",
+                                408,
+                            ),
+                        )(scope, receive, send_response)
+                        return
+                else:
+                    part = await receive()
                 if part["type"] == "http.disconnect":
                     return
                 chunk = part.get("body", b"")
                 size += len(chunk)
-                if size > 65536:
+                if size > limit:
                     await error_response(
                         request,
                         AppError(
                             "invalid_request",
-                            "Request body exceeds 64 KiB.",
+                            f"Request body exceeds {limit // BYTES_PER_KIB} KiB.",
                             422,
                             False,
                         ),
@@ -334,6 +397,7 @@ def create_app(
     clock: Callable[[], float] = time.monotonic,
     memory_enabled: bool | None = None,
     memory_limits: MemoryLimits = DEFAULT_LIMITS,
+    voice_settings: VoiceSettings | None = None,
 ) -> FastAPI:
     dist = web_dist or ROOT / "apps" / "web" / "dist"
 
@@ -352,13 +416,19 @@ def create_app(
     admission = Admission(admission_settings or AdmissionSettings(), clock)
     app.state.admission = admission
 
-    app.add_middleware(RequestContext, admission=admission)
+    if voice_settings is None:
+        voice_settings = (
+            VoiceSettings() if service is None else VoiceSettings.model_construct()
+        )
+    voice = Voice(voice_settings)
+    app.add_middleware(RequestContext, admission=admission, voice=voice)
 
     register_error_handlers(app)
     if enable_docs:
         register_documentation(app)
 
-    register_chat_routes(app, admission, conversations)
+    register_chat_routes(app, admission, conversations, voice)
+    voice.register(app, conversations)
     register_conversation_routes(app, conversations, admission)
     register_document_routes(app)
 
@@ -380,7 +450,7 @@ def create_app(
                 },
                 status_code=503,
             )
-        return application_page(dist / "index.html")
+        return application_page(dist / "index.html", extra_policy=voice.csp())
 
     if (dist / "assets").is_dir():
         app.mount("/assets", GrammarAssets(directory=dist / "assets"), name="assets")
@@ -398,7 +468,7 @@ def require_memory(app: FastAPI) -> None:
 
 
 def register_chat_routes(
-    app: FastAPI, admission: Admission, conversations: Conversations
+    app: FastAPI, admission: Admission, conversations: Conversations, voice: Voice
 ) -> None:
     @app.post(
         "/api/chat",
@@ -471,7 +541,10 @@ def register_chat_routes(
 
         if isinstance(body, ConversationChatRequest):
             require_memory(app)
-            entry = await conversations.authorize(body.conversation_id, authorization)
+            entry = await conversations.authorize(
+                body.conversation_id,
+                voice.chat_authorization(body.conversation_id, authorization),
+            )
             result = conversations.reserve(
                 entry,
                 body.submission_id,
@@ -551,6 +624,35 @@ def analytical_turn(
     return None
 
 
+def register_snapshot_route(
+    app: FastAPI,
+    conversations: Conversations,
+    admission: Admission,
+    responses: dict[int | str, dict[str, Any]],
+) -> None:
+    snapshot_admission = Admission(admission.settings, admission.clock)
+    app.state.snapshot_admission = snapshot_admission
+
+    @app.get(
+        "/api/conversations/{identifier}",
+        operation_id="getConversation",
+        response_model=ConversationSnapshot,
+        responses=responses,
+    )
+    async def get_conversation(
+        identifier: str, request: Request, authorization: CapabilityHeader = None
+    ) -> ConversationSnapshot:
+        peer = client_peer(request)
+        try:
+            require_memory(app)
+            entry = await conversations.authorize(identifier, authorization)
+        except AppError:
+            admission.check_rate(peer)
+            raise
+        snapshot_admission.check_rate(peer)
+        return conversations.snapshot(identifier, entry)
+
+
 def register_conversation_routes(
     app: FastAPI, conversations: Conversations, admission: Admission
 ) -> None:
@@ -569,18 +671,7 @@ def register_conversation_routes(
         require_memory(app)
         return await conversations.create()
 
-    @app.get(
-        "/api/conversations/{identifier}",
-        operation_id="getConversation",
-        response_model=ConversationSnapshot,
-        responses=conversation_errors,
-    )
-    async def get_conversation(
-        identifier: str, authorization: CapabilityHeader = None
-    ) -> ConversationSnapshot:
-        require_memory(app)
-        entry = await conversations.authorize(identifier, authorization)
-        return conversations.snapshot(identifier, entry)
+    register_snapshot_route(app, conversations, admission, conversation_errors)
 
     @app.post(
         "/api/conversations/{identifier}/clarification/answers",

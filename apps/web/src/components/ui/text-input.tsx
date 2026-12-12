@@ -42,6 +42,7 @@ type TextInputProps = {
     mode?: InputMode
     grammar?: GrammarSettings
     cspNonce?: string
+    onEditor?: (view: EditorView | null) => void
     /** Optional host footer slot. Without it, controls appear below the editor. */
     grammarControlsContainer?: HTMLElement | null
 } & (
@@ -274,6 +275,15 @@ export function TextInput(props: TextInputProps) {
             view.destroy()
         }
     }, [showReview])
+    useEffect(() => {
+        const view = instance.current?.view
+        const onEditor = props.onEditor
+
+        if (!view || !onEditor) return
+        onEditor(view)
+
+        return () => onEditor(null)
+    }, [props.onEditor])
     useEffect(() => {
         const current = instance.current
 

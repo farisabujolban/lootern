@@ -1,0 +1,79 @@
+services:
+  app:
+    environment:
+      LOOTERN_VOICE_ENABLED: ${LOOTERN_VOICE_ENABLED:-false}
+      LOOTERN_VOICE_LIVEKIT_URL: ${LOOTERN_VOICE_COMPOSE_LIVEKIT_URL:-http://livekit:7880}
+      LOOTERN_VOICE_PUBLIC_URL: ${LOOTERN_VOICE_PUBLIC_URL:-ws://127.0.0.1:7880}
+      LOOTERN_VOICE_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LOOTERN_VOICE_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      LOOTERN_VOICE_SPEECH_URL: http://speech:8091
+      LOOTERN_VOICE_MAX_SESSIONS: ${LOOTERN_VOICE_MAX_SESSIONS:-2}
+    depends_on:
+      voice-agent:
+        condition: service_healthy
+
+  livekit:
+    profiles: [voice-local]
+    image: livekit/livekit-server:v1.13.11
+    restart: unless-stopped
+    command: ["--dev", "--bind", "0.0.0.0", "--node-ip", "127.0.0.1"]
+    environment:
+      LIVEKIT_CONFIG: |
+        rtc:
+          advertise_internal_ip: true
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "127.0.0.1:7881:7881"
+      - "127.0.0.1:7882:7882/udp"
+
+  speech:
+    profiles: [voice]
+    image: lootern-voice:local
+    build: ./apps/voice
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8091:8091"
+    mem_limit: 1792m
+    memswap_limit: 1792m
+    cpus: 2.0
+    environment:
+      LOOTERN_WHISPER_MODEL: /models/${LOOTERN_WHISPER_DIRECTORY:-whisper-small}
+      LOOTERN_KOKORO_MODEL: /models/kokoro-v1.0.int8.onnx
+      LOOTERN_KOKORO_VOICES: /models/voices-v1.0.bin
+      LOOTERN_SPEECH_CPU_THREADS: ${LOOTERN_SPEECH_CPU_THREADS:-1}
+      LOOTERN_KOKORO_VOICE: ${LOOTERN_KOKORO_VOICE:-af_heart}
+    volumes:
+      - ${LOOTERN_VOICE_MODEL_DIRECTORY:?Set the host speech model directory}:/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  voice-agent:
+    profiles: [voice]
+    image: lootern-voice:local
+    restart: unless-stopped
+    command: ["python", "agent.py", "start"]
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1.0
+    environment:
+      LIVEKIT_URL: ${LOOTERN_VOICE_COMPOSE_LIVEKIT_URL:-http://livekit:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      LOOTERN_CHAT_URL: ${LOOTERN_VOICE_COMPOSE_CHAT_URL:-http://app:8000}
+      LOOTERN_VOICE_SPEECH_URL: http://speech:8091
+    depends_on:
+      speech:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+        required: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s

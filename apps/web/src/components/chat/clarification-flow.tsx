@@ -685,7 +685,18 @@ export function ClarificationFlow({
 
         return () => window.clearTimeout(timer)
     }, [expiresAt, working, checking, loaded.error])
-    const terminal = snapshot.attempt?.status
+
+    const attempt = snapshot.attempt
+    const terminal = attempt?.status
+
+    const failedContinuation =
+        attempt?.status === 'failed' &&
+        snapshot.outcomes?.some(
+            (outcome) =>
+                outcome.attempt_id === attempt.attempt_id &&
+                outcome.operation === 'answer' &&
+                outcome.status === 'failed',
+        )
 
     const accepted = saved.controls.filter(
         (
@@ -755,7 +766,7 @@ export function ClarificationFlow({
                     The clarification expired. Send your request again.
                 </p>
             )}
-            {terminal === 'failed' && (
+            {failedContinuation && (
                 <p role="status">
                     The continuation failed. Send your request again.
                 </p>

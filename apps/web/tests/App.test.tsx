@@ -31,8 +31,11 @@ const answer = {
 beforeEach(() => {
     fetchMock.mockReset()
     sessionStorage.clear()
-    vi.stubGlobal('fetch', (path: string, options?: RequestInit) =>
-        path === '/api/conversations'
+    vi.stubGlobal('fetch', (path: string, options?: RequestInit) => {
+        if (path === '/api/voice' && (options?.method ?? 'GET') === 'GET')
+            return Promise.resolve(Response.json({ enabled: false }))
+
+        return path === '/api/conversations'
             ? Promise.resolve(
                   Response.json(
                       {
@@ -46,8 +49,8 @@ beforeEach(() => {
                       { status: 503 },
                   ),
               )
-            : fetchMock(path, options),
-    )
+            : fetchMock(path, options)
+    })
 })
 
 test.each(['', '   '])(

@@ -331,6 +331,9 @@ queries remain unimplemented; current application setup follows below.
 
 ## Application setup
 
+See [Voice in Lootern chat](docs/design/voice.md) for LiveKit setup, local speech
+inference, dictation, and reply playback.
+
 The root `.node-version` and `.nvmrc` both pin Node 22.23.4. With nvm, run
 `nvm install` once and `nvm use` when entering the checkout, or configure
 [nvm automatic directory switching](https://github.com/nvm-sh/nvm#zsh) in your
@@ -520,6 +523,10 @@ development. The API development task receives shell overrides; the Compose
 values when adding the examples.
 
 Every attempted chat POST counts, including malformed input and failed runs.
+Typed and spoken submissions share the browser IP's request budget. Authorized
+conversation snapshot reads have a separate per-IP budget with the same request,
+window, and client-key limits. Snapshot attempts without a valid conversation
+capability draw from the shared request budget.
 Rate or concurrent-run exhaustion returns 429; new clients receive 503 when
 the client table is full. The UI retains the question for manual retry. The
 [admission design](docs/design/chat-application.md#implemented-chat-request-admission)
@@ -736,14 +743,15 @@ made in GitHub or dependency-bot branches. For those PRs, check out the branch
 and run the suite before merging. If checks must be bypassed, document the
 skipped checks, reason, and alternative verification in the PR description.
 
-CI runs one `lint-and-test` job for Ruff lint/format and backend unit tests on
+CI runs `lint-and-test` for Ruff lint/format and backend unit tests on
 pull requests targeting `main` or manual dispatch. It installs locked Python
 dependencies and the web workspace's runtime dependencies with pinned Node and
 pnpm so backend contract tests can invoke the real frontend parsers. The web
 install skips development dependencies and lifecycle scripts. Tests use provider
-substitutes, without PostgreSQL or Docker.
-There is no push trigger; superseded runs are cancelled and each job has a
-three-minute timeout. CI does not replace the full local suite. Installed hooks
+substitutes, without PostgreSQL or Docker. The `voice-test` job installs
+dependencies from `apps/voice/uv.lock` and runs the worker and speech unit tests.
+There is no push trigger and superseded runs are cancelled.
+CI does not replace the full local suite. Installed hooks
 and passing CI do not establish remote merge enforcement; see
 [dependency updates and pull requests](#dependency-updates-and-pull-requests).
 
@@ -900,18 +908,19 @@ No false-positive exceptions or historical baselines are currently needed.
 Review any future exception narrowly against a specific synthetic finding;
 do not exclude whole source or test directories to hide findings.
 
-The API's `audit:python` wrapper runs pip-audit 2.10.0 against a temporary,
+The API's `audit:python` wrapper runs pip-audit 2.10.1 against separate temporary,
 hashed `uv export --locked --all-extras --all-groups --no-emit-project`
-requirements file. This covers locked runtime dependencies, all development
-groups including the auditor, and optional analysis dependencies. It evaluates
+requirements files for `uv.lock` and `apps/voice/uv.lock`. This covers locked
+runtime dependencies, all development groups including the auditor, and optional
+analysis dependencies. It evaluates
 environment markers for the running Python and platform, which the command
 prints. The pre-push audit uses the local Python and platform. A single run
 does not audit versions selected only by other Python/platform markers. The export retains their pins
 for runs on those environments. It audits dependencies without installing
-the optional analysis extra, resolving new versions, or changing `uv.lock`.
+the optional analysis extra, resolving new versions, or changing either lockfile.
 
 The audit queries PyPI advisories with strict collection and a fresh temporary
-HTTP cache on every invocation. Findings, export errors, and scanner/network
+HTTP cache for each lockfile. Findings, export errors, and scanner/network
 failures return a failing status. There are no ignored vulnerabilities or
 automatic fixes. The pre-push audit requires network access. A service outage
 or collection failure blocks the push rather than counting as a clean result.
