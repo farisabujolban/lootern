@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TypeVar
+from typing import Annotated, TypeVar
 
 import av
 import ctranslate2
@@ -19,7 +19,7 @@ import numpy as np
 import onnxruntime as ort
 from anyio import to_thread
 from espeakng_loader import get_data_path
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from faster_whisper import WhisperModel
 from kokoro_onnx import Kokoro
@@ -222,28 +222,33 @@ async def audio_chunks(models: Models, text: str) -> AsyncIterator[bytes]:
             limit = 220
 
 
-@app.post("/speak")
-async def speak(request: Request, stream: bool = False) -> Response:
+async def admit_speech(request: Request) -> AsyncIterator[Models]:
     models: Models = request.app.state.models
     async with models.slot():
-        data = await bounded_body(request, 48_000)
-        try:
-            text = readable_text(data.decode())
-        except UnicodeError as exc:
-            raise HTTPException(422, "Invalid text") from exc
-        if not text:
-            raise HTTPException(422, "No readable text")
-        if not stream:
-            output = io.BytesIO()
-            with wave.open(output, "wb") as wav:
-                wav.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
-                async for pcm in audio_chunks(models, text):
-                    wav.writeframesraw(pcm)
-            return Response(output.getvalue(), media_type="audio/wav")
+        yield models
 
-    async def generate() -> AsyncIterator[bytes]:
-        async with models.slot():
-            async for pcm in audio_chunks(models, text):
-                yield pcm
 
-    return StreamingResponse(generate(), media_type="application/octet-stream")
+@app.post("/speak")
+async def speak(
+    request: Request,
+    models: Annotated[Models, Depends(admit_speech, scope="request")],
+    stream: bool = False,
+) -> Response:
+    data = await bounded_body(request, 48_000)
+    try:
+        text = readable_text(data.decode())
+    except UnicodeError as exc:
+        raise HTTPException(422, "Invalid text") from exc
+    if not text:
+        raise HTTPException(422, "No readable text")
+
+    chunks = audio_chunks(models, text)
+    if stream:
+        return StreamingResponse(chunks, media_type="application/octet-stream")
+
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
+        async for pcm in chunks:
+            wav.writeframesraw(pcm)
+    return Response(output.getvalue(), media_type="audio/wav")
