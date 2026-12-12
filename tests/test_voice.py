@@ -34,12 +34,13 @@ SETTINGS = VoiceSettings.model_construct(
     ],
 )
 def test_voice_normalizes_browser_origins(public_url, origin):
-    assert VoiceSettings(public_url=public_url).public_url == origin
+    assert VoiceSettings(enabled=True, public_url=public_url).public_url == origin
 
 
 @pytest.mark.parametrize(
     "public_url",
     [
+        "http://livekit.example",
         "wss://livekit.example:invalid",
         "wss://livekit.example:65536",
         "wss://livekit.example:0",
@@ -51,7 +52,7 @@ def test_voice_normalizes_browser_origins(public_url, origin):
 )
 def test_voice_rejects_invalid_browser_origins(public_url):
     with pytest.raises(ValidationError, match="Set a LiveKit WebSocket origin"):
-        VoiceSettings(public_url=public_url)
+        VoiceSettings(enabled=True, public_url=public_url)
 
 
 class Service:

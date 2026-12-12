@@ -277,6 +277,21 @@ def test_entry_points_without_credentials(
     assert "configuration_unavailable" in caplog.text
 
 
+def test_built_startup_ignores_invalid_public_url_when_voice_is_disabled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "index.html").write_text("<html>Fixture</html>")
+    monkeypatch.setenv("LOOTERN_READER_PASSWORD", "reader-secret")
+    monkeypatch.setenv("GOOGLE_API_KEY", "provider-secret")
+    monkeypatch.setenv("LOOTERN_VOICE_ENABLED", "false")
+    monkeypatch.setenv("LOOTERN_VOICE_PUBLIC_URL", "http://livekit.example")
+
+    with TestClient(create_app(web_dist=tmp_path, require_web_assets=True)) as client:
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ready"}
+
+
 def test_built_startup_requires_reader(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

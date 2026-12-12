@@ -1,7 +1,8 @@
 # Voice in Lootern chat
 
 Set `LOOTERN_VOICE_ENABLED=true` to show the voice controls. The setting defaults
-to off. Hands-free voice also requires `LOOTERN_CONVERSATION_MEMORY=true`. The
+to off. API startup validates `LOOTERN_VOICE_PUBLIC_URL` only when voice is enabled.
+Hands-free voice also requires `LOOTERN_CONVERSATION_MEMORY=true`. The
 composer microphone and the speaker buttons on completed replies also work in
 independent chat. First-release speech uses English.
 

@@ -14,7 +14,7 @@ from anyio import CancelScope
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.responses import StreamingResponse
 from livekit import api
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from starlette.background import BackgroundTask
 
@@ -45,7 +45,9 @@ class VoiceSettings(BaseSettings):
 
     @field_validator("public_url")
     @classmethod
-    def browser_origin(cls, value: str) -> str:
+    def browser_origin(cls, value: str, info: ValidationInfo) -> str:
+        if not info.data.get("enabled"):
+            return value
         error = "Set a LiveKit WebSocket origin, using wss outside loopback."
         try:
             url = urlsplit(value)
