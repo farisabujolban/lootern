@@ -47,7 +47,7 @@ type VoiceStatus =
 
 type Callbacks = {
     transcript: (id: string, text: string) => number | null
-    settled: (message?: string) => void
+    settled: (message?: string) => Promise<void>
     expired: (message: string) => void
 }
 
@@ -164,6 +164,8 @@ export function useVoice(createRoom?: () => Room) {
         let audio: HTMLMediaElement | undefined
         let detachAudio: (() => void) | undefined
         let submitted: string | undefined
+        let reconciling: Promise<void> | undefined
+        let queued: string | undefined
         let microphonePublished = false
 
         function ready() {
@@ -245,7 +247,7 @@ export function useVoice(createRoom?: () => Room) {
                 // Revocation prevents a late worker POST from reserving a turn.
                 if (submitted && reconcile) {
                     submitted = undefined
-                    callbacks.settled()
+                    void callbacks.settled()
                 }
 
                 return true
@@ -258,6 +260,33 @@ export function useVoice(createRoom?: () => Room) {
             const worker = session.worker
             const connection = createRoom ? createRoom() : new Room()
             room = connection
+
+            function acknowledge(id: string, text: string) {
+                const revision = callbacks.transcript(id, text)
+
+                if (revision !== null) {
+                    submitted = id
+                    setError('')
+                }
+
+                const receipt = JSON.stringify({
+                    submission_id: id,
+                    expected_revision: revision,
+                })
+
+                void connection.localParticipant
+                    .publishData(new TextEncoder().encode(receipt), {
+                        reliable: true,
+                        topic,
+                        destinationIdentities: [worker],
+                    })
+                    .catch(() =>
+                        fail(
+                            active,
+                            'Voice disconnected before the question could be sent.',
+                        ),
+                    )
+            }
 
             connection
                 .on(RoomEvent.TrackSubscribed, (track, _, participant) => {
@@ -345,51 +374,50 @@ export function useVoice(createRoom?: () => Room) {
                                 )
                                 break
                             case 'transcript': {
-                                if (!event.submission_id || !event.text) break
-                                const id = event.submission_id
+                                const { submission_id: id, text } = event
 
-                                const revision = callbacks.transcript(
-                                    id,
-                                    event.text,
-                                )
+                                if (!id || !text) break
 
-                                if (revision !== null) {
-                                    submitted = id
-                                    setError('')
+                                if (reconciling) {
+                                    queued = id
+                                    void reconciling.then(() => {
+                                        if (
+                                            operation.current !== active ||
+                                            queued !== id
+                                        )
+                                            return
+                                        queued = undefined
+                                        acknowledge(id, text)
+                                    })
+                                } else {
+                                    acknowledge(id, text)
                                 }
 
-                                const receipt = JSON.stringify({
-                                    submission_id: id,
-                                    expected_revision: revision,
-                                })
-
-                                void connection.localParticipant
-                                    .publishData(
-                                        new TextEncoder().encode(receipt),
-                                        {
-                                            reliable: true,
-                                            topic,
-                                            destinationIdentities: [worker],
-                                        },
-                                    )
-                                    .catch(() =>
-                                        fail(
-                                            active,
-                                            'Voice disconnected before the question could be sent.',
-                                        ),
-                                    )
                                 break
                             }
 
-                            case 'settled':
+                            case 'settled': {
+                                if (queued && event.submission_id === queued) {
+                                    queued = undefined
+                                    setError(
+                                        event.message ??
+                                            'Voice question could not be sent. Try again.',
+                                    )
+                                    break
+                                }
+
                                 if (
                                     !submitted ||
                                     event.submission_id !== submitted
                                 )
                                     break
                                 submitted = undefined
-                                callbacks.settled(event.message)
+                                reconciling = callbacks.settled(event.message)
+                                void reconciling.then(() => {
+                                    reconciling = undefined
+                                })
                                 break
+                            }
                         }
                     },
                 )

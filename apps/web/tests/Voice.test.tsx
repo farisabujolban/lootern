@@ -489,3 +489,127 @@ test('a transcript acknowledgment timeout reopens the composer while voice keeps
     })
     expect(await screen.findByText('Typed follow-up answered.')).toBeVisible()
 })
+
+test.each(['snapshot resolves', 'worker times out', 'voice stops'])(
+    'handles an interruption during a snapshot refresh when %s',
+    async (outcome) => {
+        const room = new Room()
+        vi.spyOn(room, 'connect').mockResolvedValue(undefined)
+        vi.spyOn(room, 'startAudio').mockResolvedValue(undefined)
+        vi.spyOn(room, 'disconnect').mockResolvedValue(undefined)
+        vi.spyOn(
+            room.localParticipant,
+            'setMicrophoneEnabled',
+        ).mockResolvedValue(undefined)
+
+        const publishData = vi
+            .spyOn(room.localParticipant, 'publishData')
+            .mockResolvedValue(undefined)
+
+        sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+        const conversation = `/api/conversations/${handle.conversation_id}`
+        const committed = completed()
+        const turn = committed.turns[0]
+        const initial = { ...committed, revision: 0, turns: [], attempt: null }
+        let resolve!: (response: Response) => void
+
+        const delayedSnapshot = new Promise<Response>((done) => {
+            resolve = done
+        })
+
+        const snapshots = vi
+            .fn<() => Promise<Response>>()
+            .mockResolvedValueOnce(Response.json(initial))
+            .mockReturnValueOnce(delayedSnapshot)
+
+        vi.stubGlobal('fetch', (path: string) => {
+            switch (path) {
+                case '/api/voice':
+                    return Promise.resolve(Response.json({ enabled: true }))
+                case conversation:
+                    return snapshots()
+                case `${conversation}/voice`:
+                    return Promise.resolve(
+                        Response.json({
+                            url: 'wss://voice.test',
+                            token: 'token',
+                            room: 'room',
+                            worker: 'worker',
+                        }),
+                    )
+                case `${conversation}/voice/room`:
+                    return Promise.resolve(new Response(null, { status: 204 }))
+                default:
+                    return Promise.reject(new Error('Unexpected fetch request'))
+            }
+        })
+
+        const user = userEvent.setup()
+        render(<App createVoiceRoom={() => room} />)
+        await user.click(
+            await screen.findByRole('button', { name: 'Start voice' }),
+        )
+        await waitFor(() =>
+            expect(room.listenerCount(RoomEvent.DataReceived)).toBe(1),
+        )
+
+        const interruption = {
+            kind: 'transcript',
+            submission_id: 'interruption',
+            text: 'What about co-op?',
+        }
+
+        act(() => {
+            workerEvent(room, {
+                kind: 'transcript',
+                submission_id: turn.submission_id,
+                text: turn.message,
+            })
+            workerEvent(room, {
+                kind: 'settled',
+                submission_id: turn.submission_id,
+            })
+            workerEvent(room, { kind: 'speaking' })
+            workerEvent(room, interruption)
+        })
+
+        expect(snapshots).toHaveBeenCalledTimes(2)
+        expect(publishData).toHaveBeenCalledOnce()
+
+        if (outcome === 'worker times out') {
+            act(() =>
+                workerEvent(room, {
+                    kind: 'settled',
+                    submission_id: interruption.submission_id,
+                    message:
+                        'The voice question timed out before it could be sent.',
+                }),
+            )
+            expect(screen.getByRole('alert')).toHaveTextContent('timed out')
+        }
+
+        if (outcome === 'voice stops')
+            await user.click(screen.getByRole('button', { name: 'Stop voice' }))
+
+        await act(async () => {
+            resolve(Response.json(committed))
+            await delayedSnapshot
+        })
+        expect(screen.getByText(turn.answer)).toBeVisible()
+
+        if (outcome === 'snapshot resolves') {
+            expect(publishData).toHaveBeenCalledTimes(2)
+            const receipt = publishData.mock.calls[1][0]
+            expect(JSON.parse(new TextDecoder().decode(receipt))).toEqual({
+                submission_id: interruption.submission_id,
+                expected_revision: committed.revision,
+            })
+            expect(screen.getByText(interruption.text)).toBeVisible()
+        } else {
+            expect(publishData).toHaveBeenCalledOnce()
+            expect(
+                screen.queryByText(interruption.text),
+            ).not.toBeInTheDocument()
+        }
+    },
+)

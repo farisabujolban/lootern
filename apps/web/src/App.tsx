@@ -74,6 +74,7 @@ export default function App({
     const voiceSubmission = useRef<string | null>(null)
     const voiceTurn = useRef<string | null>(null)
     const voiceSync = useRef<symbol | null>(null)
+    const resolveVoiceReconciliation = useRef<(() => void) | null>(null)
     const [voiceRefreshNeeded, setVoiceRefreshNeeded] = useState(false)
 
     const [mode, setMode] = useState<
@@ -109,6 +110,13 @@ export default function App({
                 awaitingClarification ||
                 voiceRefreshNeeded,
         }
+    })
+
+    useEffect(() => {
+        if (pending || voiceTurn.current) return
+        const resolve = resolveVoiceReconciliation.current
+        resolveVoiceReconciliation.current = null
+        resolve?.()
     })
 
     function restore(snapshot: Snapshot, preserveDraft = false) {
@@ -469,9 +477,12 @@ export default function App({
 
                 return currentVoice.current.revision
             },
-            settled: (message) => {
-                void syncVoice(handle, voiceTurn.current, message)
-            },
+            settled: (message) =>
+                new Promise<void>((resolve) => {
+                    // Release any queued transcript after the snapshot commits.
+                    resolveVoiceReconciliation.current = resolve
+                    void syncVoice(handle, voiceTurn.current, message)
+                }),
             expired: (message) => {
                 // An in-flight refresh for this handle can still settle after release.
                 voiceSync.current = null
