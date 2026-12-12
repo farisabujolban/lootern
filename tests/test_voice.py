@@ -11,7 +11,7 @@ from app.factory import create_app
 from app.settings import Settings
 from app.voice import VoiceDispatch, VoiceSettings
 from livekit import api
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from tests.fakes import SchemaModel
 
@@ -20,6 +20,35 @@ SETTINGS = VoiceSettings.model_construct(
     api_key="test-key",
     api_secret=SecretStr("test-secret-for-voice-token-signing"),
 )
+
+
+@pytest.mark.parametrize(
+    ("public_url", "origin"),
+    [
+        ("ws://127.0.0.1:7880/", "ws://127.0.0.1:7880"),
+        ("ws://[::1]:7880", "ws://[::1]:7880"),
+        ("wss://livekit.example", "wss://livekit.example"),
+    ],
+)
+def test_voice_normalizes_browser_origins(public_url, origin):
+    assert VoiceSettings(public_url=public_url).public_url == origin
+
+
+@pytest.mark.parametrize(
+    "public_url",
+    [
+        "wss://livekit.example:invalid",
+        "wss://livekit.example:65536",
+        "wss://livekit.example:0",
+        "wss://livekit.example:",
+        "wss://[::1]livekit.example",
+        "wss://livekit.example;other",
+        "ws://livekit.example",
+    ],
+)
+def test_voice_rejects_invalid_browser_origins(public_url):
+    with pytest.raises(ValidationError, match="Set a LiveKit WebSocket origin"):
+        VoiceSettings(public_url=public_url)
 
 
 class Service:

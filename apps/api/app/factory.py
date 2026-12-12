@@ -50,6 +50,9 @@ logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s %(mess
 logging.getLogger("app").setLevel(logging.INFO)
 logger = logging.getLogger(__name__)
 
+BYTES_PER_KIB = 1024
+DEFAULT_BODY_BYTES = 64 * BYTES_PER_KIB
+
 
 CapabilityHeader = Annotated[
     str | None,
@@ -319,7 +322,7 @@ class RequestContext:
             dictation = (
                 request.url.path == "/api/voice/dictate" and self.voice.settings.enabled
             )
-            limit = DICTATION_BYTES if dictation else 65536
+            limit = DICTATION_BYTES if dictation else DEFAULT_BODY_BYTES
             expires = time.monotonic() + 10
             while True:
                 if dictation:
@@ -348,7 +351,7 @@ class RequestContext:
                         request,
                         AppError(
                             "invalid_request",
-                            f"Request body exceeds {limit // 1024} KiB.",
+                            f"Request body exceeds {limit // BYTES_PER_KIB} KiB.",
                             422,
                             False,
                         ),

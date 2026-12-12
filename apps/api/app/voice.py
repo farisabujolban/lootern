@@ -1,6 +1,7 @@
 """Room admission and a bounded proxy to the separate CPU speech service."""
 
 import asyncio
+import re
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -24,6 +25,7 @@ from .settings import ROOT
 
 DICTATION_BYTES = 1024 * 1024
 SESSION_SECONDS = 1800
+WEBSOCKET_AUTHORITY = re.compile(r"(?:[A-Za-z0-9.-]+|\[[A-Fa-f0-9:.]+\])(?::[0-9]+)?")
 
 
 class VoiceSettings(BaseSettings):
@@ -44,27 +46,26 @@ class VoiceSettings(BaseSettings):
     @field_validator("public_url")
     @classmethod
     def browser_origin(cls, value: str) -> str:
-        url = urlsplit(value)
+        error = "Set a LiveKit WebSocket origin, using wss outside loopback."
+        try:
+            url = urlsplit(value)
+            port = url.port
+        except ValueError:
+            raise ValueError(error) from None
         if (
             url.scheme not in {"ws", "wss"}
             or not url.hostname
-            or url.username is not None
             or url.path not in {"", "/"}
             or url.query
             or url.fragment
-            or any(
-                c
-                not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]"
-                for c in url.netloc
-            )
+            or WEBSOCKET_AUTHORITY.fullmatch(url.netloc) is None
+            or port == 0
             or (
                 url.scheme == "ws"
                 and url.hostname not in {"localhost", "127.0.0.1", "::1"}
             )
         ):
-            raise ValueError(
-                "Set a LiveKit WebSocket origin, using wss outside loopback."
-            )
+            raise ValueError(error)
         return f"{url.scheme}://{url.netloc}"
 
 
