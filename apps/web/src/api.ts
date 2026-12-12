@@ -234,7 +234,7 @@ const snapshotSchema = contractSchema(
 
 export const parseSnapshot = snapshotSchema.parse.bind(snapshotSchema)
 
-const apiErrorSchema = z.object({
+export const apiErrorSchema = z.object({
     request_id: z.string(),
     error: z.object({
         code: z.string(),

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { useEffect, useRef, useState } from 'react'
 import type { Room } from 'livekit-client'
+import { apiErrorSchema } from './api'
 import type { Handle } from './api'
 
 const topic = 'lootern.voice'
@@ -33,6 +34,7 @@ const transcriptSchema = z.object({ transcript: z.string().min(1) })
 type Operation = {
     cancel: AbortController
     cleanup?: () => void
+    release?: (reconcile: boolean) => Promise<boolean>
     finish?: () => void
 }
 
@@ -46,6 +48,7 @@ type VoiceStatus =
 type Callbacks = {
     transcript: (id: string, text: string) => number | null
     settled: (message?: string) => void
+    expired: (message: string) => void
 }
 
 function roomPath(handle: Handle) {
@@ -66,6 +69,13 @@ function stopTracks(stream: MediaStream) {
 
 export function useVoice(createRoom?: () => Room) {
     const operation = useRef<Operation | null>(null)
+    const releaseRoom = useRef<Operation['release']>(undefined)
+    const releasing = useRef<Promise<boolean> | null>(null)
+
+    const [releaseState, setReleaseState] = useState<
+        'stopping' | 'failed' | null
+    >(null)
+
     const [enabled, setEnabled] = useState(false)
     const [status, setStatus] = useState<VoiceStatus | null>(null)
 
@@ -84,10 +94,35 @@ export function useVoice(createRoom?: () => Room) {
         setStatus(null)
         setDictation(null)
         setReading(null)
+
+        releaseRoom.current ??= active?.release
+
+        if (releasing.current) return releasing.current
+        const release = releaseRoom.current
+
+        if (!release) return
+        setReleaseState('stopping')
+        releasing.current = release(true)
+            .then((canContinue) => {
+                releaseRoom.current = undefined
+                setReleaseState(null)
+
+                return canContinue
+            })
+            .catch(() => {
+                setReleaseState('failed')
+
+                return false
+            })
+            .finally(() => {
+                releasing.current = null
+            })
+
+        return releasing.current
     }
 
     function begin() {
-        stop()
+        void stop()
         setError('')
         const active: Operation = { cancel: new AbortController() }
         operation.current = active
@@ -97,7 +132,7 @@ export function useVoice(createRoom?: () => Room) {
 
     function fail(active: Operation, message: string) {
         if (operation.current !== active) return
-        stop()
+        void stop()
         setError(message)
     }
 
@@ -116,6 +151,7 @@ export function useVoice(createRoom?: () => Room) {
             operation.current = null
             active?.cancel.abort()
             active?.cleanup?.()
+            void active?.release?.(false).catch(() => {})
         }
     }, [])
 
@@ -124,7 +160,6 @@ export function useVoice(createRoom?: () => Room) {
         setStatus('Connecting')
         const headers = { Authorization: `Bearer ${handle.capability}` }
         const path = roomPath(handle)
-        let session: z.infer<typeof roomSchema> | undefined
         let room: Room | undefined
         let audio: HTMLMediaElement | undefined
         let detachAudio: (() => void) | undefined
@@ -138,7 +173,7 @@ export function useVoice(createRoom?: () => Room) {
             setStatus('Listening')
         }
 
-        function cleanup() {
+        active.cleanup = () => {
             clearTimeout(releaseTimer)
             detachAudio?.()
             detachAudio = undefined
@@ -149,23 +184,7 @@ export function useVoice(createRoom?: () => Room) {
                     publication.track?.stop()
                 void room.disconnect().catch(() => {})
             }
-
-            if (session) {
-                void fetch(`${path}/${encodeURIComponent(session.room)}`, {
-                    method: 'DELETE',
-                    headers,
-                    keepalive: true,
-                }).catch(() => {})
-                session = undefined
-            }
-
-            if (submitted) {
-                submitted = undefined
-                callbacks.settled()
-            }
         }
-
-        active.cleanup = cleanup
 
         const releaseTimer = setTimeout(
             () =>
@@ -182,23 +201,64 @@ export function useVoice(createRoom?: () => Room) {
             if (operation.current !== active) return
 
             // Keep the response available for cleanup if the user stops while dispatch is in flight.
-            const response = await voiceFetch(path, {
+            const dispatch = voiceFetch(path, {
                 method: 'POST',
                 headers,
                 signal: AbortSignal.timeout(8_000),
-            })
+            }).then(async (response) => roomSchema.parse(await response.json()))
 
-            session = roomSchema.parse(await response.json())
+            active.release = async (reconcile) => {
+                const session = await dispatch.catch(() => undefined)
 
-            if (operation.current !== active) {
-                cleanup()
+                if (!session) return true
 
-                return
+                const response = await fetch(
+                    `${path}/${encodeURIComponent(session.room)}`,
+                    {
+                        method: 'DELETE',
+                        headers,
+                        keepalive: true,
+                        signal: AbortSignal.timeout(8_000),
+                    },
+                )
+
+                if (response.status === 404) {
+                    const failure = apiErrorSchema.safeParse(
+                        await response.json(),
+                    )
+
+                    if (
+                        failure.success &&
+                        failure.data.error.code === 'conversation_unavailable'
+                    ) {
+                        if (reconcile) {
+                            setError('')
+                            callbacks.expired(failure.data.error.message)
+                        }
+
+                        return false
+                    }
+                }
+
+                if (!response.ok) throw new Error('Speech service unavailable')
+
+                // Revocation prevents a late worker POST from reserving a turn.
+                if (submitted && reconcile) {
+                    submitted = undefined
+                    callbacks.settled()
+                }
+
+                return true
             }
+
+            const session = await dispatch
+
+            if (operation.current !== active) return
 
             const worker = session.worker
             const connection = createRoom ? createRoom() : new Room()
             room = connection
+
             connection
                 .on(RoomEvent.TrackSubscribed, (track, _, participant) => {
                     if (
@@ -431,7 +491,7 @@ export function useVoice(createRoom?: () => Room) {
                     .then(({ transcript }) => {
                         if (operation.current !== active) return
                         insert(transcript)
-                        stop()
+                        void stop()
                     })
                     .catch(() =>
                         fail(
@@ -453,7 +513,7 @@ export function useVoice(createRoom?: () => Room) {
 
     async function read(id: string, answer: string) {
         if (reading === id) {
-            stop()
+            void stop()
 
             return
         }
@@ -523,10 +583,10 @@ export function useVoice(createRoom?: () => Room) {
             if (!lastSource || trailingByte !== undefined)
                 throw new Error('Incomplete reply audio')
 
-            if (audio.currentTime >= nextTime) stop()
+            if (audio.currentTime >= nextTime) void stop()
             else
                 lastSource.onended = () => {
-                    if (operation.current === active) stop()
+                    if (operation.current === active) void stop()
                 }
         } catch {
             fail(
@@ -542,6 +602,7 @@ export function useVoice(createRoom?: () => Room) {
         dictation,
         reading,
         error,
+        releaseState,
         stop,
         handsFree,
         dictate,

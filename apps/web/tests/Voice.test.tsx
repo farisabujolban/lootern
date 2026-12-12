@@ -20,7 +20,7 @@ function workerEvent(room: Room, event: Record<string, string>) {
     )
 }
 
-test('voice starts only with an empty composer and stops without clearing the chat', async () => {
+test('stopping voice waits for revocation and reconciliation while preserving the draft', async () => {
     const room = new Room()
     vi.spyOn(room, 'connect').mockResolvedValue(undefined)
     vi.spyOn(room, 'startAudio').mockResolvedValue(undefined)
@@ -35,15 +35,35 @@ test('voice starts only with an empty composer and stops without clearing the ch
 
     sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
     const conversation = `/api/conversations/${handle.conversation_id}`
+    let resolveRelease!: (response: Response) => void
+    let resolveRefresh!: (response: Response) => void
+
+    const release = new Promise<Response>((resolve) => {
+        resolveRelease = resolve
+    })
+
+    const refresh = new Promise<Response>((resolve) => {
+        resolveRefresh = resolve
+    })
+
+    const revokeRoom = vi
+        .fn<() => Promise<Response>>()
+        .mockReturnValueOnce(release)
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
 
     let snapshot = completed()
+
+    const snapshots = vi
+        .fn<() => Promise<Response>>()
+        .mockResolvedValueOnce(Response.json(snapshot))
+        .mockReturnValueOnce(refresh)
 
     const fetchMock = vi.fn<typeof fetch>().mockImplementation((path) => {
         switch (path) {
             case '/api/voice':
                 return Promise.resolve(Response.json({ enabled: true }))
             case conversation:
-                return Promise.resolve(Response.json(snapshot))
+                return snapshots()
             case `${conversation}/voice`:
                 return Promise.resolve(
                     Response.json({
@@ -54,7 +74,7 @@ test('voice starts only with an empty composer and stops without clearing the ch
                     }),
                 )
             case `${conversation}/voice/room`:
-                return Promise.resolve(new Response(null, { status: 204 }))
+                return revokeRoom()
             default:
                 return Promise.reject(new Error('Unexpected fetch request'))
         }
@@ -71,7 +91,11 @@ test('voice starts only with an empty composer and stops without clearing the ch
     function edit(text: string) {
         act(() =>
             editor.dispatch({
-                changes: { from: 0, to: editor.state.doc.length, insert: text },
+                changes: {
+                    from: 0,
+                    to: editor.state.doc.length,
+                    insert: text,
+                },
             }),
         )
     }
@@ -126,6 +150,16 @@ test('voice starts only with an empty composer and stops without clearing the ch
     )
     expect(screen.getByRole('button', { name: 'Working…' })).toBeDisabled()
 
+    const stop = screen.getByRole('button', { name: 'Stop voice' })
+    expect(stop).toBeEnabled()
+    await user.click(stop)
+
+    expect(disconnect).toHaveBeenCalledOnce()
+    expect(revokeRoom).toHaveBeenCalledOnce()
+    expect(snapshots).toHaveBeenCalledTimes(1)
+    expect(input).toHaveAttribute('contenteditable', 'false')
+
+    // The voice turn commits while the room DELETE is still pending.
     snapshot = {
         ...snapshot,
         revision: voiceTurn.revision,
@@ -137,11 +171,28 @@ test('voice starts only with an empty composer and stops without clearing the ch
         turns: [turn, voiceTurn],
     }
 
-    const stop = screen.getByRole('button', { name: 'Stop voice' })
-    expect(stop).toBeEnabled()
-    await user.click(stop)
+    await act(async () => {
+        resolveRelease(new Response(null, { status: 503 }))
+        await release
+    })
+    expect(snapshots).toHaveBeenCalledTimes(1)
+    expect(input).toHaveAttribute('contenteditable', 'false')
+    await user.click(
+        screen.getByRole('button', { name: 'Retry stopping voice' }),
+    )
+    expect(revokeRoom).toHaveBeenCalledTimes(2)
 
+    expect(snapshots).toHaveBeenCalledTimes(2)
+    expect(input).toHaveAttribute('contenteditable', 'false')
+    await act(async () => {
+        resolveRefresh(Response.json(snapshot))
+        await refresh
+    })
     expect(await screen.findByText(voiceTurn.answer)).toBeVisible()
+    await waitFor(() =>
+        expect(input).toHaveAttribute('contenteditable', 'true'),
+    )
+    expect(screen.getByRole('button', { name: 'Ask Lootern' })).toBeEnabled()
     expect(disconnect).toHaveBeenCalledOnce()
     expect(screen.getByRole('button', { name: 'Start voice' })).toBeDisabled()
     expect(editor.state.doc.toString()).toBe('Draft while voice is active')
@@ -151,6 +202,156 @@ test('voice starts only with an empty composer and stops without clearing the ch
     expect(screen.getByText(turn.message)).toBeVisible()
     expect(screen.getByText(turn.answer)).toBeVisible()
 })
+
+test.each(['idle', 'submitting', 'refreshing'])(
+    'recovers an expired conversation when stopping %s voice',
+    async (status) => {
+        const room = new Room()
+        vi.spyOn(room, 'connect').mockResolvedValue(undefined)
+        vi.spyOn(room, 'startAudio').mockResolvedValue(undefined)
+
+        const disconnect = vi
+            .spyOn(room, 'disconnect')
+            .mockResolvedValue(undefined)
+
+        vi.spyOn(
+            room.localParticipant,
+            'setMicrophoneEnabled',
+        ).mockResolvedValue(undefined)
+        vi.spyOn(room.localParticipant, 'publishData').mockResolvedValue(
+            undefined,
+        )
+
+        sessionStorage.setItem('lootern-conversation', JSON.stringify(handle))
+        const conversation = `/api/conversations/${handle.conversation_id}`
+        const snapshot = completed()
+
+        const replacement = {
+            ...snapshot,
+            conversation_id: 'replacement-chat',
+            capability: 'replacement-capability',
+            revision: 0,
+            turns: [],
+            attempt: null,
+        }
+
+        const unavailable = () =>
+            Response.json(
+                {
+                    request_id: 'r',
+                    error: {
+                        code: 'conversation_unavailable',
+                        message: 'This conversation is no longer available.',
+                        retryable: false,
+                    },
+                },
+                { status: 404 },
+            )
+
+        let resolveRefresh!: (response: Response) => void
+
+        const refresh = new Promise<Response>((resolve) => {
+            resolveRefresh = resolve
+        })
+
+        const snapshots = vi
+            .fn<() => Promise<Response>>()
+            .mockResolvedValueOnce(Response.json(snapshot))
+            .mockReturnValueOnce(refresh)
+
+        const revokeRoom = vi.fn(unavailable)
+
+        const fetchMock = vi
+            .fn<typeof fetch>()
+            .mockImplementation(async (path, init) => {
+                switch (path) {
+                    case '/api/voice':
+                        return Response.json({ enabled: true })
+                    case conversation:
+                        return init?.method === 'DELETE'
+                            ? unavailable()
+                            : snapshots()
+                    case `${conversation}/voice`:
+                        return Response.json({
+                            url: 'wss://voice.test',
+                            token: 'token',
+                            room: 'room',
+                            worker: 'worker',
+                        })
+                    case `${conversation}/voice/room`:
+                        return revokeRoom()
+                    case '/api/conversations':
+                        return Response.json(replacement, { status: 201 })
+                    default:
+                        throw new Error('Unexpected fetch request')
+                }
+            })
+
+        vi.stubGlobal('fetch', fetchMock)
+
+        const user = userEvent.setup()
+        render(<App createVoiceRoom={() => room} />)
+        await user.click(
+            await screen.findByRole('button', { name: 'Start voice' }),
+        )
+        await waitFor(() =>
+            expect(room.listenerCount(RoomEvent.DataReceived)).toBe(1),
+        )
+
+        const input = screen.getByRole('textbox', { name: 'Your question' })
+        const editor = EditorView.findFromDOM(input)!
+        const draft = 'Draft while voice is active'
+        act(() => {
+            editor.dispatch({ changes: { from: 0, insert: draft } })
+
+            if (status !== 'idle')
+                workerEvent(room, {
+                    kind: 'transcript',
+                    submission_id: 'voice-turn',
+                    text: 'Voice question',
+                })
+
+            if (status === 'refreshing')
+                workerEvent(room, {
+                    kind: 'settled',
+                    submission_id: 'voice-turn',
+                })
+        })
+
+        await user.click(screen.getByRole('button', { name: 'Stop voice' }))
+        await user.click(
+            await screen.findByRole('button', { name: 'Start a new chat' }),
+        )
+        expect(
+            await screen.findByRole('button', { name: 'Reset chat' }),
+        ).toBeEnabled()
+        expect(revokeRoom).toHaveBeenCalledOnce()
+        expect(disconnect).toHaveBeenCalledOnce()
+        expect(snapshots).toHaveBeenCalledTimes(status === 'refreshing' ? 2 : 1)
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/api/conversations',
+            expect.objectContaining({ method: 'POST', body: '{}' }),
+        )
+
+        if (status === 'refreshing') {
+            await act(async () => {
+                resolveRefresh(Response.json(snapshot))
+                await refresh
+            })
+        }
+
+        expect(screen.queryByText(snapshot.turns[0].answer)).toBeNull()
+        expect(screen.queryByText('Voice question')).toBeNull()
+        expect(
+            screen.queryByRole('button', { name: 'Retry stopping voice' }),
+        ).toBeNull()
+        expect(input).toHaveAttribute('contenteditable', 'true')
+        expect(editor.state.doc.toString()).toBe(draft)
+        expect(
+            screen.getByRole('button', { name: 'Ask Lootern' }),
+        ).toBeEnabled()
+    },
+)
 
 test('a transcript acknowledgment timeout reopens the composer while voice keeps listening', async () => {
     const room = new Room()
@@ -193,7 +394,7 @@ test('a transcript acknowledgment timeout reopens the composer while voice keeps
                     }),
                 )
             case `${conversation}/voice/room`:
-                return Promise.resolve(new Response(null, { status: 204 }))
+                return release
             case '/api/chat': {
                 const body = z
                     .object({
@@ -220,6 +421,12 @@ test('a transcript acknowledgment timeout reopens the composer while voice keeps
     })
 
     vi.stubGlobal('fetch', fetchMock)
+
+    let resolveRelease!: (response: Response) => void
+
+    const release = new Promise<Response>((resolve) => {
+        resolveRelease = resolve
+    })
 
     const user = userEvent.setup()
     render(<App createVoiceRoom={() => room} />)
@@ -261,11 +468,24 @@ test('a transcript acknowledgment timeout reopens the composer while voice keeps
     ).toBeEnabled()
 
     const input = screen.getByRole('textbox', { name: 'Your question' })
-    expect(input).toHaveAttribute('contenteditable', 'true')
+    await waitFor(() =>
+        expect(input).toHaveAttribute('contenteditable', 'true'),
+    )
     const editor = EditorView.findFromDOM(input)!
     act(() =>
         editor.dispatch({ changes: { from: 0, insert: 'Typed follow-up' } }),
     )
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
+    expect(fetchMock.mock.calls.map(([path]) => path)).toContain(
+        `${conversation}/voice/room`,
+    )
+    expect(fetchMock.mock.calls.map(([path]) => path)).not.toContain(
+        '/api/chat',
+    )
+    expect(input).toHaveAttribute('contenteditable', 'false')
+    await act(async () => {
+        resolveRelease(new Response(null, { status: 204 }))
+        await release
+    })
     expect(await screen.findByText('Typed follow-up answered.')).toBeVisible()
 })
