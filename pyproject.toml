@@ -51,7 +51,7 @@ ragas = ["ragas==0.4.4"]
 dev = [
     "commitizen>=4.19.2",
     "deptry==0.25.1",
-    "mypy==2.4.0",
+    "mypy==2.4.1",
     "pip-audit==2.10.1",
     "pre-commit>=4.6.2",
     "pytest>=9.1.1",
