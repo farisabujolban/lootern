@@ -117,27 +117,40 @@ def test_verification_isolates_git_hook_environment(monkeypatch, tmp_path):
     assert not (parent / "probe.txt").exists()
 
 
-@pytest.mark.parametrize("status", [1, 2])
-def test_export_failure_stops_before_audit(monkeypatch, capsys, status):
-    runner = Mock(return_value=status)
+@pytest.mark.parametrize(("failed_export", "status"), [(0, 1), (1, 2)])
+def test_export_failure_skips_only_that_lock(
+    monkeypatch, capsys, failed_export, status
+):
+    results = [status, 0, 0] if failed_export == 0 else [0, 0, status]
+    lockfile = ["uv.lock", "apps/voice/uv.lock"][failed_export]
+    runner = Mock(side_effect=results)
     monkeypatch.setattr(audit_python, "run", runner)
 
     assert audit_python.main() == status
-    runner.assert_called_once()
-    assert "no audit was completed" in capsys.readouterr().err
+    commands = [call.args[0][:2] for call in runner.call_args_list]
+    export, audit = ["uv", "export"], [sys.executable, "-m"]
+    assert commands == (
+        [export, export, audit] if failed_export == 0 else [export, audit, export]
+    )
+    assert (
+        f"{lockfile} export failed; no audit was completed" in capsys.readouterr().err
+    )
 
 
-@pytest.mark.parametrize("status", [0, 1, 2])
+@pytest.mark.parametrize(("root_status", "voice_status"), [(0, 0), (1, 0), (0, 2)])
 def test_audit_preserves_status_and_uses_fresh_locked_export(
-    monkeypatch, capsys, status
+    monkeypatch, capsys, root_status, voice_status
 ):
     exports = []
     caches = []
+    projects = []
+    statuses = iter([root_status, voice_status] * 2)
 
     def run(arguments):
         if "export" in arguments:
             assert {"--locked", "--all-extras", "--all-groups"} <= set(arguments)
             assert "--no-hashes" not in arguments
+            projects.append(Path(arguments[arguments.index("--project") + 1]))
             exports.append(Path(arguments[arguments.index("--output-file") + 1]))
             return 0
         assert {"--strict", "--require-hashes", "--disable-pip"} <= set(arguments)
@@ -148,15 +161,18 @@ def test_audit_preserves_status_and_uses_fresh_locked_export(
         assert not cache.exists()
         cache.mkdir()
         caches.append(cache)
-        return status
+        return next(statuses)
 
     monkeypatch.setattr(audit_python, "run", run)
+    status = root_status or voice_status
     assert audit_python.main() == status
     assert audit_python.main() == status
-    assert len(set(caches)) == 2
+    assert projects == [audit_python.ROOT, audit_python.ROOT / "apps/voice"] * 2
+    assert len(set(caches)) == 4
     assert all(not path.parent.exists() for path in exports + caches)
     output = capsys.readouterr()
     assert "all dependency groups" in output.out
+    assert "Audit scope: apps/voice/uv.lock" in output.out
     assert ("not a clean result" in output.err) == (status != 0)
 
 

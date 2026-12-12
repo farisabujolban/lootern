@@ -908,18 +908,19 @@ No false-positive exceptions or historical baselines are currently needed.
 Review any future exception narrowly against a specific synthetic finding;
 do not exclude whole source or test directories to hide findings.
 
-The API's `audit:python` wrapper runs pip-audit 2.10.0 against a temporary,
+The API's `audit:python` wrapper runs pip-audit 2.10.1 against separate temporary,
 hashed `uv export --locked --all-extras --all-groups --no-emit-project`
-requirements file. This covers locked runtime dependencies, all development
-groups including the auditor, and optional analysis dependencies. It evaluates
+requirements files for `uv.lock` and `apps/voice/uv.lock`. This covers locked
+runtime dependencies, all development groups including the auditor, and optional
+analysis dependencies. It evaluates
 environment markers for the running Python and platform, which the command
 prints. The pre-push audit uses the local Python and platform. A single run
 does not audit versions selected only by other Python/platform markers. The export retains their pins
 for runs on those environments. It audits dependencies without installing
-the optional analysis extra, resolving new versions, or changing `uv.lock`.
+the optional analysis extra, resolving new versions, or changing either lockfile.
 
 The audit queries PyPI advisories with strict collection and a fresh temporary
-HTTP cache on every invocation. Findings, export errors, and scanner/network
+HTTP cache for each lockfile. Findings, export errors, and scanner/network
 failures return a failing status. There are no ignored vulnerabilities or
 automatic fixes. The pre-push audit requires network access. A service outage
 or collection failure blocks the push rather than counting as a clean result.

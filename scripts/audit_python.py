@@ -14,9 +14,9 @@ def run(arguments: list[str]) -> int:
     return subprocess.run(arguments, cwd=ROOT, check=False).returncode  # noqa: S603
 
 
-def main() -> int:
+def audit_lockfile(lockfile: Path) -> int:
     print(
-        "Audit scope: uv.lock runtime dependencies, all dependency groups, and all "
+        f"Audit scope: {lockfile} runtime dependencies, all dependency groups, and all "
         f"extras; markers evaluated for Python {platform.python_version()} on "
         f"{platform.system()} {platform.machine()}. Advisory service: PyPI.",
         flush=True,
@@ -27,6 +27,8 @@ def main() -> int:
             [
                 "uv",
                 "export",
+                "--project",
+                str(ROOT / lockfile.parent),
                 "--locked",
                 "--all-extras",
                 "--all-groups",
@@ -38,7 +40,7 @@ def main() -> int:
             ]
         )
         if status:
-            print("Lock export failed; no audit was completed.", file=sys.stderr)
+            print(f"{lockfile} export failed; no audit was completed.", file=sys.stderr)
             return status
         status = run(
             [
@@ -60,11 +62,17 @@ def main() -> int:
         )
         if status:
             print(
-                "Python audit failed. Review the findings or collection/network "
+                f"Python audit failed for {lockfile}. Review the findings or collection/network "
                 "error above; this is not a clean result.",
                 file=sys.stderr,
             )
         return status
+
+
+def main() -> int:
+    root_status = audit_lockfile(Path("uv.lock"))
+    voice_status = audit_lockfile(Path("apps/voice/uv.lock"))
+    return root_status or voice_status
 
 
 if __name__ == "__main__":
