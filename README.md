@@ -743,14 +743,15 @@ made in GitHub or dependency-bot branches. For those PRs, check out the branch
 and run the suite before merging. If checks must be bypassed, document the
 skipped checks, reason, and alternative verification in the PR description.
 
-CI runs one `lint-and-test` job for Ruff lint/format and backend unit tests on
+CI runs `lint-and-test` for Ruff lint/format and backend unit tests on
 pull requests targeting `main` or manual dispatch. It installs locked Python
 dependencies and the web workspace's runtime dependencies with pinned Node and
 pnpm so backend contract tests can invoke the real frontend parsers. The web
 install skips development dependencies and lifecycle scripts. Tests use provider
-substitutes, without PostgreSQL or Docker.
-There is no push trigger; superseded runs are cancelled and each job has a
-three-minute timeout. CI does not replace the full local suite. Installed hooks
+substitutes, without PostgreSQL or Docker. The `voice-test` job installs
+dependencies from `apps/voice/uv.lock` and runs the worker and speech unit tests.
+There is no push trigger and superseded runs are cancelled.
+CI does not replace the full local suite. Installed hooks
 and passing CI do not establish remote merge enforcement; see
 [dependency updates and pull requests](#dependency-updates-and-pull-requests).
 
