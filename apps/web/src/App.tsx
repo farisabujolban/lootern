@@ -17,6 +17,7 @@ import {
 import type { ChatResponse, Handle, Snapshot, PendingSubmission } from './api'
 import type { Room } from 'livekit-client'
 import { ClarificationFlow } from '@/components/chat/clarification-flow'
+import { ThreadMap } from '@/components/chat/thread-map'
 import { QuestionForm } from '@/components/chat/question-form'
 import { useVoice } from './voice'
 import { VoiceView } from '@/components/chat/voice-view'
@@ -66,6 +67,7 @@ export default function App({
     createVoiceRoom?: () => Room
 }) {
     const [message, setMessage] = useState('')
+    const conversationViewport = useRef<HTMLDivElement>(null)
     const editorRef = useRef<EditorView>(null)
     const [turns, setTurns] = useState<Turn[]>([])
     const [activeQuestion, setActiveQuestion] = useState<Question | null>(null)
@@ -750,8 +752,17 @@ export default function App({
                 </p>
             )}
             <MessageScrollerProvider autoScroll>
-                <MessageScroller className="my-6 flex-1">
+                <MessageScroller className="my-6 flex-1 flex-row">
+                    <ThreadMap
+                        viewportRef={conversationViewport}
+                        entries={turns.map((turn) => ({
+                            id: turn.id,
+                            title: turn.text,
+                            preview: turn.result.answer,
+                        }))}
+                    />
                     <MessageScrollerViewport
+                        ref={conversationViewport}
                         aria-label="Conversation"
                         className="scroll-fade rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
@@ -765,6 +776,7 @@ export default function App({
                                 <MessageScrollerItem
                                     key={`${turn.id}-question`}
                                     messageId={`${turn.id}-question`}
+                                    data-map-turn={turn.id}
                                     scrollAnchor
                                 >
                                     <UserMessage
