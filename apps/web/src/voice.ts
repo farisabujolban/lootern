@@ -83,6 +83,10 @@ export function useVoice(createRoom?: () => Room) {
         'Starting microphone' | 'Recording' | 'Transcribing' | null
     >(null)
 
+    const [dictationStream, setDictationStream] = useState<MediaStream | null>(
+        null,
+    )
+
     const [reading, setReading] = useState<string | null>(null)
     const [error, setError] = useState('')
 
@@ -93,6 +97,7 @@ export function useVoice(createRoom?: () => Room) {
         active?.cleanup?.()
         setStatus(null)
         setDictation(null)
+        setDictationStream(null)
         setReading(null)
 
         releaseRoom.current ??= active?.release
@@ -530,6 +535,7 @@ export function useVoice(createRoom?: () => Room) {
             }
 
             recorder.start()
+            setDictationStream(stream)
             setDictation('Recording')
         } catch {
             fail(
@@ -628,6 +634,7 @@ export function useVoice(createRoom?: () => Room) {
         enabled,
         status,
         dictation,
+        dictationStream,
         reading,
         error,
         releaseState,

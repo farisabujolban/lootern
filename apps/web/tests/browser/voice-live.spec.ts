@@ -102,7 +102,13 @@ async function complete(page: Page) {
     await page.evaluate(() =>
         window.feedVoiceFixture('/voice-smoke-followup.wav', true),
     )
-    const answer = page.getByRole('article', { name: 'Answer' })
+    // Completed replies render beneath the modal while the voice session runs.
+
+    const answer = page.getByRole('article', {
+        name: 'Answer',
+        includeHidden: true,
+    })
+
     const speaking = page.getByText('Speaking', { exact: true })
     await expect(speaking).toBeVisible({ timeout: 50_000 })
     await expect
@@ -120,6 +126,7 @@ async function complete(page: Page) {
     await expect(page.locator('audio')).toHaveJSProperty('muted', true)
     await expect(answer).toHaveCount(3, { timeout: 50_000 })
     await page.getByRole('button', { name: 'Stop voice' }).click()
+    await expect(page.getByRole('article', { name: 'Answer' })).toHaveCount(3)
     await typeQuestion(page, 'Show the catalog again.')
     await expect(answer).toHaveCount(4)
 

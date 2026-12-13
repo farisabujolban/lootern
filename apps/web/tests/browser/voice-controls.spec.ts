@@ -20,17 +20,80 @@ test.beforeEach(async ({ page }) => {
     )
 })
 
+test('voice covers the chat and the X returns to the same thread', async ({
+    page,
+    request,
+}) => {
+    const reset = await request.post('/__fixture/reset', {
+        data: { mode: 'success', memory: true },
+    })
+
+    expect(reset.ok()).toBe(true)
+
+    const dialog = page.getByRole('dialog', { name: 'Voice mode' })
+    const answer = page.getByRole('article', { name: 'Answer' })
+    let completeDispatch!: () => void
+
+    const closeRequested = new Promise<void>((resolve) => {
+        completeDispatch = resolve
+    })
+
+    await page.route('**/api/conversations/*/voice', async (route) => {
+        await closeRequested
+        await route.fulfill({ status: 503 })
+    })
+
+    await page.goto('/')
+    await page.getByRole('button', { name: initialQuestion }).click()
+    await expect(answer).toHaveCount(1)
+
+    try {
+        await page.getByRole('button', { name: 'Start voice' }).click()
+        await expect(dialog).toBeVisible()
+        await expect(dialog.getByRole('status')).toHaveText('Connecting')
+        expect(
+            await dialog.evaluate((element) => element.matches(':modal')),
+        ).toBe(true)
+        expect(await dialog.boundingBox()).toEqual({
+            x: 0,
+            y: 0,
+            ...page.viewportSize(),
+        })
+        expect(
+            await dialog.evaluate((element) =>
+                element.contains(document.elementFromPoint(10, 10)),
+            ),
+        ).toBe(true)
+        const end = dialog.getByRole('button', { name: 'Stop voice' })
+        await expect(end).toBeFocused()
+        await end.click()
+        await expect(dialog).toHaveCount(0)
+        await expect(answer).toHaveCount(1)
+    } finally {
+        completeDispatch()
+    }
+
+    await expect(
+        page.getByRole('button', { name: 'Start voice' }),
+    ).toBeEnabled()
+})
+
 test('dictation inserts at the cursor and waits for Send', async ({
     page,
     request,
 }) => {
     await page.addInitScript(() => {
+        let requests = 0
         const context = new AudioContext()
         const destination = context.createMediaStreamDestination()
         Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
             writable: true,
             configurable: true,
-            value: () => Promise.resolve(destination.stream),
+            value: () => {
+                document.body.dataset.microphoneRequests = String(++requests)
+
+                return Promise.resolve(destination.stream)
+            },
         })
     })
     await page.route('**/api/voice/dictate', (route) =>
@@ -47,7 +110,17 @@ test('dictation inserts at the cursor and waits for Send', async ({
     await mic.focus()
     await mic.press('Enter')
     await expect(page.getByText('Recording', { exact: true })).toBeVisible()
+    const waveform = page.locator('form canvas')
+    await expect(waveform).toBeVisible()
+    await expect(page.locator('body')).toHaveAttribute(
+        'data-microphone-requests',
+        '1',
+    )
+    await expect(page.getByRole('dialog', { name: 'Voice mode' })).toHaveCount(
+        0,
+    )
     await page.getByRole('button', { name: 'Finish dictation' }).press('Enter')
+    await expect(waveform).toHaveCount(0)
     await expectDraft(editor, 'Show recent Steam reviews')
     expect(await calls(request)).toEqual([])
 

@@ -1,4 +1,8 @@
-export function VoiceIcon({ kind }: { kind: 'mic' | 'speaker' | 'stop' }) {
+export function VoiceIcon({
+    kind,
+}: {
+    kind: 'mic' | 'speaker' | 'stop' | 'close'
+}) {
     return (
         <svg
             aria-hidden="true"
@@ -17,6 +21,7 @@ export function VoiceIcon({ kind }: { kind: 'mic' | 'speaker' | 'stop' }) {
             {kind === 'speaker' && (
                 <path d="M11 4 6 9H3v6h3l5 5zm4 5a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" />
             )}
+            {kind === 'close' && <path d="m6 6 12 12M18 6 6 18" />}
             {kind === 'stop' && (
                 <rect x="6" y="6" width="12" height="12" rx="2" />
             )}

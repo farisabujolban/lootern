@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import type { FormEventHandler, ReactNode, RefObject } from 'react'
 import type { EditorView } from '@codemirror/view'
 import { safePrefix } from '@/lib/editor/input-extensions'
+import { LiveWaveform } from '@/components/elevenlabs-ui/live-waveform'
 import { VoiceIcon } from './voice-icon'
 import { ModelSelector } from '@/components/chat/model-selector'
 import { TextInput } from '@/components/ui/text-input'
@@ -21,6 +22,7 @@ type QuestionFormProps = {
     onSubmit: FormEventHandler<HTMLFormElement>
     handsFree?: ReactNode
     dictation?: 'Starting microphone' | 'Recording' | 'Transcribing' | null
+    dictationStream?: MediaStream | null
     onDictate?: (insert: (transcript: string) => void) => void
     onCancelDictation?: () => void
 }
@@ -35,6 +37,7 @@ export function QuestionForm({
     onSubmit,
     handsFree,
     dictation,
+    dictationStream,
     onDictate,
     onCancelDictation,
 }: QuestionFormProps) {
@@ -107,6 +110,11 @@ export function QuestionForm({
                     disabled={blocked}
                     required
                 />
+                {dictation === 'Recording' && dictationStream && (
+                    <InputGroupAddon align="block-end" className="py-0">
+                        <LiveWaveform stream={dictationStream} />
+                    </InputGroupAddon>
+                )}
                 <InputGroupAddon
                     align="block-end"
                     className="justify-between gap-3"

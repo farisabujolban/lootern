@@ -19,6 +19,7 @@ import type { Room } from 'livekit-client'
 import { ClarificationFlow } from '@/components/chat/clarification-flow'
 import { QuestionForm } from '@/components/chat/question-form'
 import { useVoice } from './voice'
+import { VoiceView } from '@/components/chat/voice-view'
 import { VoiceIcon } from '@/components/chat/voice-icon'
 import { Answer } from '@/components/chat/answer'
 import { CopyMessage } from '@/components/chat/copy-message'
@@ -707,6 +708,9 @@ export default function App({
 
     return (
         <main className="mx-auto flex h-dvh max-w-212.5 flex-col px-7 pt-9.5 pb-7.5 max-[500px]:px-5 max-[500px]:py-6.25">
+            {voice.status && (
+                <VoiceView status={voice.status} onEnd={toggleVoice} />
+            )}
             <header className="shrink-0">
                 <a
                     className="text-[29px] font-[750] tracking-[-1.3px] text-brand no-underline"
@@ -904,13 +908,11 @@ export default function App({
                     </Button>
                 </div>
             )}
-            {(voice.status ||
-                voice.dictation ||
-                voice.releaseState === 'stopping') && (
+            {(voice.dictation || voice.releaseState === 'stopping') && (
                 <p role="status" className="mb-2 text-sm text-muted-foreground">
                     {voice.releaseState === 'stopping'
                         ? 'Stopping voice…'
-                        : (voice.dictation ?? voice.status)}
+                        : voice.dictation}
                 </p>
             )}
             {voice.releaseState === 'failed' && (
@@ -946,11 +948,10 @@ export default function App({
                             type="button"
                             variant="outline"
                             size="sm"
-                            aria-pressed={!!voice.status}
                             disabled={
+                                !!voice.status ||
                                 voice.releaseState === 'stopping' ||
-                                (!voice.status &&
-                                    !voice.releaseState &&
+                                (!voice.releaseState &&
                                     (message.length > 0 ||
                                         pending ||
                                         running ||
@@ -963,13 +964,12 @@ export default function App({
                                 ? 'Retry stopping voice'
                                 : voice.releaseState === 'stopping'
                                   ? 'Stopping voice…'
-                                  : voice.status
-                                    ? 'Stop voice'
-                                    : 'Start voice'}
+                                  : 'Start voice'}
                         </Button>
                     ) : undefined
                 }
                 dictation={voice.dictation}
+                dictationStream={voice.dictationStream}
                 onDictate={
                     voice.enabled
                         ? (insert) => void voice.dictate(insert)

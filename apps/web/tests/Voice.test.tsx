@@ -3,11 +3,22 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Room, RoomEvent } from 'livekit-client'
 import type { RemoteParticipant } from 'livekit-client'
-import { expect, test, vi } from 'vitest'
+import { beforeAll, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 import App from '../src/App'
 import type { Snapshot } from '../src/api'
 import { completed, handle } from './clarification-fixtures'
+
+beforeAll(() => {
+    // jsdom has no native dialog top layer. Browser checks exercise its modal behavior.
+    HTMLDialogElement.prototype.showModal = function () {
+        this.open = true
+    }
+
+    HTMLDialogElement.prototype.close = function () {
+        this.open = false
+    }
+})
 
 function workerEvent(room: Room, event: Record<string, string>) {
     room.emit(

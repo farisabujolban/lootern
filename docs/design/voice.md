@@ -42,10 +42,15 @@ browser refreshes the conversation before enabling another send. When the
 connection is lost, use **Refresh conversation** if the turn has yet to settle.
 If speech fails after a commit, the chat still shows the answer.
 
-Dictation records up to 19 seconds, inserts the transcript at the current
-CodeMirror cursor, and leaves Send to the user. Cancel discards the recording or
-pending transcript. Read aloud streams speech for each completed reply as the
-speech service generates it. Starting another audio feature releases the prior
+Start voice opens a full-screen orb above the current chat. The orb changes
+with the voice session state. The X ends the session and returns to the same
+thread.
+
+Dictation records up to 19 seconds and shows a waveform from the recording
+stream in the composer. It inserts the transcript at the current CodeMirror
+cursor and leaves Send to the user. Cancel discards the recording or pending
+transcript. Read aloud streams speech for each completed reply as the speech
+service generates it. Starting another audio feature releases the prior
 microphone or playback.
 
 ## Download the models
@@ -157,11 +162,12 @@ Run `uv run --locked pytest tests/test_voice.py` for authorization, replay,
 reservation and failure checks. `pnpm test:browser` includes the dictation and
 read-aloud checks against the synthetic browser fixture.
 
-For a live smoke test, type a question. Start voice and ask a follow-up after
-**Listening** appears. During **Speaking**, ask another follow-up. Verify the
-first reply stays visible while playback stops. Stop voice and send a typed
-question. Reload the tab and verify the four question-answer pairs each appear
-once. Use a question sequence that completes without clarification. To check
+For a live smoke test, type a question. Start voice and ask a follow-up once
+the orb switches to listening. While the assistant is speaking, ask another
+follow-up and verify that playback stops. Close the orb view with the X. Verify
+that both completed voice replies are in the original thread, then send another
+typed question. Reload the tab and verify the four question-answer pairs each
+appear once. Use a question sequence that completes without clarification. To check
 clarification separately, trigger the existing questionnaire in voice mode and
 complete it using the form.
 
