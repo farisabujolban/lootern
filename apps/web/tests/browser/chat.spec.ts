@@ -17,7 +17,34 @@ test('initial page shows two suggestions and makes no chat request', async ({
     request,
 }, info) => {
     await page.goto('/')
-    await expectDraft(page.getByRole('textbox', { name: 'Your question' }), '')
+    const field = page.getByRole('textbox', { name: 'Your question' })
+    await expectDraft(field, '')
+    await expect(field.getByText('Ask Lootern', { exact: true })).toBeVisible()
+    const prompt = page.getByRole('heading', {
+        name: 'Ask anything about Steam games',
+    })
+    await expect(prompt).toBeInViewport({ ratio: 1 })
+    const wordmark = page.getByRole('link', { name: 'lootern.' })
+    await expect(wordmark).toBeVisible()
+    await expect(page.locator('main > header')).toHaveCount(0)
+    const [logoBox, promptBox, emptyBox, threadBox] = await Promise.all([
+        wordmark.boundingBox(),
+        prompt.boundingBox(),
+        prompt.locator('..').boundingBox(),
+        page.locator('[data-slot="message-scroller"]').boundingBox(),
+    ])
+    if (!logoBox || !promptBox || !emptyBox || !threadBox)
+        throw new Error('Expected a visible empty chat')
+    expect(threadBox.y).toBe(0)
+    expect(logoBox.y + logoBox.height).toBeLessThan(promptBox.y)
+    expect(emptyBox.x + emptyBox.width / 2).toBeCloseTo(
+        threadBox.x + threadBox.width / 2,
+        1,
+    )
+    expect(emptyBox.y + emptyBox.height / 2).toBeCloseTo(
+        threadBox.y + threadBox.height / 2,
+        1,
+    )
     await expect(
         page.getByRole('button', { name: 'Ask Lootern' }),
     ).toBeDisabled()
@@ -79,6 +106,14 @@ for (const question of [
         await expect(
             page.getByRole('group', { name: 'Suggested questions' }),
         ).toHaveCount(0)
+        await expect(
+            page.getByRole('heading', {
+                name: 'Ask anything about Steam games',
+            }),
+        ).toHaveCount(0)
+        await expect(page.getByRole('link', { name: 'lootern.' })).toHaveCount(
+            0,
+        )
         await expect(field).toBeEnabled()
         await expectDraft(field, '')
         await expect(
@@ -202,11 +237,11 @@ test('supports keyboard submission and literal editor newlines', async ({
         page.getByRole('textbox', { name: 'Your question' }),
     ).toBeEditable()
     await page.keyboard.press('Tab')
-    await expect(page.getByRole('link', { name: 'lootern.' })).toBeFocused()
-    await page.keyboard.press('Tab')
     await expect(
         page.getByRole('region', { name: 'Conversation', exact: true }),
     ).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('link', { name: 'lootern.' })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
         page.getByRole('button', { name: initialQuestion }),
@@ -270,8 +305,7 @@ test('long literal answers fit the viewport and allow keyboard scrolling', async
         exact: true,
     })
 
-    await page.getByRole('link', { name: 'lootern.' }).focus()
-    await page.keyboard.press('Tab')
+    await viewport.focus()
     await expect(viewport).toBeFocused()
     const previousScroll = await viewport.evaluate((node) => node.scrollTop)
     await viewport.press('PageDown')
@@ -393,6 +427,25 @@ test('scrolls the thread without moving the composer off screen', async ({
         name: 'Conversation',
         exact: true,
     })
+    const scrollGutter = await viewport.evaluate((element) => {
+        const rightEdge =
+            element.getBoundingClientRect().left +
+            element.clientLeft +
+            element.clientWidth
+        const messages = element.querySelectorAll(
+            '[data-slot="message-scroller-item"]',
+        )
+        return (
+            rightEdge -
+            Math.max(
+                ...Array.from(
+                    messages,
+                    (message) => message.getBoundingClientRect().right,
+                ),
+            )
+        )
+    })
+    expect(scrollGutter).toBeGreaterThanOrEqual(20)
 
     await viewport.focus()
     await page.keyboard.press('Home')

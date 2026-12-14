@@ -732,74 +732,65 @@ export default function App({
         }
     }
 
+    const emptyThread = turns.length === 0 && activeQuestion === null
     const resetButtonVisible =
         showResetChatButton && (mode === 'memory' || mode === 'unavailable')
 
     return (
-        <main className="mx-auto flex h-dvh max-w-212.5 flex-col px-7 pt-9.5 pb-7.5 max-[500px]:px-5 max-[500px]:py-6.25 max-[360px]:px-3">
-            <header className="flex shrink-0 items-center justify-between gap-3 pr-3.25 max-[500px]:pr-1.75 max-[360px]:pr-1.25">
-                <a
-                    className="inline-flex h-chat-control items-center text-(length:--chat-control-size) leading-none font-[750] tracking-[-1.3px] text-brand no-underline"
-                    href="/"
-                >
-                    <span className="-translate-y-px">
-                        lootern<span className="text-brand-accent">.</span>
-                    </span>
-                </a>
-                {(mode === 'unavailable' || resetButtonVisible) && (
-                    <div className="flex items-center gap-2 max-[500px]:gap-1">
-                        {mode === 'unavailable' && (
-                            <>
-                                <Button
-                                    type="button"
-                                    variant="chat-ghost"
-                                    size="icon"
-                                    className="size-chat-control"
-                                    aria-label="Retry connection"
-                                    title="Retry connection"
-                                    disabled={pending || !!voice.releaseState}
-                                    onClick={() => {
-                                        setError('')
-                                        void initialize()
-                                    }}
-                                >
-                                    <MaterialSymbol name="refresh" />
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="chat-ghost"
-                                    size="icon"
-                                    className="size-chat-control"
-                                    aria-label="Start a new chat"
-                                    title="Start a new chat"
-                                    disabled={pending || !!voice.releaseState}
-                                    onClick={() => void reset(true)}
-                                >
-                                    <MaterialSymbol name="add_comment" />
-                                </Button>
-                            </>
-                        )}
-                        {resetButtonVisible && (
+        <main className="mx-auto flex h-dvh max-w-206.5 flex-col px-4 pb-7.5">
+            {(mode === 'unavailable' || resetButtonVisible) && (
+                <header className="mt-9.5 mb-6 flex shrink-0 justify-end gap-2 pr-3.25">
+                    {mode === 'unavailable' && (
+                        <>
                             <Button
                                 type="button"
                                 variant="chat-ghost"
                                 size="icon"
-                                className="size-chat-control bg-panel dark:bg-input/30"
-                                aria-label="Reset chat"
-                                title="Reset chat"
-                                disabled={
-                                    mode === 'unavailable' ||
-                                    pending ||
-                                    !!voice.releaseState
-                                }
-                                onClick={() => void reset()}
+                                className="size-chat-control"
+                                aria-label="Retry connection"
+                                title="Retry connection"
+                                disabled={pending || !!voice.releaseState}
+                                onClick={() => {
+                                    setError('')
+                                    void initialize()
+                                }}
                             >
-                                <MaterialSymbol name="ink_eraser" />
+                                <MaterialSymbol name="refresh" />
                             </Button>
-                        )}
-                    </div>
-                )}
-            </header>
+                            <Button
+                                type="button"
+                                variant="chat-ghost"
+                                size="icon"
+                                className="size-chat-control"
+                                aria-label="Start a new chat"
+                                title="Start a new chat"
+                                disabled={pending || !!voice.releaseState}
+                                onClick={() => void reset(true)}
+                            >
+                                <MaterialSymbol name="add_comment" />
+                            </Button>
+                        </>
+                    )}
+                    {resetButtonVisible && (
+                        <Button
+                            type="button"
+                            variant="chat-ghost"
+                            size="icon"
+                            className="size-chat-control bg-panel dark:bg-input/30"
+                            aria-label="Reset chat"
+                            title="Reset chat"
+                            disabled={
+                                mode === 'unavailable' ||
+                                pending ||
+                                !!voice.releaseState
+                            }
+                            onClick={() => void reset()}
+                        >
+                            <MaterialSymbol name="ink_eraser" />
+                        </Button>
+                    )}
+                </header>
+            )}
             <h1 className="sr-only">Lootern chat</h1>
             {truncated && (
                 <p>
@@ -808,7 +799,7 @@ export default function App({
                 </p>
             )}
             <MessageScrollerProvider autoScroll>
-                <MessageScroller className="my-6 flex-1 flex-row [--voice-orb-size:min(5rem,16dvh)]">
+                <MessageScroller className="mb-6 flex-1 flex-row [--voice-orb-size:min(5rem,16dvh)]">
                     <ThreadMap
                         viewportRef={conversationViewport}
                         entries={turns.map((turn) => ({
@@ -820,7 +811,7 @@ export default function App({
                     <MessageScrollerViewport
                         ref={conversationViewport}
                         aria-label="Conversation"
-                        className="scroll-fade-t rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="scroll-fade-t rounded-md pe-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <MessageScrollerContent
                             className={
@@ -968,6 +959,30 @@ export default function App({
                             )}
                         </MessageScrollerContent>
                     </MessageScrollerViewport>
+                    {emptyThread &&
+                        !pending &&
+                        !error &&
+                        !voice.status &&
+                        (mode === 'memory' || mode === 'independent') && (
+                            <div className="pointer-events-none absolute inset-0 grid place-items-center px-4 text-center">
+                                <div className="flex flex-col items-center gap-3">
+                                    <a
+                                        className="pointer-events-auto inline-flex h-chat-control items-center text-(length:--chat-control-size) leading-none font-[750] tracking-[-1.3px] text-brand no-underline"
+                                        href="/"
+                                    >
+                                        <span className="-translate-y-px">
+                                            lootern
+                                            <span className="text-brand-accent">
+                                                .
+                                            </span>
+                                        </span>
+                                    </a>
+                                    <h2 className="text-xl font-semibold tracking-tight text-balance text-heading sm:text-2xl">
+                                        Ask anything about Steam games
+                                    </h2>
+                                </div>
+                            </div>
+                        )}
                     {voice.status && <VoiceView status={voice.status} />}
                     <MessageScrollerButton
                         variant="chat-ghost"
@@ -979,7 +994,7 @@ export default function App({
                     />
                 </MessageScroller>
             </MessageScrollerProvider>
-            {turns.length === 0 && activeQuestion === null && (
+            {emptyThread && (
                 <div
                     role="group"
                     aria-label="Suggested questions"

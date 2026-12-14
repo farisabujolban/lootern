@@ -135,7 +135,7 @@ export function QuestionForm({
                     id="message"
                     aria-labelledby="message-label"
                     value={message}
-                    placeholder="Ask about Steam games..."
+                    placeholder="Ask Lootern"
                     maxLength={4000}
                     onChange={onMessageChange}
                     grammar={{ enabled: true }}
