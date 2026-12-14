@@ -14,7 +14,14 @@ import {
     deleteConversation,
     RequestError,
 } from './api'
-import type { ChatResponse, Handle, Snapshot, PendingSubmission } from './api'
+import type {
+    ChatResponse,
+    Handle,
+    Snapshot,
+    PendingSubmission,
+    ThinkingLevel,
+} from './api'
+import { defaultThinkingLevel, thinkingLevels } from '@/lib/thinking-level'
 import type { Room } from 'livekit-client'
 import { ClarificationFlow } from '@/components/chat/clarification-flow'
 import { ThreadMap } from '@/components/chat/thread-map'
@@ -67,6 +74,8 @@ export default function App({
     createVoiceRoom?: () => Room
 }) {
     const [message, setMessage] = useState('')
+    const [thinkingLevel, setThinkingLevel] =
+        useState<ThinkingLevel>(defaultThinkingLevel)
     const conversationViewport = useRef<HTMLDivElement>(null)
     const editorRef = useRef<EditorView>(null)
     const [turns, setTurns] = useState<Turn[]>([])
@@ -89,6 +98,12 @@ export default function App({
     const [snapshot, setSnapshot] = useState<Snapshot | undefined>()
     const [truncated, setTruncated] = useState(false)
     const submission = useRef<PendingSubmission | undefined>(undefined)
+    const [thinkingLevelLocked, setThinkingLevelLocked] = useState(false)
+
+    function setPendingSubmission(next: PendingSubmission | undefined) {
+        submission.current = next
+        setThinkingLevelLocked(!!next)
+    }
     // Releasing a transport identity must not give an older attempt ownership
     // of the current draft. Terminal snapshots may also be applied repeatedly.
     const draftOwner = useRef<string | undefined>(undefined)
@@ -156,7 +171,7 @@ export default function App({
             setActiveQuestion(null)
 
             if (!preserveDraft) setMessage('')
-            submission.current = undefined
+            setPendingSubmission(undefined)
             sessionStorage.removeItem(
                 `lootern-chat-submission:${snapshot.conversation_id}`,
             )
@@ -184,7 +199,7 @@ export default function App({
                 attempt.status !== 'running' &&
                 attempt.status !== 'awaiting_clarification'
             ) {
-                submission.current = undefined
+                setPendingSubmission(undefined)
                 sessionStorage.removeItem(
                     `lootern-chat-submission:${snapshot.conversation_id}`,
                 )
@@ -213,7 +228,7 @@ export default function App({
             )
         ) {
             reconciledTerminal.current = submission.current?.submission_id
-            submission.current = undefined
+            setPendingSubmission(undefined)
             sessionStorage.removeItem(
                 `lootern-chat-submission:${snapshot.conversation_id}`,
             )
@@ -235,9 +250,10 @@ export default function App({
                     'Invalid saved question. Reset the chat to continue.',
                 )
             const pending = parsed.data
-            submission.current = pending
+            setPendingSubmission(pending)
             draftOwner.current = pending.submission_id
             setMessage(pending.message)
+            setThinkingLevel(pending.thinking_level ?? defaultThinkingLevel)
             setActiveQuestion({
                 id: pending.submission_id,
                 text: pending.message,
@@ -370,7 +386,7 @@ export default function App({
                     `lootern-clarification:${previousHandle.conversation_id}`,
                 )
             setActiveQuestion(null)
-            submission.current = undefined
+            setPendingSubmission(undefined)
             draftOwner.current = undefined
             reconciledTerminal.current = undefined
 
@@ -539,6 +555,7 @@ export default function App({
             submission_id: crypto.randomUUID(),
             expected_revision: revision,
             message: text.trim(),
+            thinking_level: thinkingLevel,
         }
 
         if (mode === 'memory' && handle) {
@@ -547,7 +564,7 @@ export default function App({
                     `lootern-chat-submission:${handle.conversation_id}`,
                     JSON.stringify(identity),
                 )
-                submission.current = identity
+                setPendingSubmission(identity)
             } catch {
                 setError(
                     'Could not save this question for recovery. Free session storage and retry.',
@@ -575,6 +592,7 @@ export default function App({
                 question.text,
                 handle,
                 submission.current,
+                identity.thinking_level ?? defaultThinkingLevel,
             )
 
             if ('snapshot' in result) {
@@ -610,7 +628,7 @@ export default function App({
             }
 
             reconciledTerminal.current = identity.submission_id
-            submission.current = undefined
+            setPendingSubmission(undefined)
 
             if (handle)
                 sessionStorage.removeItem(
@@ -667,7 +685,7 @@ export default function App({
                         failure.code,
                     )
                 ) {
-                    submission.current = undefined
+                    setPendingSubmission(undefined)
 
                     if (handle)
                         sessionStorage.removeItem(
@@ -679,7 +697,7 @@ export default function App({
                     try {
                         const latest = await getConversation(handle)
                         restore(latest)
-                        submission.current = undefined
+                        setPendingSubmission(undefined)
                         sessionStorage.removeItem(
                             `lootern-chat-submission:${handle.conversation_id}`,
                         )
@@ -990,6 +1008,9 @@ export default function App({
                 onCancelDictation={() => void voice.stop()}
                 message={message}
                 pending={pending}
+                thinkingLevel={thinkingLevel}
+                thinkingLevelLocked={thinkingLevelLocked}
+                onThinkingLevelChange={setThinkingLevel}
                 disabled={
                     mode === 'loading' ||
                     mode === 'unavailable' ||
@@ -1052,6 +1073,7 @@ const savedQuestionSchema = z
         submission_id: z.string(),
         message: z.string(),
         expected_revision: z.number().refine(Number.isSafeInteger),
+        thinking_level: z.enum(thinkingLevels).optional(),
     })
     .passthrough()
 

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import type { FormEventHandler, ReactNode, RefObject } from 'react'
+import type { ThinkingLevel } from '@/api'
 import type { EditorView } from '@codemirror/view'
 import { safePrefix } from '@/lib/editor/input-extensions'
 import { LiveWaveform } from '@/components/elevenlabs-ui/live-waveform'
@@ -17,6 +18,9 @@ type QuestionFormProps = {
     message: string
     context?: string
     pending: boolean
+    thinkingLevel: ThinkingLevel
+    thinkingLevelLocked: boolean
+    onThinkingLevelChange: (level: ThinkingLevel) => void
     disabled?: boolean
     onMessageChange: (message: string) => void
     onSubmit: FormEventHandler<HTMLFormElement>
@@ -32,6 +36,9 @@ export function QuestionForm({
     message,
     context = 'Each question is independent.',
     pending,
+    thinkingLevel,
+    thinkingLevelLocked,
+    onThinkingLevelChange,
     disabled = false,
     onMessageChange,
     onSubmit,
@@ -118,13 +125,15 @@ export function QuestionForm({
                 )}
                 <InputGroupAddon
                     align="block-end"
-                    className="justify-between gap-3"
+                    className="gap-2 max-[500px]:gap-1 max-[500px]:px-1.5 max-[360px]:px-1"
                 >
-                    <div className="flex min-w-0 flex-col items-start gap-1">
-                        <div ref={setGrammarControls} />
-                        <ModelSelector disabled={blocked} />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-end gap-2">
+                    <div className="shrink-0" ref={setGrammarControls} />
+                    <div className="ml-auto flex min-w-0 items-center justify-end gap-2 max-[500px]:gap-1 max-[360px]:gap-0.5">
+                        <ModelSelector
+                            disabled={blocked || thinkingLevelLocked}
+                            level={thinkingLevel}
+                            onLevelChange={onThinkingLevelChange}
+                        />
                         {handsFree}
                         {onDictate && (
                             <InputGroupButton

@@ -49,3 +49,10 @@ The chat controls use 20 px [Google Material Symbols Outlined](https://github.co
 The [MaterialSymbol component](../../apps/web/src/components/ui/material-symbol.tsx) preserves the upstream paths and adapts the SVG wrappers to use the interface colors and sizes.
 The browser build includes the [Apache License 2.0](../../apps/web/public/assets/material-symbols-LICENSE.txt)
 at `/assets/material-symbols-LICENSE.txt`.
+
+## Chat model selector
+
+The chat model selector adapts Viora UI’s [Adaptive Slider](https://www.vioraui.dedyn.io/components/adaptive-slider)
+by Kartik Mhatre for Lootern’s Gemini thinking levels. The browser build
+includes the [upstream MIT license](../../apps/web/public/assets/viora-adaptive-slider-LICENSE.txt)
+at `/assets/viora-adaptive-slider-LICENSE.txt`.

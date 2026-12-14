@@ -165,7 +165,7 @@ test('shows the API error, retains the question, and permits resubmission', asyn
     await expect(page.getByRole('button', { name: /^Grammar/ })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
-        page.getByRole('button', { name: 'Model: Gemini 3.5 Flash-Lite' }),
+        page.getByRole('button', { name: /^Model: Gemini 3\.5 Flash-Lite · / }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
@@ -212,7 +212,7 @@ test('supports keyboard submission and literal editor newlines', async ({
     await expect(page.getByRole('button', { name: /^Grammar/ })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
-        page.getByRole('button', { name: 'Model: Gemini 3.5 Flash-Lite' }),
+        page.getByRole('button', { name: /^Model: Gemini 3\.5 Flash-Lite · / }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
@@ -229,7 +229,7 @@ test('supports keyboard submission and literal editor newlines', async ({
     await expect(page.getByRole('button', { name: /^Grammar/ })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
-        page.getByRole('button', { name: 'Model: Gemini 3.5 Flash-Lite' }),
+        page.getByRole('button', { name: /^Model: Gemini 3\.5 Flash-Lite · / }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
@@ -471,7 +471,7 @@ test('copies questions and answers with confirmation', async ({
     ).toEqual(timestamps)
 })
 
-test('model selector offers only the current Gemini model and supports keyboard dismissal', async ({
+test('model selector changes Gemini thinking, resets to Low, and supports keyboard dismissal', async ({
     page,
     request,
 }, info) => {
@@ -483,29 +483,104 @@ test('model selector offers only the current Gemini model and supports keyboard 
     await page.goto('/')
 
     const selector = page.getByRole('button', {
-        name: 'Model: Gemini 3.5 Flash-Lite',
+        name: /^Model: Gemini 3\.5 Flash-Lite · /,
     })
 
+    await expect(selector).toBeEnabled()
     await selector.focus()
     await page.keyboard.press('Enter')
-    const menu = page.getByRole('menu', { name: 'Model' })
-    await expect(menu).toBeVisible()
+    const panel = page.getByRole('dialog', { name: 'Model' })
+    await expect(panel).toBeVisible()
+    await expect(selector).toHaveAccessibleName(
+        'Model: Gemini 3.5 Flash-Lite · Low',
+    )
+    const name = 'Gemini 3.5 Flash-Lite'
+    await expect(selector.getByText(name)).toHaveCSS(
+        'color',
+        'rgb(255, 255, 255)',
+    )
+    await expect(panel.getByText(name)).toHaveCSS('color', 'rgb(255, 255, 255)')
+    const composer = page.locator('form [data-slot="input-group"]')
+    const composerBackground = await composer.evaluate(
+        (element) => getComputedStyle(element).backgroundColor,
+    )
+    await expect(selector).toHaveCSS('background-color', composerBackground)
 
-    const model = page.getByRole('menuitemradio', {
-        name: 'Gemini 3.5 Flash-Lite',
-    })
-
-    await expect(model).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByRole('menuitemradio')).toHaveCount(1)
+    const horizontalEdges = async () => {
+        const [button, popup] = await Promise.all([
+            selector.boundingBox(),
+            panel.boundingBox(),
+        ])
+        if (!button || !popup)
+            throw new Error('Expected the open model selector')
+        return {
+            anchor: Math.round(button.x + button.width),
+            panel: Math.round(popup.x + popup.width),
+            width: Math.round(button.width),
+        }
+    }
+    const initial = await horizontalEdges()
+    expect(initial.panel).toBe(initial.anchor)
+    const slider = panel.getByRole('slider', { name: 'Thinking level' })
+    const reset = panel.getByRole('button', { name: 'Reset to default (Low)' })
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Low')
+    await slider.click({ position: { x: 5, y: 14 } })
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Minimal')
+    expect(
+        await slider.evaluate((element) =>
+            element.parentElement
+                ? getComputedStyle(element.parentElement).boxShadow
+                : null,
+        ),
+    ).toBe('none')
+    await expect.poll(horizontalEdges).toEqual(initial)
+    await slider.press('ArrowRight')
+    await slider.press('ArrowRight')
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Medium')
+    await expect.poll(horizontalEdges).toEqual(initial)
+    await slider.press('End')
+    await expect(slider).toHaveAttribute('aria-valuetext', 'High')
+    await expect.poll(horizontalEdges).toEqual(initial)
+    await expect(selector).toHaveAccessibleName(
+        'Model: Gemini 3.5 Flash-Lite · High',
+    )
+    await reset.click()
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Low')
+    await expect(selector).toHaveAccessibleName(
+        'Model: Gemini 3.5 Flash-Lite · Low',
+    )
+    await slider.press('End')
+    for (const control of [selector, panel]) {
+        await expect(control.locator('img')).toBeVisible()
+        await expect
+            .poll(() =>
+                control
+                    .locator('img')
+                    .evaluate((image) =>
+                        image instanceof HTMLImageElement
+                            ? image.naturalWidth
+                            : 0,
+                    ),
+            )
+            .toBeGreaterThan(0)
+    }
     await scan(page, info, 'model-selector')
     await page.keyboard.press('Escape')
-    await expect(menu).toHaveCount(0)
+    await expect(panel).toHaveCount(0)
     await expect(selector).toBeFocused()
     await selector.click()
-    await model.click()
-    await expect(menu).toHaveCount(0)
+    await expect(panel).toBeVisible()
+    await selector.click()
+    await expect(panel).toHaveCount(0)
     await expect(selector).toBeFocused()
     expect(await calls(request)).toEqual([])
+    const sent = page.waitForRequest(
+        (request) =>
+            request.url().endsWith('/api/chat') && request.method() === 'POST',
+    )
+    await page.getByRole('button', { name: initialQuestion }).click()
+    expect((await sent).postData()).toContain('"thinking_level":"high"')
+    await expect(page.getByText(renderedAnswer, { exact: true })).toBeVisible()
     expect(violations).toEqual([])
 })
 
