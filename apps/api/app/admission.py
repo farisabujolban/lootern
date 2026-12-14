@@ -6,9 +6,15 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Lock
+from typing import cast
 
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    DotEnvSettingsSource,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
 
 from .contracts import AppError
 from .settings import ROOT
@@ -31,6 +37,24 @@ class AdmissionSettings(BaseSettings):
     max_clients: int = Field(
         default=10_000, gt=0, validation_alias="CHAT_RATE_LIMIT_MAX_CLIENTS"
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        dotenv = cast(DotEnvSettingsSource, dotenv_settings)
+        # Pydantic treats None from a bare dotenv entry as missing. An empty
+        # string preserves the entry so the integer validator can reject it.
+        dotenv.env_vars = {
+            name: "" if value is None else value
+            for name, value in dotenv.env_vars.items()
+        }
+        return init_settings, env_settings, dotenv, file_secret_settings
 
 
 class AdmissionError(AppError):
