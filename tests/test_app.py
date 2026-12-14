@@ -3,7 +3,14 @@ from uuid import uuid4
 
 import pytest
 from app.agent import ChatService
-from app.contracts import LIMITATION, AppError, ErrorDetail, SchemaResult, Table
+from app.contracts import (
+    LIMITATION,
+    AppError,
+    ErrorDetail,
+    SchemaResult,
+    Table,
+    ToolActivity,
+)
 from app.factory import create_app
 from app.settings import Settings
 from fastapi.testclient import TestClient
@@ -135,7 +142,9 @@ def test_chat_thinking_level_reaches_gemini_and_participates_in_replay(
     service = ChatService(settings)
     recorded = []
 
-    async def record_request(self: ChatService, message: str, **_kwargs):
+    async def record_request(
+        self: ChatService, message: str, **_kwargs: object
+    ) -> tuple[str, list[str], list[ToolActivity]]:
         assert isinstance(self.model, ChatGoogleGenerativeAI)
         request = self.model._prepare_request([HumanMessage(content=message)])
         recorded.append(request["config"].thinking_config.thinking_level.value)

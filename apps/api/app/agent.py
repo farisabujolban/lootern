@@ -2,7 +2,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from copy import copy
-from typing import Any, Self
+from typing import Any, TypeVar
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
@@ -44,6 +44,7 @@ from .table_attachments import TableAttachment
 from .tools import get_database_schema
 
 logger = logging.getLogger(__name__)
+_ChatServiceT = TypeVar("_ChatServiceT", bound="ChatService")
 
 
 @wrap_model_call
@@ -92,7 +93,7 @@ class ChatService:
         self.model = model
         self.document_settings = DocumentSettings() if settings.document_rag else None
 
-    def for_thinking_level(self, level: ThinkingLevel) -> Self:
+    def for_thinking_level(self: _ChatServiceT, level: ThinkingLevel) -> _ChatServiceT:
         if not isinstance(self.model, ChatGoogleGenerativeAI) or (
             self.model.reasoning_effort == level
         ):

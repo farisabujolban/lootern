@@ -670,7 +670,9 @@ function GrammarReviewItem({
                             disabled={disabled}
                             onClick={() => onAction(action)}
                         >
-                            {isSuggestionAction(action) ? action.label : action.name}
+                            {isSuggestionAction(action)
+                                ? action.label
+                                : action.name}
                         </button>
                     ))}
                 </div>
