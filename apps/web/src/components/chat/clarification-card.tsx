@@ -280,6 +280,7 @@ export function ClarificationCard({
                                             }
                                             maxLengthUnit="codePoint"
                                             grammar={grammar}
+                                            grammarReviewInline
                                             value={answer?.text ?? ''}
                                             className="rounded-md border bg-background focus-within:ring-2 focus-within:ring-ring"
                                             onChange={(text) =>

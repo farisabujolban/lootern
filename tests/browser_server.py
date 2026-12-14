@@ -24,6 +24,7 @@ from pydantic import BaseModel, SecretStr
 from pydantic_settings import SettingsConfigDict
 
 from tests import browser_clarification
+from tests.fakes import SchemaModel
 
 ANSWER = "Synthetic schema: **game** <script>literal text</script>."
 LONG_ANSWER = "\n".join(f"Synthetic table {i}: " + "column_" * 15 for i in range(80))
@@ -64,8 +65,9 @@ class SyntheticService:
 
 class SyntheticTableService(ChatService):
     def __init__(self) -> None:
-        self.settings = Settings(
-            reader_password=SecretStr("synthetic"), analytical_tools=False
+        super().__init__(
+            Settings(reader_password=SecretStr("synthetic"), analytical_tools=False),
+            model=SchemaModel(),
         )
         self.calls: list[str] = []
 

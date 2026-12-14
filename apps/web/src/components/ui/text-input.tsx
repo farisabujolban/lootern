@@ -47,6 +47,7 @@ type TextInputProps = {
     scrollFade?: boolean
     mode?: InputMode
     grammar?: GrammarSettings
+    grammarReviewInline?: boolean
     cspNonce?: string
     onEditor?: (view: EditorView | null) => void
     /** Optional host footer slot. Without it, controls appear below the editor. */
@@ -559,6 +560,7 @@ export function TextInput(props: TextInputProps) {
                 <section
                     id={reviewId}
                     data-grammar-review=""
+                    data-inline={props.grammarReviewInline || undefined}
                     data-side={reviewSide}
                     ref={reviewPanel}
                     tabIndex={-1}

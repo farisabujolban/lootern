@@ -223,6 +223,11 @@
     outline-offset: 2px;
 }
 
+[data-grammar-review][data-inline] {
+    position: static;
+    margin-top: var(--grammar-review-gap);
+}
+
 [data-grammar-review][data-side='below'] {
     top: calc(100% + var(--grammar-review-gap));
     bottom: auto;
