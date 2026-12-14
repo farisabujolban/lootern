@@ -27,6 +27,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_LOOTERN_SHOW_RESET_CHAT_BUTTON: ${VITE_LOOTERN_SHOW_RESET_CHAT_BUTTON:-false}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-steam}
       LOOTERN_READER_USER: ${LOOTERN_READER_USER:-lootern_reader}

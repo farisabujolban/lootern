@@ -130,7 +130,7 @@ test('a lost response reconciles one completed bubble without resubmitting', asy
         return Response.json(committed)
     })
     const user = userEvent.setup()
-    render(<App />)
+    render(<App showResetChatButton />)
     await screen.findByRole('button', { name: 'Reset chat' })
     edit('Which table?')
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
@@ -305,7 +305,7 @@ test('a successful POST survives a rate-limited snapshot refresh without resubmi
     })
     fetchMock.mockReturnValueOnce(refresh)
     const user = userEvent.setup()
-    render(<App />)
+    render(<App showResetChatButton />)
     await screen.findByRole('button', { name: 'Reset chat' })
     edit('Which table?')
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
@@ -407,7 +407,7 @@ test('restart loss requires choosing a new conversation without uploading an old
     fetchMock.mockResolvedValue(
         Response.json({ ...empty, capability: handle.capability }),
     )
-    render(<App />)
+    render(<App showResetChatButton />)
     const user = userEvent.setup()
     await user.click(
         await screen.findByRole('button', { name: 'Start a new chat' }),
@@ -435,7 +435,7 @@ test('a busy reset preserves the transcript and capability', async () => {
         ),
     )
     const user = userEvent.setup()
-    render(<App />)
+    render(<App showResetChatButton />)
     await screen.findByText('Remembered table.')
     await user.click(screen.getByRole('button', { name: 'Reset chat' }))
     await waitFor(() =>

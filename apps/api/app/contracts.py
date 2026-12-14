@@ -10,6 +10,10 @@ LIMITATION = (
 )
 
 
+ThinkingLevel = Literal["minimal", "low", "medium", "high"]
+DEFAULT_THINKING_LEVEL: ThinkingLevel = "low"
+
+
 class BaseChatRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -23,6 +27,7 @@ class BaseChatRequest(BaseModel):
     )
     message: str = Field(min_length=1, max_length=4000)
     history: list[dict[str, object]] = Field(default_factory=list, max_length=0)
+    thinking_level: ThinkingLevel = DEFAULT_THINKING_LEVEL
 
     @field_validator("message")
     @classmethod

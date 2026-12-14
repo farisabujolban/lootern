@@ -21,8 +21,13 @@ test('copies the selected message literally without changing another message', a
     expect(write).toHaveBeenCalledExactlyOnceWith(
         '**game** <script>literal</script>\nSecond line',
     )
-    expect(answer).toHaveTextContent('Copied')
-    expect(question).toHaveTextContent('Copy')
+    expect(answer).toHaveAccessibleName('Copy answer: Copied')
+    expect(answer.querySelector('svg')).toHaveAttribute('data-symbol', 'check')
+    expect(answer).toHaveTextContent(/^$/)
+    expect(question.querySelector('svg')).toHaveAttribute(
+        'data-symbol',
+        'content_copy',
+    )
     expect(screen.getByText('Copied to clipboard.')).toBeVisible()
     await user.click(question)
     expect(write).toHaveBeenLastCalledWith('First question')
@@ -42,7 +47,10 @@ test('reports clipboard failure and lets the user retry', async () => {
     expect(screen.getByRole('status')).toHaveTextContent(
         'Could not copy. Try again.',
     )
-    expect(copy).toHaveTextContent('Copy')
+    expect(copy.querySelector('svg')).toHaveAttribute(
+        'data-symbol',
+        'content_copy',
+    )
     expect(copy).toBeEnabled()
     await user.click(copy)
     expect(write).toHaveBeenCalledTimes(2)

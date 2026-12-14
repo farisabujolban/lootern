@@ -506,6 +506,8 @@ def register_chat_routes(
         authorization: CapabilityHeader = None,
     ) -> ChatResponse | ClarificationResponse:
         service = cast(AnswerService | None, request.app.state.service)
+        if isinstance(service, ChatService):
+            service = service.for_thinking_level(body.thinking_level)
         deadline = (
             service.execution_deadline()
             if isinstance(service, ChatService)
@@ -551,6 +553,7 @@ def register_chat_routes(
                 body.message,
                 body.expected_revision,
                 supports_clarification=body.supports_clarification,
+                thinking_level=body.thinking_level,
             )
             if result is None:
                 try:
@@ -705,7 +708,9 @@ def register_conversation_routes(
             deadline = service.execution_deadline()
             deadline.request_id = request.state.request_id
             turn = analytical_turn(
-                service, deadline, supports_clarification=attempt.supports_clarification
+                service.for_thinking_level(attempt.thinking_level),
+                deadline,
+                supports_clarification=attempt.supports_clarification,
             )
             if turn is None:
                 raise AppError(

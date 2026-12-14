@@ -10,12 +10,45 @@ import {
     expectDraft,
 } from './fixtures'
 
-test('initial page has an empty composer and a suggestion and makes no chat request', async ({
+const genreQuestion = 'How are games and genres related?'
+
+test('initial page shows two suggestions and makes no chat request', async ({
     page,
     request,
 }, info) => {
     await page.goto('/')
-    await expectDraft(page.getByRole('textbox', { name: 'Your question' }), '')
+    const field = page.getByRole('textbox', { name: 'Your question' })
+    await expectDraft(field, '')
+    await expect(field.getByText('Ask Lootern', { exact: true })).toBeVisible()
+
+    const prompt = page.getByRole('heading', {
+        name: 'Ask anything about Steam games',
+    })
+
+    await expect(prompt).toBeInViewport({ ratio: 1 })
+    const wordmark = page.getByRole('link', { name: 'lootern.' })
+    await expect(wordmark).toBeVisible()
+    await expect(page.locator('main > header')).toHaveCount(0)
+
+    const [logoBox, promptBox, emptyBox, threadBox] = await Promise.all([
+        wordmark.boundingBox(),
+        prompt.boundingBox(),
+        prompt.locator('..').boundingBox(),
+        page.locator('[data-slot="message-scroller"]').boundingBox(),
+    ])
+
+    if (!logoBox || !promptBox || !emptyBox || !threadBox)
+        throw new Error('Expected a visible empty chat')
+    expect(threadBox.y).toBe(0)
+    expect(logoBox.y + logoBox.height).toBeLessThan(promptBox.y)
+    expect(emptyBox.x + emptyBox.width / 2).toBeCloseTo(
+        threadBox.x + threadBox.width / 2,
+        1,
+    )
+    expect(emptyBox.y + emptyBox.height / 2).toBeCloseTo(
+        threadBox.y + threadBox.height / 2,
+        1,
+    )
     await expect(
         page.getByRole('button', { name: 'Ask Lootern' }),
     ).toBeDisabled()
@@ -27,15 +60,28 @@ test('initial page has an empty composer and a suggestion and makes no chat requ
     await expect(
         page.getByText('A first look inside', { exact: false }),
     ).toHaveCount(0)
-    await expect(
-        page.getByRole('button', { name: initialQuestion }),
-    ).toBeVisible()
+    const suggestions = page.getByRole('group', { name: 'Suggested questions' })
+    await expect(suggestions.getByRole('button')).toHaveCount(2)
+
+    for (const question of [initialQuestion, genreQuestion]) {
+        const suggestion = suggestions.getByRole('button', { name: question })
+        await expect(suggestion).toBeInViewport({ ratio: 1 })
+        expect(
+            await suggestion.evaluate(
+                (button) =>
+                    parseFloat(getComputedStyle(button).borderTopLeftRadius) >=
+                    button.getBoundingClientRect().height / 2,
+            ),
+        ).toBe(true)
+    }
+
     await scan(page, info, 'initial')
     expect(await calls(request)).toEqual([])
 })
 
 for (const question of [
     initialQuestion,
+    genreQuestion,
     'Describe the synthetic game table.',
 ]) {
     test(`submits exactly once: ${question}`, async ({
@@ -46,8 +92,8 @@ for (const question of [
         const field = page.getByRole('textbox', { name: 'Your question' })
         await expectDraft(field, '')
 
-        if (question === initialQuestion) {
-            await page.getByRole('button', { name: initialQuestion }).click()
+        if (question === initialQuestion || question === genreQuestion) {
+            await page.getByRole('button', { name: question }).click()
         } else {
             await field.fill(question)
             await page.getByRole('button', { name: 'Ask Lootern' }).click()
@@ -56,10 +102,11 @@ for (const question of [
         await expect(page.getByRole('article', { name: 'Answer' })).toHaveText(
             renderedAnswer,
         )
-        await expect(page.getByRole('note')).toContainText(
-            'Schema inspection only',
-        )
-        const responseBox = await page.getByRole('note').boundingBox()
+
+        const responseBox = await page
+            .getByRole('article', { name: 'Answer' })
+            .boundingBox()
+
         const inputBox = await field.boundingBox()
         expect(responseBox).not.toBeNull()
         expect(inputBox).not.toBeNull()
@@ -67,6 +114,14 @@ for (const question of [
         await expect(
             page.getByRole('group', { name: 'Suggested questions' }),
         ).toHaveCount(0)
+        await expect(
+            page.getByRole('heading', {
+                name: 'Ask anything about Steam games',
+            }),
+        ).toHaveCount(0)
+        await expect(page.getByRole('link', { name: 'lootern.' })).toHaveCount(
+            0,
+        )
         await expect(field).toBeEnabled()
         await expectDraft(field, '')
         await expect(
@@ -165,7 +220,7 @@ test('shows the API error, retains the question, and permits resubmission', asyn
     await expect(page.getByRole('button', { name: /^Grammar/ })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
-        page.getByRole('button', { name: 'Model: Gemini 3.5 Flash-Lite' }),
+        page.getByRole('button', { name: /^Model: Gemini 3\.5 Flash-Lite · / }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
@@ -190,14 +245,18 @@ test('supports keyboard submission and literal editor newlines', async ({
         page.getByRole('textbox', { name: 'Your question' }),
     ).toBeEditable()
     await page.keyboard.press('Tab')
-    await expect(page.getByRole('link', { name: 'lootern.' })).toBeFocused()
-    await page.keyboard.press('Tab')
     await expect(
         page.getByRole('region', { name: 'Conversation', exact: true }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
+    await expect(page.getByRole('link', { name: 'lootern.' })).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(
         page.getByRole('button', { name: initialQuestion }),
+    ).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(
+        page.getByRole('button', { name: genreQuestion }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
     const field = page.getByRole('textbox', { name: 'Your question' })
@@ -212,7 +271,7 @@ test('supports keyboard submission and literal editor newlines', async ({
     await expect(page.getByRole('button', { name: /^Grammar/ })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
-        page.getByRole('button', { name: 'Model: Gemini 3.5 Flash-Lite' }),
+        page.getByRole('button', { name: /^Model: Gemini 3\.5 Flash-Lite · / }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
@@ -229,7 +288,7 @@ test('supports keyboard submission and literal editor newlines', async ({
     await expect(page.getByRole('button', { name: /^Grammar/ })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
-        page.getByRole('button', { name: 'Model: Gemini 3.5 Flash-Lite' }),
+        page.getByRole('button', { name: /^Model: Gemini 3\.5 Flash-Lite · / }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(
@@ -254,8 +313,7 @@ test('long literal answers fit the viewport and allow keyboard scrolling', async
         exact: true,
     })
 
-    await page.getByRole('link', { name: 'lootern.' }).focus()
-    await page.keyboard.press('Tab')
+    await viewport.focus()
     await expect(viewport).toBeFocused()
     const previousScroll = await viewport.evaluate((node) => node.scrollTop)
     await viewport.press('PageDown')
@@ -263,7 +321,9 @@ test('long literal answers fit the viewport and allow keyboard scrolling', async
         .poll(() => viewport.evaluate((node) => node.scrollTop))
         .toBeGreaterThan(previousScroll)
     await viewport.press('End')
-    await expect(page.getByRole('note')).toBeInViewport()
+    await expect(
+        page.getByRole('button', { name: 'Copy answer' }),
+    ).toBeInViewport()
     await page.getByRole('textbox', { name: 'Your question' }).focus()
     expect(
         await page.evaluate(
@@ -332,6 +392,27 @@ test('keeps completed turns on screen while sending independent requests', async
     ])
     expect(await calls(request)).toEqual([initialQuestion, 'Find Half-Life'])
     await scan(page, info, 'multiple-turns')
+
+    const viewport = page.getByRole('region', { name: 'Conversation' })
+    // Simulate a jump with no scroll room, even with the scroller's anchor spacer.
+    await viewport.evaluate((el) => {
+        el.style.overflowY = 'clip'
+    })
+    await expect(
+        page.getByText('Find Half-Life', { exact: true }),
+    ).toBeInViewport()
+    const map = page.getByRole('navigation', { name: 'Conversation map' })
+    const first = map.getByRole('button', { name: initialQuestion })
+    const second = map.getByRole('button', { name: 'Find Half-Life' })
+    await second.click()
+    await expect(viewport).toHaveJSProperty('scrollTop', 0)
+    await expect(second).toHaveAttribute('aria-current', 'true')
+    await expect(second.locator('span')).toHaveCSS(
+        'background-color',
+        'rgb(251, 184, 40)',
+    )
+    await expect(first).not.toHaveAttribute('aria-current', 'true')
+
     await page.reload()
     await expect(
         page.getByRole('article', { name: 'Answer', exact: true }),
@@ -355,12 +436,37 @@ test('scrolls the thread without moving the composer off screen', async ({
         exact: true,
     })
 
+    const scrollGutter = await viewport.evaluate((element) => {
+        const rightEdge =
+            element.getBoundingClientRect().left +
+            element.clientLeft +
+            element.clientWidth
+
+        const messages = element.querySelectorAll(
+            '[data-slot="message-scroller-item"]',
+        )
+
+        return (
+            rightEdge -
+            Math.max(
+                ...Array.from(
+                    messages,
+                    (message) => message.getBoundingClientRect().right,
+                ),
+            )
+        )
+    })
+
+    expect(scrollGutter).toBeGreaterThanOrEqual(20)
+
     await viewport.focus()
     await page.keyboard.press('Home')
     const jump = page.getByRole('button', { name: 'Scroll to end' })
     await expect(jump).toBeVisible()
     await jump.click()
-    await expect(page.getByRole('note')).toBeInViewport()
+    await expect(
+        page.getByRole('button', { name: 'Copy answer' }),
+    ).toBeInViewport()
     await expect(field).toBeInViewport()
     await field.fill('Another independent question')
     await page.getByRole('button', { name: 'Ask Lootern' }).click()
@@ -374,53 +480,76 @@ test('scrolls the thread without moving the composer off screen', async ({
     await scan(page, info, 'long-thread')
 })
 
-test('general data notes collapse once while answer-specific warnings remain visible', async ({
+test('the conversation map clears the top fade and follows a touch drag', async ({
     page,
-}, info) => {
-    const caveat =
-        'Results describe only loaded catalog data; empty results do not establish absence from Steam.'
-
-    const warning =
-        'The row limit omitted results; this subset cannot establish a global total.'
-
-    await page.route('**/api/chat', (route) =>
-        route.fulfill({
-            json: {
-                request_id: 'data-notes',
-                answer: 'Synthetic results.',
-                limitations: [
-                    caveat,
-                    'NULL means unknown, not zero. Snapshot values do not establish historical trends or observation dates.',
-                    'Price currency and free-to-play definitions are unresolved; DLC, derived ranking and similarity are unsupported.',
-                    warning,
-                ],
-            },
-        }),
-    )
+    request,
+}) => {
+    await scenario(request, 'long')
     await page.goto('/')
-    await page.getByRole('button', { name: initialQuestion }).click()
-    const summary = page.getByText('About this data', { exact: true })
-    await expect(summary).toBeVisible()
-    await expect(page.getByText(caveat, { exact: true })).toBeHidden()
-    await expect(page.getByRole('note')).toHaveText(warning)
-    await summary.focus()
-    await page.keyboard.press('Enter')
-    await expect(page.getByText(caveat, { exact: true })).toBeVisible()
-    await expect(
-        page.getByRole('textbox', { name: 'Your question' }),
-    ).toBeInViewport()
-    await scan(page, info, 'expanded-data-notes')
-    await page.keyboard.press('Enter')
-    await expect(page.getByText(caveat, { exact: true })).toBeHidden()
-    await page
-        .getByRole('textbox', { name: 'Your question' })
-        .fill('Next question')
-    await page.getByRole('button', { name: 'Ask Lootern' }).click()
-    await expect(page.getByRole('article', { name: 'Answer' })).toHaveCount(2)
-    await expect(summary).toHaveCount(1)
-    await expect(page.getByText(caveat, { exact: true })).toHaveCount(1)
-    await expect(page.getByRole('note')).toHaveCount(2)
-    await scan(page, info, 'collapsed-data-notes')
+    const field = page.getByRole('textbox', { name: 'Your question' })
+    const send = page.getByRole('button', { name: 'Ask Lootern' })
+
+    for (const [index, question] of [
+        'First question',
+        'Second question',
+        'Third question',
+    ].entries()) {
+        await field.fill(question)
+        await send.click()
+        await expect(page.getByRole('article', { name: 'Answer' })).toHaveCount(
+            index + 1,
+        )
+    }
+
+    const viewport = page.getByRole('region', { name: 'Conversation' })
+    const map = page.getByRole('navigation', { name: 'Conversation map' })
+    const first = map.getByRole('button', { name: 'First question' })
+    const second = map.getByRole('button', { name: 'Second question' })
+    const third = map.getByRole('button', { name: 'Third question' })
+
+    async function questionInset(index: number) {
+        return viewport.evaluate((element, index) => {
+            const question = element.querySelectorAll('[data-map-turn]')[index]
+
+            return (
+                question.getBoundingClientRect().top -
+                element.getBoundingClientRect().top
+            )
+        }, index)
+    }
+
+    await second.click()
+    await expect(second).toHaveAttribute('aria-current', 'true')
+    await expect
+        .poll(async () => Math.abs((await questionInset(1)) - 42))
+        .toBeLessThanOrEqual(1)
+
+    const client = await page.context().newCDPSession(page)
+    const secondBox = (await second.boundingBox())!
+    const thirdBox = (await third.boundingBox())!
+    const x = secondBox.x + secondBox.width / 2
+
+    await client.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x, y: secondBox.y + secondBox.height / 2 }],
+    })
+    await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + 32, y: thirdBox.y + thirdBox.height / 2 }],
+    })
+    await client.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: [],
+    })
+    await expect(third).toHaveAttribute('aria-current', 'true')
+    await expect
+        .poll(async () => Math.abs((await questionInset(2)) - 42))
+        .toBeLessThanOrEqual(1)
+
+    await viewport.focus()
+    await viewport.press('Home')
+    await expect(first).toHaveAttribute('aria-current', 'true')
+    await expect(viewport).toHaveJSProperty('scrollTop', 0)
 })
 
 test('copies questions and answers with confirmation', async ({
@@ -449,19 +578,23 @@ test('copies questions and answers with confirmation', async ({
         expect(Number.isNaN(Date.parse(timestamp!))).toBe(false)
     const questionCopy = page.getByRole('button', { name: 'Copy question' })
     await questionCopy.click()
-    await expect(questionCopy).toHaveText('Copied')
+    await expect(questionCopy.locator('[data-symbol="check"]')).toBeVisible()
+    await expect(questionCopy).toHaveText('')
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
         initialQuestion,
     )
     const answerCopy = page.getByRole('button', { name: 'Copy answer' })
     await answerCopy.focus()
     await page.keyboard.press('Enter')
-    await expect(answerCopy).toHaveText('Copied')
+    await expect(answerCopy.locator('[data-symbol="check"]')).toBeVisible()
+    await expect(answerCopy).toHaveText('')
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
         answer,
     )
     await scan(page, info, 'copied')
-    await expect(answerCopy).toHaveText('Copy')
+    await expect(
+        answerCopy.locator('[data-symbol="content_copy"]'),
+    ).toBeVisible()
     expect(
         await page
             .locator('time')
@@ -471,7 +604,7 @@ test('copies questions and answers with confirmation', async ({
     ).toEqual(timestamps)
 })
 
-test('model selector offers only the current Gemini model and supports keyboard dismissal', async ({
+test('model selector changes Gemini thinking, resets to Low, and supports keyboard dismissal', async ({
     page,
     request,
 }, info) => {
@@ -483,30 +616,227 @@ test('model selector offers only the current Gemini model and supports keyboard 
     await page.goto('/')
 
     const selector = page.getByRole('button', {
-        name: 'Model: Gemini 3.5 Flash-Lite',
+        name: /^Model: Gemini 3\.5 Flash-Lite · /,
     })
 
+    await expect(selector).toBeEnabled()
     await selector.focus()
     await page.keyboard.press('Enter')
-    const menu = page.getByRole('menu', { name: 'Model' })
-    await expect(menu).toBeVisible()
+    const panel = page.getByRole('dialog', { name: 'Model' })
+    await expect(panel).toBeVisible()
+    await expect(selector).toHaveAccessibleName(
+        'Model: Gemini 3.5 Flash-Lite · Low',
+    )
+    const name = 'Gemini 3.5 Flash-Lite'
+    await expect(selector.getByText(name)).toHaveCSS(
+        'color',
+        'rgb(255, 255, 255)',
+    )
+    await expect(panel.getByText(name)).toHaveCSS('color', 'rgb(255, 255, 255)')
+    await expect(selector).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 
-    const model = page.getByRole('menuitemradio', {
-        name: 'Gemini 3.5 Flash-Lite',
-    })
+    const horizontalEdges = async () => {
+        const [button, popup] = await Promise.all([
+            selector.boundingBox(),
+            panel.boundingBox(),
+        ])
 
-    await expect(model).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByRole('menuitemradio')).toHaveCount(1)
+        if (!button || !popup)
+            throw new Error('Expected the open model selector')
+
+        return {
+            anchor: Math.round(button.x + button.width),
+            panel: Math.round(popup.x + popup.width),
+        }
+    }
+
+    const selectorWidth = async (level: string) => {
+        const button = await selector.boundingBox()
+
+        const label = await selector
+            .getByText(level, { exact: true })
+            .boundingBox()
+
+        if (!button || !label)
+            throw new Error('Expected the expanded model selector')
+        expect(button.x + button.width - label.x - label.width).toBeCloseTo(6)
+
+        return button.width
+    }
+
+    const initial = await horizontalEdges()
+    const lowWidth = await selectorWidth('Low')
+    expect(initial.panel).toBe(initial.anchor)
+    const slider = panel.getByRole('slider', { name: 'Thinking level' })
+    const reset = panel.getByRole('button', { name: 'Reset to default (Low)' })
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Low')
+    await slider.click({ position: { x: 5, y: 14 } })
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Minimal')
+    expect(
+        await slider.evaluate((element) =>
+            element.parentElement
+                ? getComputedStyle(element.parentElement).boxShadow
+                : null,
+        ),
+    ).toBe('none')
+    await expect.poll(horizontalEdges).toEqual(initial)
+    const minimalWidth = await selectorWidth('Minimal')
+    expect(minimalWidth).toBeGreaterThan(lowWidth)
+    await slider.press('ArrowRight')
+    await slider.press('ArrowRight')
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Medium')
+    await expect.poll(horizontalEdges).toEqual(initial)
+    await slider.press('End')
+    await expect(slider).toHaveAttribute('aria-valuetext', 'High')
+    await expect.poll(horizontalEdges).toEqual(initial)
+    await expect(selector).toHaveAccessibleName(
+        'Model: Gemini 3.5 Flash-Lite · High',
+    )
+    expect(await selectorWidth('High')).toBeLessThan(minimalWidth)
+    await reset.click()
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Low')
+    await expect(selector).toHaveAccessibleName(
+        'Model: Gemini 3.5 Flash-Lite · Low',
+    )
+    expect(await selectorWidth('Low')).toBe(lowWidth)
+    await slider.press('End')
+
+    for (const control of [selector, panel]) {
+        await expect(control.locator('img')).toBeVisible()
+        await expect
+            .poll(() =>
+                control
+                    .locator('img')
+                    .evaluate((image) =>
+                        image instanceof HTMLImageElement
+                            ? image.naturalWidth
+                            : 0,
+                    ),
+            )
+            .toBeGreaterThan(0)
+    }
+
     await scan(page, info, 'model-selector')
     await page.keyboard.press('Escape')
-    await expect(menu).toHaveCount(0)
+    await expect(panel).toHaveCount(0)
     await expect(selector).toBeFocused()
     await selector.click()
-    await model.click()
-    await expect(menu).toHaveCount(0)
+    await expect(panel).toBeVisible()
+    await selector.click()
+    await expect(panel).toHaveCount(0)
     await expect(selector).toBeFocused()
     expect(await calls(request)).toEqual([])
+
+    const sent = page.waitForRequest(
+        (request) =>
+            request.url().endsWith('/api/chat') && request.method() === 'POST',
+    )
+
+    await page.getByRole('button', { name: initialQuestion }).click()
+    expect((await sent).postData()).toContain('"thinking_level":"high"')
+    await expect(page.getByText(renderedAnswer, { exact: true })).toBeVisible()
     expect(violations).toEqual([])
+})
+
+test('model selector collapses to a single brain icon when its row runs out of room', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 420, height: 812 })
+    await page.goto('/')
+
+    const selector = page.getByRole('button', {
+        name: 'Model: Gemini 3.5 Flash-Lite · Low',
+    })
+
+    const modelName = selector.getByText('Gemini 3.5 Flash-Lite')
+    const brain = selector.locator('[data-symbol="neurology"]')
+    const grammar = page.locator('[data-grammar-controls]')
+    await expect(modelName).toBeVisible()
+    await expect(brain).toBeHidden()
+
+    await grammar.evaluate((control) =>
+        control.style.setProperty('width', '180px'),
+    )
+    await expect(brain).toBeVisible()
+    await expect(modelName).toBeHidden()
+    await expect(selector.locator('img')).toBeHidden()
+    await expect(selector.getByText('·', { exact: true })).toBeHidden()
+    await expect(selector.getByText('Low', { exact: true })).toBeHidden()
+    await expect(selector).toBeInViewport({ ratio: 1 })
+    await selector.click()
+    const panel = page.getByRole('dialog', { name: 'Model' })
+    await expect(panel).toBeVisible()
+    await expect(panel.getByText('Gemini 3.5 Flash-Lite')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await grammar.evaluate((control) => control.style.removeProperty('width'))
+    await expect(modelName).toBeVisible()
+    await expect(brain).toBeHidden()
+
+    await modelName.evaluate((name) =>
+        name.style.setProperty('font-size', '30px'),
+    )
+    await expect(brain).toBeVisible()
+    await modelName.evaluate((name) => name.style.removeProperty('font-size'))
+    await expect(modelName).toBeVisible()
+    await expect(brain).toBeHidden()
+})
+
+test('composer and model selector space shrink continuously as the viewport narrows', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 812 })
+    await page.goto('/')
+    const composer = page.locator('form [data-slot="input-group"]')
+    const selector = page.getByRole('button', { name: /^Model:/ })
+    const fullLabel = selector.getByText('Gemini 3.5 Flash-Lite')
+    await expect(fullLabel).toBeVisible()
+
+    const initial = await composer.boundingBox()
+
+    if (!initial) throw new Error('Expected a visible composer')
+
+    let previousClearance = Infinity
+
+    for (const width of [
+        1280, 827, 826, 825, 520, 501, 500, 499, 361, 360, 359, 320,
+    ]) {
+        await page.setViewportSize({ width, height: 812 })
+        const bounds = await composer.boundingBox()
+
+        if (!bounds) throw new Error('Expected a visible composer')
+
+        const clearance = await fullLabel.evaluate((name) => {
+            const label = name.parentElement
+            const slot = name.closest('button')?.parentElement
+
+            if (!label || !slot) throw new Error('Expected the model selector')
+
+            return (
+                slot.getBoundingClientRect().width -
+                label.getBoundingClientRect().width
+            )
+        })
+
+        const expectedGutter = Math.max(16, (width - 794) / 2)
+        expect(bounds.x, `left gutter at ${width}px`).toBe(expectedGutter)
+        expect(
+            width - bounds.x - bounds.width,
+            `right gutter at ${width}px`,
+        ).toBe(expectedGutter)
+        expect(
+            clearance,
+            `selector clearance at ${width}px`,
+        ).toBeLessThanOrEqual(previousClearance)
+        expect(bounds.height, `composer height at ${width}px`).toBe(
+            initial.height,
+        )
+        expect(
+            bounds.y + bounds.height,
+            `composer bottom edge at ${width}px`,
+        ).toBe(initial.y + initial.height)
+        previousClearance = clearance
+    }
 })
 
 test('renders Markdown schema answers and contains wide code and tables', async ({

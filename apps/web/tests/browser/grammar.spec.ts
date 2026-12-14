@@ -22,25 +22,64 @@ test('real worker checks English with emoji offsets, corrects once, and supports
     await field.fill('😀 This is a sentnce.')
 
     const review = page.getByRole('button', {
-        name: 'Grammar (1)',
+        name: 'Grammar 1',
         exact: true,
     })
 
     await expect(review).toBeVisible({ timeout: 15_000 })
+    await expect(review.locator('[data-symbol="spellcheck"]')).toBeVisible()
+    const model = page.getByRole('button', { name: /^Model:/ })
 
-    if (info.project.name === 'narrow') await review.tap()
-    else await review.click()
-    await expect(
-        page.getByRole('region', { name: 'Grammar review' }),
-    ).toBeFocused()
+    const [reviewBox, modelBox] = await Promise.all([
+        review.boundingBox(),
+        model.boundingBox(),
+    ])
+
+    expect(reviewBox!.y).toBeCloseTo(modelBox!.y)
+    expect(modelBox!.x).toBeGreaterThanOrEqual(reviewBox!.x + reviewBox!.width)
+
+    const panel = page.getByRole('region', { name: 'Grammar review' })
+
+    const toggleReview = () =>
+        info.project.name === 'narrow' ? review.tap() : review.click()
+
+    await expect(review).toHaveAttribute('aria-expanded', 'false')
+    await toggleReview()
+    await expect(panel).toBeFocused()
+    await expect(review).toHaveAttribute('aria-expanded', 'true')
+    await toggleReview()
+    await expect(panel).toHaveCount(0)
+    await expect(review).toHaveAttribute('aria-expanded', 'false')
+    await toggleReview()
+    await expect(panel).toBeFocused()
     await expect(page.locator('[data-grammar-message]')).toContainText(
         'sentnce',
     )
+    await expect(panel.locator('header')).toHaveCSS('margin-bottom', '8px')
+    await expect(
+        panel.getByRole('button', { name: 'Close grammar review' }),
+    ).toHaveCSS('border-radius', '50%')
+    const suggestions = panel.locator('[data-grammar-actions="suggestions"]')
+    const management = panel.locator('[data-grammar-actions="management"]')
+
+    const correction = suggestions.getByRole('button', {
+        name: 'sentence',
+        exact: true,
+    })
+
+    await expect(correction).toBeVisible()
+    await expect(
+        management.getByRole('button', { name: 'Ignore' }),
+    ).toBeVisible()
+    await expect(
+        management.getByRole('button', { name: 'Add to dictionary' }),
+    ).toBeVisible()
+    expect((await management.boundingBox())!.y).toBeGreaterThan(
+        (await suggestions.boundingBox())!.y,
+    )
     const box = await field.boundingBox()
     await scan(page, info, 'grammar-review')
-    await page
-        .getByRole('button', { name: 'Replace with "sentence"', exact: true })
-        .click()
+    await correction.click()
     await expectDraft(field, '😀 This is a sentence.')
     await field.focus()
     await page.keyboard.press('ControlOrMeta+z')
@@ -67,7 +106,7 @@ test('dictionary and contextual Ignore preserve the draft, survive restart, and 
     const draft = 'This is a sentnce. Another sentnce.'
     await field.fill(draft)
     await expect(
-        editor.getByRole('button', { name: /^Grammar \([1-9]/ }),
+        editor.getByRole('button', { name: /^Grammar [1-9]/ }),
     ).toBeVisible({ timeout: 15_000 })
     await editor.getByRole('button', { name: /^Grammar/ }).click()
     await editor
@@ -75,7 +114,7 @@ test('dictionary and contextual Ignore preserve the draft, survive restart, and 
         .first()
         .click()
     await expect(
-        editor.getByRole('button', { name: 'Grammar (0)', exact: true }),
+        editor.getByRole('button', { name: 'Grammar 0', exact: true }),
     ).toBeVisible()
     await expectDraft(field, draft)
     await editor
@@ -89,11 +128,11 @@ test('dictionary and contextual Ignore preserve the draft, survive restart, and 
         { timeout: 15_000 },
     )
     await expect(
-        editor.getByRole('button', { name: 'Grammar (0)', exact: true }),
+        editor.getByRole('button', { name: 'Grammar 0', exact: true }),
     ).toBeVisible()
     await field.fill('This is an sentence.')
     await expect(
-        editor.getByRole('button', { name: /^Grammar \([1-9]/ }),
+        editor.getByRole('button', { name: /^Grammar [1-9]/ }),
     ).toBeVisible()
     await editor.getByRole('button', { name: /^Grammar/ }).click()
     await expect(
@@ -104,7 +143,7 @@ test('dictionary and contextual Ignore preserve the draft, survive restart, and 
         .first()
         .click()
     await expect(
-        editor.getByRole('button', { name: 'Grammar (0)', exact: true }),
+        editor.getByRole('button', { name: 'Grammar 0', exact: true }),
     ).toBeVisible()
     await expectDraft(field, 'This is an sentence.')
     await editor.getByRole('checkbox', { name: 'Check grammar' }).uncheck()
@@ -115,13 +154,13 @@ test('dictionary and contextual Ignore preserve the draft, survive restart, and 
         { timeout: 15_000 },
     )
     await expect(
-        editor.getByRole('button', { name: 'Grammar (0)', exact: true }),
+        editor.getByRole('button', { name: 'Grammar 0', exact: true }),
     ).toBeVisible()
     await scan(page, info, 'ignored')
     await page.reload()
     await field.fill(draft)
     await expect(
-        editor.getByRole('button', { name: /^Grammar \([1-9]/ }),
+        editor.getByRole('button', { name: /^Grammar [1-9]/ }),
     ).toBeVisible({ timeout: 15_000 })
 })
 
@@ -157,9 +196,34 @@ test('matches composer height caps and UTF-16 paste limits, including replacemen
 }) => {
     await page.goto('/')
     const field = page.getByRole('textbox', { name: 'Your question' })
-    expect((await page.locator('.cm-scroller').boundingBox())?.height).toBe(80)
+    const scroller = page.locator('.cm-scroller')
+    expect((await scroller.boundingBox())?.height).toBe(68)
+    await field.fill('first line\nsecond line')
+    expect((await scroller.boundingBox())?.height).toBe(68)
+    await field.fill('first line\nsecond line\nthird line')
+    expect((await scroller.boundingBox())?.height).toBe(94)
     await field.fill('line\n'.repeat(30))
-    expect((await page.locator('.cm-scroller').boundingBox())?.height).toBe(144)
+    expect((await scroller.boundingBox())?.height).toBe(144)
+
+    const fade = (edge: 't' | 'b') =>
+        scroller.evaluate(
+            (element, side) =>
+                getComputedStyle(element).getPropertyValue(
+                    `--scroll-fade-${side}`,
+                ),
+            edge,
+        )
+
+    await scroller.evaluate((element) => {
+        element.scrollTop = 0
+    })
+    await expect.poll(() => fade('t')).toBe('0px')
+    await expect.poll(() => fade('b')).toBe('12px')
+    await scroller.evaluate((element) => {
+        element.scrollTop = element.scrollHeight
+    })
+    await expect.poll(() => fade('t')).toBe('12px')
+    await expect.poll(() => fade('b')).toBe('0px')
     await field.fill('x'.repeat(3999))
     await field.press('ControlOrMeta+End')
     await page.keyboard.insertText('😀Z')
@@ -184,7 +248,7 @@ test('keyboard-only review actions do not submit chat and Escape restores editin
     const field = page.getByRole('textbox', { name: 'Your question' })
     await field.fill('This is a sentnce.')
     await expect(
-        page.getByRole('button', { name: 'Grammar (1)', exact: true }),
+        page.getByRole('button', { name: 'Grammar 1', exact: true }),
     ).toBeVisible({ timeout: 15_000 })
     await field.focus()
     await page.keyboard.press('ControlOrMeta+Shift+m')
@@ -198,7 +262,7 @@ test('keyboard-only review actions do not submit chat and Escape restores editin
     await page.keyboard.press('Tab')
     await expect(
         page.getByRole('button', {
-            name: 'Replace with "sentence"',
+            name: 'sentence',
             exact: true,
         }),
     ).toBeFocused()

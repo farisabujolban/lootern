@@ -42,9 +42,10 @@ browser refreshes the conversation before enabling another send. When the
 connection is lost, use **Refresh conversation** if the turn has yet to settle.
 If speech fails after a commit, the chat still shows the answer.
 
-Start voice opens a full-screen orb above the current chat. The orb changes
-with the voice session state. The X ends the session and returns to the same
-thread.
+Start voice shows a floating orb above the composer. Messages scroll behind
+the orb, with extra space at the end so the last reply can clear it. Grammar
+review opens in front of the orb. The yellow voice button becomes an X that
+ends the session.
 
 Dictation records up to 19 seconds and shows a waveform from the recording
 stream in the composer. It inserts the transcript at the current CodeMirror

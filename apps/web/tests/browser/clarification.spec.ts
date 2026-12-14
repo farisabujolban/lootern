@@ -1,4 +1,10 @@
-import { test, expect, expectDraft, scan } from './fixtures'
+import {
+    test,
+    expect,
+    expectDraft,
+    scan,
+    enableResetChatButton,
+} from './fixtures'
 import type { Page } from '@playwright/test'
 import { z } from 'zod'
 
@@ -110,7 +116,7 @@ test('freeform Harper review saves corrections, restores drafts, and never submi
     await expectDraft(field, '😀 This is a sentnce.\nMore\n')
 
     const grammar = card.getByRole('button', {
-        name: 'Grammar (1)',
+        name: 'Grammar 1',
         exact: true,
     })
 
@@ -139,7 +145,7 @@ test('freeform Harper review saves corrections, restores drafts, and never submi
     await page.keyboard.press('Tab')
     await expect(
         review.getByRole('button', {
-            name: 'Replace with "sentence"',
+            name: 'sentence',
             exact: true,
         }),
     ).toBeFocused()
@@ -162,9 +168,7 @@ test('freeform Harper review saves corrections, restores drafts, and never submi
     await field.fill('This is a sentnce.')
     await expect(grammar).toBeVisible({ timeout: 15_000 })
     await field.press('ControlOrMeta+Shift+m')
-    await review
-        .getByRole('button', { name: 'Replace with "sentence"', exact: true })
-        .click()
+    await review.getByRole('button', { name: 'sentence', exact: true }).click()
     await review.getByRole('button', { name: 'Close grammar review' }).click()
     await page.reload()
 
@@ -215,9 +219,9 @@ test('freeform limits, validation focus, and disabled editor/grammar controls su
     const optional = card.getByRole('textbox', { name: 'Any constraints?' })
     await optional.fill('This is a sentnce.')
     await expect(
-        card.getByRole('button', { name: 'Grammar (1)', exact: true }),
+        card.getByRole('button', { name: 'Grammar 1', exact: true }),
     ).toBeVisible({ timeout: 15_000 })
-    await card.getByRole('button', { name: 'Grammar (1)', exact: true }).click()
+    await card.getByRole('button', { name: 'Grammar 1', exact: true }).click()
     const review = card.getByRole('region', { name: 'Grammar review' })
     let release!: () => void
 
@@ -235,7 +239,7 @@ test('freeform limits, validation focus, and disabled editor/grammar controls su
         await expect(optional).toHaveAttribute('contenteditable', 'false')
         await expect(optional).toHaveAttribute('aria-disabled', 'true')
         await expect(
-            card.getByRole('button', { name: /^Grammar \(/ }),
+            card.getByRole('button', { name: /^Grammar \d/ }),
         ).toBeDisabled()
         await expect(review).toBeHidden()
         await expect(
@@ -360,6 +364,7 @@ test('cancellation and reset invalidate questionnaires and continuation failure 
     page,
     request,
 }) => {
+    await enableResetChatButton(page)
     await request.post('/__fixture/reset', {
         data: { mode: 'clarification', memory: true },
     })

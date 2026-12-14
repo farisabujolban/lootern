@@ -5,8 +5,6 @@ import remarkGfm from 'remark-gfm'
 import type { ChatResponse } from '@/api'
 import { ToolActivity } from '@/components/chat/tool-activity'
 import { CopyMessage } from '@/components/chat/copy-message'
-import { isGeneralDataLimitation } from '@/components/chat/data-notes'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 
 export function Answer({
@@ -64,23 +62,12 @@ export function Answer({
             {(result.tables ?? []).map((table) => (
                 <DataTable key={table.id} attachment={table} />
             ))}
-            {result.limitations
-                .filter((item) => !isGeneralDataLimitation(item))
-                .map((item) => (
-                    <Alert role="note" key={item}>
-                        <AlertDescription className="block wrap-anywhere">
-                            {item}
-                        </AlertDescription>
-                    </Alert>
-                ))}
-            <div className="flex items-center gap-1">
-                <CopyMessage
-                    text={result.answer}
-                    label="Copy answer"
-                    timestamp={timestamp}
-                />
-                {readAloud}
-            </div>
+            <CopyMessage
+                text={result.answer}
+                label="Copy answer"
+                timestamp={timestamp}
+                actions={readAloud}
+            />
         </>
     )
 }

@@ -50,9 +50,13 @@ message footer. Question timestamps record submission; answer timestamps record
 receipt and stay fixed across rerenders. Sender labels are omitted, and question
 bubbles use the same primary yellow and dark text as the send button. Copy writes the plain message text to the clipboard and confirms success
 for two seconds; a clipboard failure offers manual retry. No other message
-actions are included. The composer has a shadcn/ui Model Selector dropdown
-with only Gemini 3.5 Flash-Lite selected, matching the current `GEMINI_MODEL`
-configuration. It adds no model switching or reasoning controls. Suggestions disappear when the first question enters the thread,
+actions are included. The composer opens a model popover for Gemini 3.5 Flash-Lite,
+matching the default `GEMINI_MODEL` configuration. Viora UI’s slider selects
+Minimal, Low, Medium, or High for composer submissions. Reset restores Low.
+The optional `thinking_level` request field defaults to `low` and is part of the
+submission identity, so retries and clarification resumes use the original
+thinking level. Suggestions disappear
+when the first question enters the thread,
 including while pending or after an error. Errors preserve
 the draft for manual retry, and successful sends clear it. Answers and their
 limitations share the conversation scrollbar. Its checks validate utility classes
@@ -1537,18 +1541,16 @@ question anchors, and a scroll-to-end button. The viewport uses shadcn's
 [scroll-fade utility](https://ui.shadcn.com/docs/utils/scroll-fade), imported through
 `shadcn/tailwind.css`, to fade edges where more conversation content is available.
 Input Group combines the reusable CodeMirror text input, grammar controls,
-and send button. Alert presents failures and limitations. A second shared UI
-package is unnecessary for one frontend.
+and send button. Alert presents request failures. A second shared UI package
+is unnecessary for one frontend.
 
 `components/chat/` owns the question form and answer layout. The conversation
 fills the space above the composer and scrolls as one region, including long
-answers and their limitations. Completed turns remain visible until refresh,
-but each API request still sends `history: []`. The form states that questions
-are independent. Success clears the draft; failure preserves it for editing
-and manual retry without discarding completed turns. General catalog caveats
-appear once in a collapsed "About this data" section above the composer, after
-the API returns them. Response-specific and unfamiliar limitations stay beside
-their answer with a note role; failures retain the alert role. The original submission behavior is preserved:
+answers. Completed turns remain visible until refresh, but each API request
+still sends `history: []`. The form states that questions are independent.
+Success clears the draft. Failure preserves it for editing and manual retry
+without discarding completed turns. Response limitations remain available in
+the API payload. The original submission behavior is preserved:
 Enter inserts a newline, and the send button supports keyboard submission.
 Enter-to-send remains future work. Reset and agent memory follow the
 [conversation behavior](#chat-contract-and-conversation-state).
@@ -1593,8 +1595,9 @@ leave the document and selection alone. External edits replace only their change
 range. A successful empty replacement resets history so Undo cannot restore a
 sent question. Failed sends preserve history. The form also checks blank,
 pending, and over-limit values because contenteditable has no native constraint
-validation. The measured composer remains 80 px initially and caps its scroller
-at 144 px, with 12 px vertical and 16 px horizontal padding.
+validation. The composer fits two lines in its initial 68 px typing area and caps
+its scroller at 144 px. The typing area has 12 px top, 4 px bottom, and 16 px
+horizontal padding.
 
 The default plain input checks English through Harper's plaintext parser.
 Code mode installs only an explicitly configured language parser/highlighter and

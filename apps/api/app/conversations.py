@@ -41,11 +41,13 @@ from .clarification import (
     validate_answers,
 )
 from .contracts import (
+    DEFAULT_THINKING_LEVEL,
     AppError,
     ChatResponse,
     ClarificationResponse,
     ConversationSnapshot,
     ConversationTurn,
+    ThinkingLevel,
 )
 from .model_execution import ExecutionDeadline
 from .tool_contracts import ClarificationInput
@@ -165,6 +167,7 @@ class Attempt(StrictModel):
 
     view: AttemptView
     supports_clarification: bool = False
+    thinking_level: ThinkingLevel = DEFAULT_THINKING_LEVEL
     original_revision: int = Field(ge=0)
     question_at: str
     continuation: Continuation = Field(default_factory=Continuation)
@@ -202,10 +205,10 @@ class Entry:
     busy: bool = False
     attempt: Attempt | None = None
     receipts: dict[str, Receipt] = field(default_factory=dict)
-    latest: tuple[str, str, int, ChatResponse] | None = None
-    failures: dict[str, tuple[str, int, str, str, int, bool, str, int | None]] = field(
-        default_factory=dict
-    )
+    latest: tuple[str, str, int, ThinkingLevel, ChatResponse] | None = None
+    failures: dict[
+        str, tuple[str, int, ThinkingLevel, str, str, int, bool, str, int | None]
+    ] = field(default_factory=dict)
 
 
 class TurnState(TypedDict):
@@ -384,11 +387,16 @@ class Conversations:
         submission: str,
         message: str,
         revision: int,
+        thinking_level: ThinkingLevel,
     ) -> ClarificationResponse | None:
         self.expire_pending(entry)
         if entry.attempt and entry.attempt.view.submission_id == submission:
             attempt = entry.attempt
-            if (message, revision) != (attempt.view.message, attempt.original_revision):
+            if (message, revision, thinking_level) != (
+                attempt.view.message,
+                attempt.original_revision,
+                attempt.thinking_level,
+            ):
                 raise AppError(
                     "submission_conflict", "Submission identity was reused.", 409, False
                 )
@@ -410,13 +418,20 @@ class Conversations:
         revision: int,
         *,
         supports_clarification: bool = False,
+        thinking_level: ThinkingLevel = DEFAULT_THINKING_LEVEL,
     ) -> ChatResponse | ClarificationResponse | None:
-        pending = self.replay_pending(entry, submission, message, revision)
+        pending = self.replay_pending(
+            entry, submission, message, revision, thinking_level
+        )
         if pending is not None:
             return pending
         if entry.latest and entry.latest[0] == submission:
-            _, old_message, old_revision, response = entry.latest
-            if (message, revision) != (old_message, old_revision):
+            _, old_message, old_revision, old_level, response = entry.latest
+            if (message, revision, thinking_level) != (
+                old_message,
+                old_revision,
+                old_level,
+            ):
                 raise AppError(
                     "submission_conflict", "Submission identity was reused.", 409, False
                 )
@@ -425,6 +440,7 @@ class Conversations:
             (
                 old_message,
                 old_revision,
+                old_level,
                 code,
                 detail,
                 status,
@@ -432,7 +448,11 @@ class Conversations:
                 request_id,
                 provider_status,
             ) = entry.failures[submission]
-            if (message, revision) != (old_message, old_revision):
+            if (message, revision, thinking_level) != (
+                old_message,
+                old_revision,
+                old_level,
+            ):
                 raise AppError(
                     "submission_conflict", "Submission identity was reused.", 409, False
                 )
@@ -459,6 +479,7 @@ class Conversations:
         entry.busy = True
         entry.attempt = Attempt(
             supports_clarification=supports_clarification,
+            thinking_level=thinking_level,
             view=AttemptView(
                 attempt_id=str(uuid4()),
                 submission_id=submission,
@@ -850,6 +871,7 @@ class Conversations:
         entry.failures[submission] = (
             message,
             revision,
+            entry.attempt.thinking_level,
             error.code,
             error.message,
             error.status,
@@ -908,7 +930,7 @@ class Conversations:
         entry.turns = retained_turns
         entry.revision += 1
         entry.touched = self.clock()
-        entry.latest = (submission, message, revision, response)
+        entry.latest = (submission, message, revision, attempt.thinking_level, response)
         # Completion revision was already advanced at the existing publication boundary.
         attempt.view.clarification = None
         attempt.continuation = Continuation()

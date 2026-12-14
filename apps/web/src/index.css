@@ -3,6 +3,7 @@
 @import './components/ui/text-input.css';
 
 @theme {
+    --spacing-chat-icon: 1.25rem;
     --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
     --color-background: #121212;
     --color-foreground: #e6e6e6;
@@ -22,6 +23,7 @@
 }
 
 @theme inline {
+    --spacing-chat-control: var(--chat-control-size);
     --color-card: var(--card);
     --color-card-foreground: var(--foreground);
     --color-primary: var(--primary);
@@ -45,6 +47,8 @@
 
     :root {
         color-scheme: dark;
+        --chat-control-size: 2.25rem;
+
         --card: #1e1e1e;
         --foreground: #e6e6e6;
         --primary: #fbb828;

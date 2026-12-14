@@ -8,12 +8,13 @@ import {
 } from 'react'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
+import { MaterialSymbol } from '@/components/ui/material-symbol'
 import { Compartment, EditorState, Transaction } from '@codemirror/state'
 import { EditorView, placeholder as editorPlaceholder } from '@codemirror/view'
 import { history } from '@codemirror/commands'
 import { LanguageDescription, LanguageSupport } from '@codemirror/language'
 import { forEachDiagnostic } from '@codemirror/lint'
-import type { Diagnostic } from '@codemirror/lint'
+import type { Action, Diagnostic } from '@codemirror/lint'
 import {
     externalValue,
     inputExtensions,
@@ -24,6 +25,10 @@ import {
 } from '@/lib/editor/input-extensions'
 import type { InputMode, LengthUnit } from '@/lib/editor/input-extensions'
 import { HarperController } from '@/lib/grammar/harper-extension'
+import type {
+    GrammarManagementAction,
+    GrammarSuggestionAction,
+} from '@/lib/grammar/harper-extension'
 import type { GrammarSettings, GrammarStatus } from '@/lib/grammar/types'
 
 type TextInputProps = {
@@ -39,8 +44,10 @@ type TextInputProps = {
     'aria-invalid'?: boolean
     className?: string
     style?: CSSProperties
+    scrollFade?: boolean
     mode?: InputMode
     grammar?: GrammarSettings
+    grammarReviewInline?: boolean
     cspNonce?: string
     onEditor?: (view: EditorView | null) => void
     /** Optional host footer slot. Without it, controls appear below the editor. */
@@ -96,6 +103,7 @@ export function TextInput(props: TextInputProps) {
 
     const reviewPanel = useRef<HTMLElement>(null)
     const description = useId()
+    const reviewId = useId()
 
     const ariaLabel = props['aria-label'],
         ariaLabelledby = props['aria-labelledby'],
@@ -492,16 +500,24 @@ export function TextInput(props: TextInputProps) {
                 <button
                     type="button"
                     disabled={props.disabled || !props.grammar.enabled}
+                    aria-expanded={reviewOpen}
+                    aria-controls={reviewOpen ? reviewId : undefined}
                     title={
                         status.message ??
                         'Review grammar issues. Ctrl/Cmd+Shift+M also opens review.'
                     }
-                    onClick={showReview}
+                    onClick={() => {
+                        if (reviewOpen) setReviewOpen(false)
+                        else showReview()
+                    }}
                 >
-                    Grammar
-                    {status.phase === 'unavailable'
-                        ? ' unavailable'
-                        : ` (${status.count})`}
+                    <MaterialSymbol name="spellcheck" />
+                    <span className="sr-only">
+                        Grammar{' '}
+                        {status.phase === 'unavailable'
+                            ? 'unavailable'
+                            : status.count}
+                    </span>
                 </button>
                 {props.grammar.onEnabledChange && (
                     <label title="Check English grammar locally in this input">
@@ -521,6 +537,7 @@ export function TextInput(props: TextInputProps) {
                 {status.phase === 'unavailable' && (
                     <button
                         type="button"
+                        className="h-9 px-1.5 max-[500px]:h-7"
                         disabled={props.disabled}
                         onClick={() => instance.current?.controller.retry()}
                     >
@@ -536,11 +553,14 @@ export function TextInput(props: TextInputProps) {
                 .filter(Boolean)
                 .join(' ')}
             style={props.style}
+            data-scroll-fade={props.scrollFade || undefined}
         >
             <div ref={host} />
             {reviewOpen && (
                 <section
+                    id={reviewId}
                     data-grammar-review=""
+                    data-inline={props.grammarReviewInline || undefined}
                     data-side={reviewSide}
                     ref={reviewPanel}
                     tabIndex={-1}
@@ -548,65 +568,51 @@ export function TextInput(props: TextInputProps) {
                 >
                     <header>
                         <span>Grammar review</span>
-                        <button type="button" onClick={closeReview}>
-                            Close grammar review
+                        <button
+                            data-grammar-close=""
+                            type="button"
+                            aria-label="Close grammar review"
+                            title="Close grammar review"
+                            onClick={closeReview}
+                        >
+                            <MaterialSymbol name="close" className="size-4" />
                         </button>
                     </header>
-                    <p>
-                        Tab through actions. Enter or Space applies the focused
-                        action.
-                    </p>
-                    {status.message && <p role="status">{status.message}</p>}
-                    {reviewItems.length ? (
-                        <ul>
-                            {reviewItems.map(
-                                ({ diagnostic, from, to }, index) => (
-                                    <li key={`${from}-${to}-${index}`}>
-                                        <p data-grammar-message="">
-                                            {diagnostic.message}
-                                        </p>
-                                        <div data-grammar-actions="">
-                                            {diagnostic.actions?.map(
-                                                (action, actionIndex) => (
-                                                    <button
-                                                        key={actionIndex}
-                                                        type="button"
-                                                        disabled={
-                                                            props.disabled
-                                                        }
-                                                        onClick={() => {
-                                                            if (
-                                                                instance.current
-                                                            )
-                                                                action.apply(
-                                                                    instance
-                                                                        .current
-                                                                        .view,
-                                                                    from,
-                                                                    to,
-                                                                )
-                                                            reviewPanel.current?.focus()
-                                                        }}
-                                                    >
-                                                        {action.name}
-                                                    </button>
-                                                ),
-                                            )}
-                                        </div>
-                                    </li>
-                                ),
-                            )}
-                        </ul>
-                    ) : (
-                        <p>
-                            {status.phase === 'checking' ||
-                            status.phase === 'loading'
-                                ? 'Checking…'
-                                : status.phase === 'unavailable'
-                                  ? 'Grammar checking is unavailable.'
-                                  : 'No grammar issues.'}
-                        </p>
-                    )}
+                    <div data-grammar-review-content="">
+                        {status.message && (
+                            <p role="status">{status.message}</p>
+                        )}
+                        {reviewItems.length ? (
+                            <ul>
+                                {reviewItems.map(
+                                    ({ diagnostic, from, to }, index) => (
+                                        <GrammarReviewItem
+                                            key={`${from}-${to}-${index}`}
+                                            diagnostic={diagnostic}
+                                            disabled={props.disabled}
+                                            onAction={(action) => {
+                                                const view =
+                                                    instance.current?.view
+
+                                                if (view)
+                                                    action.apply(view, from, to)
+                                                reviewPanel.current?.focus()
+                                            }}
+                                        />
+                                    ),
+                                )}
+                            </ul>
+                        ) : (
+                            <p>
+                                {status.phase === 'checking' ||
+                                status.phase === 'loading'
+                                    ? 'Checking…'
+                                    : status.phase === 'unavailable'
+                                      ? 'Grammar checking is unavailable.'
+                                      : 'No grammar issues.'}
+                            </p>
+                        )}
+                    </div>
                 </section>
             )}
             {props.grammarControlsContainer
@@ -627,6 +633,75 @@ export function TextInput(props: TextInputProps) {
                       : ''}
             </span>
         </div>
+    )
+}
+
+function isManagementAction(action: Action): action is GrammarManagementAction {
+    return (
+        'kind' in action &&
+        (action.kind === 'ignore' || action.kind === 'dictionary')
+    )
+}
+
+function isSuggestionAction(action: Action): action is GrammarSuggestionAction {
+    return 'kind' in action && action.kind === 'suggestion'
+}
+
+function GrammarReviewItem({
+    diagnostic,
+    disabled,
+    onAction,
+}: {
+    diagnostic: Diagnostic
+    disabled?: boolean
+    onAction: (action: Action) => void
+}) {
+    const actions = diagnostic.actions ?? []
+    const suggestions = actions.filter((action) => !isManagementAction(action))
+    const management = actions.filter(isManagementAction)
+
+    return (
+        <li>
+            <p data-grammar-message="">{diagnostic.message}</p>
+            {suggestions.length > 0 && (
+                <div data-grammar-actions="suggestions">
+                    {suggestions.map((action, index) => (
+                        <button
+                            key={index}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => onAction(action)}
+                        >
+                            {isSuggestionAction(action)
+                                ? action.label
+                                : action.name}
+                        </button>
+                    ))}
+                </div>
+            )}
+            {management.length > 0 && (
+                <div data-grammar-actions="management">
+                    {management.map((action) => (
+                        <button
+                            key={action.kind}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => onAction(action)}
+                        >
+                            <MaterialSymbol
+                                name={
+                                    action.kind === 'ignore'
+                                        ? 'delete'
+                                        : 'library_add'
+                                }
+                                className="size-4"
+                            />
+                            {action.name}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </li>
     )
 }
 

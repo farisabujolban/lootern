@@ -46,12 +46,12 @@ test('Markdown checks prose around configured and unknown fenced code and keeps 
             .locator('span'),
     ).not.toHaveCount(0)
     await expect(
-        page.getByRole('button', { name: 'Grammar (3)', exact: true }),
+        page.getByRole('button', { name: 'Grammar 3', exact: true }),
     ).toBeVisible({ timeout: 15_000 })
-    await page.getByRole('button', { name: 'Grammar (3)', exact: true }).click()
+    await page.getByRole('button', { name: 'Grammar 3', exact: true }).click()
     await expect(page.locator('[data-grammar-review] li')).toHaveCount(3)
     await page
-        .getByRole('button', { name: /Replace with.*sentence/ })
+        .getByRole('button', { name: /^sentence$/ })
         .first()
         .click()
     await expectDraft(field, source.replace('A sentnce', 'A sentence'))
@@ -79,15 +79,15 @@ test('added words are isolated between two reusable inputs', async ({
     await fields.nth(0).fill('This is a sentnce.')
     await fields.nth(1).fill('This is a sentnce.')
     await expect(
-        page.getByRole('button', { name: 'Grammar (1)', exact: true }),
+        page.getByRole('button', { name: 'Grammar 1', exact: true }),
     ).toHaveCount(2, { timeout: 15_000 })
     await page
-        .getByRole('button', { name: 'Grammar (1)', exact: true })
+        .getByRole('button', { name: 'Grammar 1', exact: true })
         .first()
         .click()
     await page.getByRole('button', { name: /Add to dictionary/ }).click()
     await expect(
-        page.getByRole('button', { name: 'Grammar (1)', exact: true }),
+        page.getByRole('button', { name: 'Grammar 1', exact: true }),
     ).toHaveCount(1)
     await expectDraft(fields.nth(0), 'This is a sentnce.')
     await expectDraft(fields.nth(1), 'This is a sentnce.')

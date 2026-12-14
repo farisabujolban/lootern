@@ -14,17 +14,23 @@ import {
     deleteConversation,
     RequestError,
 } from './api'
-import type { ChatResponse, Handle, Snapshot, PendingSubmission } from './api'
+import type {
+    ChatResponse,
+    Handle,
+    Snapshot,
+    PendingSubmission,
+    ThinkingLevel,
+} from './api'
+import { defaultThinkingLevel, thinkingLevels } from '@/lib/thinking-level'
 import type { Room } from 'livekit-client'
 import { ClarificationFlow } from '@/components/chat/clarification-flow'
 import { ThreadMap } from '@/components/chat/thread-map'
 import { QuestionForm } from '@/components/chat/question-form'
 import { useVoice } from './voice'
 import { VoiceView } from '@/components/chat/voice-view'
-import { VoiceIcon } from '@/components/chat/voice-icon'
+import { MaterialSymbol } from '@/components/ui/material-symbol'
 import { Answer } from '@/components/chat/answer'
 import { CopyMessage } from '@/components/chat/copy-message'
-import { DataNotes } from '@/components/chat/data-notes'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
@@ -41,6 +47,11 @@ import {
 type Question = { id: string; text: string; sentAt: string }
 
 type Turn = Question & { result: ChatResponse; answeredAt: string }
+
+const suggestedQuestions = [
+    'What tables and columns are available?',
+    'How are games and genres related?',
+]
 
 function UserMessage({ text, sentAt }: { text: string; sentAt: string }) {
     return (
@@ -63,10 +74,16 @@ function UserMessage({ text, sentAt }: { text: string; sentAt: string }) {
 
 export default function App({
     createVoiceRoom,
+    showResetChatButton = false,
 }: {
     createVoiceRoom?: () => Room
+    showResetChatButton?: boolean
 }) {
     const [message, setMessage] = useState('')
+
+    const [thinkingLevel, setThinkingLevel] =
+        useState<ThinkingLevel>(defaultThinkingLevel)
+
     const conversationViewport = useRef<HTMLDivElement>(null)
     const editorRef = useRef<EditorView>(null)
     const [turns, setTurns] = useState<Turn[]>([])
@@ -89,6 +106,13 @@ export default function App({
     const [snapshot, setSnapshot] = useState<Snapshot | undefined>()
     const [truncated, setTruncated] = useState(false)
     const submission = useRef<PendingSubmission | undefined>(undefined)
+    const [thinkingLevelLocked, setThinkingLevelLocked] = useState(false)
+
+    function setPendingSubmission(next: PendingSubmission | undefined) {
+        submission.current = next
+        setThinkingLevelLocked(!!next)
+    }
+
     // Releasing a transport identity must not give an older attempt ownership
     // of the current draft. Terminal snapshots may also be applied repeatedly.
     const draftOwner = useRef<string | undefined>(undefined)
@@ -156,7 +180,7 @@ export default function App({
             setActiveQuestion(null)
 
             if (!preserveDraft) setMessage('')
-            submission.current = undefined
+            setPendingSubmission(undefined)
             sessionStorage.removeItem(
                 `lootern-chat-submission:${snapshot.conversation_id}`,
             )
@@ -184,7 +208,7 @@ export default function App({
                 attempt.status !== 'running' &&
                 attempt.status !== 'awaiting_clarification'
             ) {
-                submission.current = undefined
+                setPendingSubmission(undefined)
                 sessionStorage.removeItem(
                     `lootern-chat-submission:${snapshot.conversation_id}`,
                 )
@@ -213,7 +237,7 @@ export default function App({
             )
         ) {
             reconciledTerminal.current = submission.current?.submission_id
-            submission.current = undefined
+            setPendingSubmission(undefined)
             sessionStorage.removeItem(
                 `lootern-chat-submission:${snapshot.conversation_id}`,
             )
@@ -235,9 +259,10 @@ export default function App({
                     'Invalid saved question. Reset the chat to continue.',
                 )
             const pending = parsed.data
-            submission.current = pending
+            setPendingSubmission(pending)
             draftOwner.current = pending.submission_id
             setMessage(pending.message)
+            setThinkingLevel(pending.thinking_level ?? defaultThinkingLevel)
             setActiveQuestion({
                 id: pending.submission_id,
                 text: pending.message,
@@ -370,7 +395,7 @@ export default function App({
                     `lootern-clarification:${previousHandle.conversation_id}`,
                 )
             setActiveQuestion(null)
-            submission.current = undefined
+            setPendingSubmission(undefined)
             draftOwner.current = undefined
             reconciledTerminal.current = undefined
 
@@ -539,6 +564,7 @@ export default function App({
             submission_id: crypto.randomUUID(),
             expected_revision: revision,
             message: text.trim(),
+            thinking_level: thinkingLevel,
         }
 
         if (mode === 'memory' && handle) {
@@ -547,7 +573,7 @@ export default function App({
                     `lootern-chat-submission:${handle.conversation_id}`,
                     JSON.stringify(identity),
                 )
-                submission.current = identity
+                setPendingSubmission(identity)
             } catch {
                 setError(
                     'Could not save this question for recovery. Free session storage and retry.',
@@ -575,6 +601,7 @@ export default function App({
                 question.text,
                 handle,
                 submission.current,
+                identity.thinking_level ?? defaultThinkingLevel,
             )
 
             if ('snapshot' in result) {
@@ -610,7 +637,7 @@ export default function App({
             }
 
             reconciledTerminal.current = identity.submission_id
-            submission.current = undefined
+            setPendingSubmission(undefined)
 
             if (handle)
                 sessionStorage.removeItem(
@@ -667,7 +694,7 @@ export default function App({
                         failure.code,
                     )
                 ) {
-                    submission.current = undefined
+                    setPendingSubmission(undefined)
 
                     if (handle)
                         sessionStorage.removeItem(
@@ -679,7 +706,7 @@ export default function App({
                     try {
                         const latest = await getConversation(handle)
                         restore(latest)
-                        submission.current = undefined
+                        setPendingSubmission(undefined)
                         sessionStorage.removeItem(
                             `lootern-chat-submission:${handle.conversation_id}`,
                         )
@@ -708,43 +735,67 @@ export default function App({
         }
     }
 
+    const emptyThread = turns.length === 0 && activeQuestion === null
+
+    const resetButtonVisible =
+        showResetChatButton && (mode === 'memory' || mode === 'unavailable')
+
     return (
-        <main className="mx-auto flex h-dvh max-w-212.5 flex-col px-7 pt-9.5 pb-7.5 max-[500px]:px-5 max-[500px]:py-6.25">
-            {voice.status && (
-                <VoiceView status={voice.status} onEnd={toggleVoice} />
+        <main className="mx-auto flex h-dvh max-w-206.5 flex-col px-4 pb-7.5">
+            {(mode === 'unavailable' || resetButtonVisible) && (
+                <header className="mt-9.5 mb-6 flex shrink-0 justify-end gap-2 pr-3.25">
+                    {mode === 'unavailable' && (
+                        <>
+                            <Button
+                                type="button"
+                                variant="chat-ghost"
+                                size="icon"
+                                className="size-chat-control"
+                                aria-label="Retry connection"
+                                title="Retry connection"
+                                disabled={pending || !!voice.releaseState}
+                                onClick={() => {
+                                    setError('')
+                                    void initialize()
+                                }}
+                            >
+                                <MaterialSymbol name="refresh" />
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="chat-ghost"
+                                size="icon"
+                                className="size-chat-control"
+                                aria-label="Start a new chat"
+                                title="Start a new chat"
+                                disabled={pending || !!voice.releaseState}
+                                onClick={() => void reset(true)}
+                            >
+                                <MaterialSymbol name="add_comment" />
+                            </Button>
+                        </>
+                    )}
+                    {resetButtonVisible && (
+                        <Button
+                            type="button"
+                            variant="chat-ghost"
+                            size="icon"
+                            className="size-chat-control bg-panel dark:bg-input/30"
+                            aria-label="Reset chat"
+                            title="Reset chat"
+                            disabled={
+                                mode === 'unavailable' ||
+                                pending ||
+                                !!voice.releaseState
+                            }
+                            onClick={() => void reset()}
+                        >
+                            <MaterialSymbol name="ink_eraser" />
+                        </Button>
+                    )}
+                </header>
             )}
-            <header className="shrink-0">
-                <a
-                    className="text-[29px] font-[750] tracking-[-1.3px] text-brand no-underline"
-                    href="/"
-                >
-                    lootern<span className="text-brand-accent">.</span>
-                </a>
-            </header>
             <h1 className="sr-only">Lootern chat</h1>
-            {mode === 'memory' && (
-                <Button
-                    variant="outline"
-                    disabled={pending || !!voice.releaseState}
-                    onClick={() => void reset()}
-                >
-                    Reset chat
-                </Button>
-            )}
-            {mode === 'unavailable' && (
-                <>
-                    <p>
-                        This chat may have expired or been lost when the server
-                        restarted.
-                    </p>
-                    <Button onClick={() => void reset(true)}>
-                        Start a new chat
-                    </Button>
-                    <Button variant="outline" onClick={() => void initialize()}>
-                        Retry connection
-                    </Button>
-                </>
-            )}
             {truncated && (
                 <p>
                     Older turns were removed. Lootern remembers only the
@@ -752,7 +803,7 @@ export default function App({
                 </p>
             )}
             <MessageScrollerProvider autoScroll>
-                <MessageScroller className="my-6 flex-1 flex-row">
+                <MessageScroller className="mb-6 flex-1 flex-row [--voice-orb-size:min(5rem,16dvh)]">
                     <ThreadMap
                         viewportRef={conversationViewport}
                         entries={turns.map((turn) => ({
@@ -764,10 +815,14 @@ export default function App({
                     <MessageScrollerViewport
                         ref={conversationViewport}
                         aria-label="Conversation"
-                        className="scroll-fade rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="scroll-fade-t rounded-md pe-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <MessageScrollerContent
-                            className="gap-6 px-1 py-2"
+                            className={
+                                voice.status
+                                    ? 'gap-6 px-1 pt-2 pb-[calc(var(--voice-orb-size)+0.75rem)]'
+                                    : 'gap-6 px-1 py-2'
+                            }
                             aria-label="Chat messages"
                             aria-live="polite"
                             aria-relevant="additions text"
@@ -797,8 +852,9 @@ export default function App({
                                                     voice.enabled ? (
                                                         <Button
                                                             type="button"
-                                                            variant="ghost"
+                                                            variant="chat-ghost"
                                                             size="icon"
+                                                            className="size-chat-control rounded-lg text-muted-foreground"
                                                             aria-label={
                                                                 voice.reading ===
                                                                 turn.id
@@ -823,12 +879,12 @@ export default function App({
                                                                 )
                                                             }
                                                         >
-                                                            <VoiceIcon
-                                                                kind={
+                                                            <MaterialSymbol
+                                                                name={
                                                                     voice.reading ===
                                                                     turn.id
                                                                         ? 'stop'
-                                                                        : 'speaker'
+                                                                        : 'volume_up'
                                                                 }
                                                             />
                                                         </Button>
@@ -872,52 +928,101 @@ export default function App({
                             )}
                             {error && (
                                 <MessageScrollerItem messageId="error">
-                                    <Alert variant="destructive">
-                                        <AlertTitle>
-                                            Could not complete your question
-                                        </AlertTitle>
-                                        <AlertDescription className="block wrap-anywhere">
-                                            {error}{' '}
-                                            {mode === 'independent' &&
-                                                'You can send your question again.'}
-                                        </AlertDescription>
-                                    </Alert>
+                                    {mode === 'unavailable' ? (
+                                        <Message>
+                                            <MessageContent>
+                                                <Bubble
+                                                    variant="ghost"
+                                                    className="w-full"
+                                                >
+                                                    <BubbleContent
+                                                        role="alert"
+                                                        className="w-full leading-[1.8] wrap-anywhere"
+                                                    >
+                                                        <p className="font-medium">
+                                                            Chat unavailable
+                                                        </p>
+                                                        <p>{error}</p>
+                                                    </BubbleContent>
+                                                </Bubble>
+                                            </MessageContent>
+                                        </Message>
+                                    ) : (
+                                        <Alert variant="destructive">
+                                            <AlertTitle>
+                                                Could not complete your question
+                                            </AlertTitle>
+                                            <AlertDescription className="block wrap-anywhere">
+                                                {error}{' '}
+                                                {mode === 'independent' &&
+                                                    'You can send your question again.'}
+                                            </AlertDescription>
+                                        </Alert>
+                                    )}
                                 </MessageScrollerItem>
                             )}
                         </MessageScrollerContent>
                     </MessageScrollerViewport>
-                    <MessageScrollerButton />
+                    {emptyThread &&
+                        !pending &&
+                        !error &&
+                        !voice.status &&
+                        (mode === 'memory' || mode === 'independent') && (
+                            <div className="pointer-events-none absolute inset-0 grid place-items-center px-4 text-center">
+                                <div className="flex flex-col items-center gap-3">
+                                    <a
+                                        className="pointer-events-auto inline-flex h-chat-control items-center text-(length:--chat-control-size) leading-none font-[750] tracking-[-1.3px] text-brand no-underline"
+                                        href="/"
+                                    >
+                                        <span className="-translate-y-px">
+                                            lootern
+                                            <span className="text-brand-accent">
+                                                .
+                                            </span>
+                                        </span>
+                                    </a>
+                                    <h2 className="text-xl font-semibold tracking-tight text-balance text-heading sm:text-2xl">
+                                        Ask anything about Steam games
+                                    </h2>
+                                </div>
+                            </div>
+                        )}
+                    {voice.status && <VoiceView status={voice.status} />}
+                    <MessageScrollerButton
+                        variant="chat-ghost"
+                        className={
+                            voice.status
+                                ? 'data-[direction=end]:bottom-[calc(var(--voice-orb-size)+0.75rem)]'
+                                : undefined
+                        }
+                    />
                 </MessageScroller>
             </MessageScrollerProvider>
-            <DataNotes
-                limitations={turns.flatMap((turn) => turn.result.limitations)}
-            />
-            {turns.length === 0 && activeQuestion === null && (
+            {emptyThread && (
                 <div
                     role="group"
                     aria-label="Suggested questions"
-                    className="mb-3 flex shrink-0 scrollbar-none gap-2 overflow-x-auto overscroll-x-contain py-1"
+                    className="mb-3 flex shrink-0 flex-wrap gap-2 py-1"
                 >
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="shrink-0 cursor-pointer"
-                        disabled={
-                            pending ||
-                            !!voice.releaseState ||
-                            voiceRefreshNeeded ||
-                            mode === 'loading' ||
-                            mode === 'unavailable'
-                        }
-                        onClick={() =>
-                            void submit(
-                                'What tables and columns are available?',
-                            )
-                        }
-                    >
-                        What tables and columns are available?
-                    </Button>
+                    {suggestedQuestions.map((question) => (
+                        <Button
+                            key={question}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 cursor-pointer rounded-full"
+                            disabled={
+                                pending ||
+                                !!voice.releaseState ||
+                                voiceRefreshNeeded ||
+                                mode === 'loading' ||
+                                mode === 'unavailable'
+                            }
+                            onClick={() => void submit(question)}
+                        >
+                            {question}
+                        </Button>
+                    ))}
                 </div>
             )}
             {(voice.dictation || voice.releaseState === 'stopping') && (
@@ -955,30 +1060,13 @@ export default function App({
             <QuestionForm
                 editorRef={editorRef}
                 handsFree={
-                    voice.enabled && mode === 'memory' && handle ? (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={
-                                !!voice.status ||
-                                voice.releaseState === 'stopping' ||
-                                (!voice.releaseState &&
-                                    (message.length > 0 ||
-                                        pending ||
-                                        running ||
-                                        awaitingClarification ||
-                                        voiceRefreshNeeded))
-                            }
-                            onClick={toggleVoice}
-                        >
-                            {voice.releaseState === 'failed'
-                                ? 'Retry stopping voice'
-                                : voice.releaseState === 'stopping'
-                                  ? 'Stopping voice…'
-                                  : 'Start voice'}
-                        </Button>
-                    ) : undefined
+                    voice.enabled && mode === 'memory' && handle
+                        ? {
+                              active: !!voice.status,
+                              releaseState: voice.releaseState,
+                              onClick: toggleVoice,
+                          }
+                        : undefined
                 }
                 dictation={voice.dictation}
                 dictationStream={voice.dictationStream}
@@ -990,6 +1078,9 @@ export default function App({
                 onCancelDictation={() => void voice.stop()}
                 message={message}
                 pending={pending}
+                thinkingLevel={thinkingLevel}
+                thinkingLevelLocked={thinkingLevelLocked}
+                onThinkingLevelChange={setThinkingLevel}
                 disabled={
                     mode === 'loading' ||
                     mode === 'unavailable' ||
@@ -997,11 +1088,6 @@ export default function App({
                     voiceRefreshNeeded ||
                     snapshot?.attempt?.status === 'running' ||
                     snapshot?.attempt?.status === 'awaiting_clarification'
-                }
-                context={
-                    mode === 'memory'
-                        ? 'Follow-up questions use the displayed conversation. Chats expire and disappear on server restart.'
-                        : 'Each question is independent.'
                 }
                 onMessageChange={setMessage}
                 onSubmit={(event) => {
@@ -1052,6 +1138,7 @@ const savedQuestionSchema = z
         submission_id: z.string(),
         message: z.string(),
         expected_revision: z.number().refine(Number.isSafeInteger),
+        thinking_level: z.enum(thinkingLevels).optional(),
     })
     .passthrough()
 

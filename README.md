@@ -414,6 +414,10 @@ Pydantic Settings reads root `.env`, then process values. Empty process values
 also override file settings. Direct constructor values take precedence. Settings
 use explicit repository paths, independent of the working directory.
 
+The reset chat icon is hidden by default. Set `VITE_LOOTERN_SHOW_RESET_CHAT_BUTTON=true`
+in the root `.env` to show it. Restart the web dev server or rebuild the Compose app
+to apply the setting.
+
 | Setting | Purpose and default |
 | --- | --- |
 | `POSTGRES_DB` | Shared database name, defaults to `steam`; no fixture-name restriction. |

@@ -7,6 +7,7 @@ import {
     useState,
     type ComponentProps,
     type KeyboardEvent,
+    type PointerEvent,
 } from 'react'
 import { PreviewCard } from '@base-ui/react/preview-card'
 import { cn } from '@/lib/utils'
@@ -31,6 +32,9 @@ export function ConversationMap({
     side = 'right',
     className,
     onKeyDown,
+    onPointerDown,
+    onPointerMove,
+    onLostPointerCapture,
     ...props
 }: Omit<ComponentProps<'nav'>, 'children' | 'onSelect'> & {
     entries: readonly ConversationMapEntry[]
@@ -40,6 +44,10 @@ export function ConversationMap({
     side?: 'left' | 'right'
 }) {
     const railRef = useRef<HTMLElement>(null)
+
+    const touch = useRef<{ pointerId: number; selectedId?: string } | null>(
+        null,
+    )
 
     const [handle] = useState(() =>
         PreviewCard.createHandle<ConversationMapEntry>(),
@@ -87,16 +95,61 @@ export function ConversationMap({
         [onKeyDown],
     )
 
+    function selectTouchTick(event: PointerEvent<HTMLElement>) {
+        const gesture = touch.current
+
+        if (gesture?.pointerId !== event.pointerId || !onSelect) return
+
+        const ticks = Array.from(event.currentTarget.querySelectorAll(TICK))
+
+        const index = ticks.findIndex(
+            (tick) => event.clientY <= tick.getBoundingClientRect().bottom,
+        )
+
+        const entry = entries[index === -1 ? ticks.length - 1 : index]
+
+        if (!entry || entry.id === gesture.selectedId) return
+
+        gesture.selectedId = entry.id
+        onSelect(entry.id)
+    }
+
     return (
         <nav
             data-slot="conversation-map"
             ref={railRef}
             aria-label="Conversation map"
             className={cn(
-                'group/rail flex h-full w-6 flex-col justify-center',
+                'group/rail flex h-full w-6 touch-pinch-zoom flex-col justify-center',
                 className,
             )}
             {...props}
+            onPointerDown={(event) => {
+                onPointerDown?.(event)
+
+                if (
+                    event.defaultPrevented ||
+                    event.pointerType !== 'touch' ||
+                    !event.isPrimary ||
+                    !onSelect
+                )
+                    return
+
+                event.preventDefault()
+                touch.current = { pointerId: event.pointerId }
+                event.currentTarget.setPointerCapture(event.pointerId)
+                selectTouchTick(event)
+            }}
+            onPointerMove={(event) => {
+                onPointerMove?.(event)
+
+                if (!event.defaultPrevented) selectTouchTick(event)
+            }}
+            onLostPointerCapture={(event) => {
+                if (touch.current?.pointerId === event.pointerId)
+                    touch.current = null
+                onLostPointerCapture?.(event)
+            }}
         >
             {entries.map((entry, index) => {
                 const current = index === activeIndex
@@ -123,7 +176,7 @@ export function ConversationMap({
                         }
                         // The cap keeps a short thread packed instead of spread over the
                         // whole gutter; a long one outgrows it and the share decides.
-                        className="group flex max-h-6 min-h-0 flex-1 items-center outline-none"
+                        className="group flex max-h-6 min-h-0 flex-1 items-center outline-none pointer-coarse:max-h-9"
                     >
                         {/* At rest every tick is the same short length and only weight and
                 depth separate the tiers. Pointing at the rail grows them out by

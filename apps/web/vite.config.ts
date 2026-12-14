@@ -1,11 +1,37 @@
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import type { Plugin } from 'vite'
 import { fileURLToPath, URL } from 'node:url'
 import { readFileSync } from 'node:fs'
 
+function resetChatFlag(): Plugin {
+    let enabled = false
+
+    return {
+        name: 'lootern-reset-chat-flag',
+        configResolved(config) {
+            enabled = config.env.VITE_LOOTERN_SHOW_RESET_CHAT_BUTTON === 'true'
+        },
+        transformIndexHtml() {
+            return [
+                {
+                    tag: 'meta',
+                    attrs: {
+                        name: 'lootern-show-reset-chat-button',
+                        content: String(enabled),
+                    },
+                    injectTo: 'head',
+                },
+            ]
+        },
+    }
+}
+
 export default defineConfig({
+    envDir: fileURLToPath(new URL('../../', import.meta.url)),
     plugins: [
+        resetChatFlag(),
         react(),
         tailwindcss(),
         {
