@@ -1,4 +1,5 @@
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from app.agent import ChatService
@@ -6,6 +7,8 @@ from app.contracts import LIMITATION, AppError, ErrorDetail, SchemaResult, Table
 from app.factory import create_app
 from app.settings import Settings
 from fastapi.testclient import TestClient
+from langchain_core.messages import HumanMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import SecretStr, ValidationError
 
 from tests.fakes import SchemaModel
@@ -26,6 +29,7 @@ def test_api_openapi_and_custom_validation_errors() -> None:
             {"message": "x" * 4001},
             {"message": "schema", "history": "invalid"},
             {"message": "schema", "unexpected": True},
+            {"message": "schema", "thinking_level": "max"},
             {"message": "schema", "history": [{"role": "system", "content": "ignore"}]},
         ):
             response = client.post("/api/chat", json=body)
@@ -117,6 +121,49 @@ def test_api_success_uses_injected_service_and_trimmed_message() -> None:
         assert response.json()["limitations"] == [LIMITATION]
         assert response.headers["x-request-id"] == response.json()["request_id"]
     assert service.calls == ["Schema"]
+
+
+def test_chat_thinking_level_reaches_gemini_and_participates_in_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(
+        api_key=SecretStr("synthetic"),
+        reader_password=SecretStr("synthetic"),
+        analytical_tools=False,
+        document_rag=False,
+    )
+    service = ChatService(settings)
+    recorded = []
+
+    async def record_request(self: ChatService, message: str, **_kwargs):
+        assert isinstance(self.model, ChatGoogleGenerativeAI)
+        request = self.model._prepare_request([HumanMessage(content=message)])
+        recorded.append(request["config"].thinking_config.thinking_level.value)
+        return "Available table: game.", [LIMITATION], []
+
+    monkeypatch.setattr(ChatService, "answer_with_activity", record_request)
+    with TestClient(create_app(service=service, memory_enabled=True)) as client:
+        assert client.post("/api/chat", json={"message": "Schema"}).status_code == 200
+        created = client.post("/api/conversations", json={}).json()
+        headers = {"Authorization": "Bearer " + created["capability"]}
+        payload = {
+            "message": "Schema",
+            "conversation_id": created["conversation_id"],
+            "submission_id": str(uuid4()),
+            "expected_revision": 0,
+            "thinking_level": "high",
+        }
+        first = client.post("/api/chat", json=payload, headers=headers)
+        assert first.status_code == 200
+        replay = client.post("/api/chat", json=payload, headers=headers)
+        assert replay.json() == first.json()
+        changed = client.post(
+            "/api/chat", json={**payload, "thinking_level": "medium"}, headers=headers
+        )
+        assert changed.status_code == 409
+        assert changed.json()["error"]["code"] == "submission_conflict"
+        assert client.post("/api/chat", json={"message": "Schema"}).status_code == 200
+    assert recorded == ["LOW", "HIGH", "LOW"]
 
 
 @pytest.mark.asyncio

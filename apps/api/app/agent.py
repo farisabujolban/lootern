@@ -1,7 +1,8 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any
+from copy import copy
+from typing import Any, Self
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
@@ -20,7 +21,14 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.errors import GraphBubbleUp
 
 from .analytical_agent import analytical_answer
-from .contracts import LIMITATION, AppError, SchemaResult, ToolActivity
+from .contracts import (
+    DEFAULT_THINKING_LEVEL,
+    LIMITATION,
+    AppError,
+    SchemaResult,
+    ThinkingLevel,
+    ToolActivity,
+)
 from .documents import DocumentSettings
 from .model_execution import (
     ExecutionDeadline,
@@ -77,12 +85,22 @@ class ChatService:
                 model=settings.model,
                 google_api_key=settings.api_key,
                 max_output_tokens=2048 if settings.document_rag else 1024,
-                reasoning_effort="low",
+                reasoning_effort=DEFAULT_THINKING_LEVEL,
                 max_retries=0,
                 timeout=25,
             )
         self.model = model
         self.document_settings = DocumentSettings() if settings.document_rag else None
+
+    def for_thinking_level(self, level: ThinkingLevel) -> Self:
+        if not isinstance(self.model, ChatGoogleGenerativeAI) or (
+            self.model.reasoning_effort == level
+        ):
+            return self
+        # Copy the configuration for this turn and keep the existing provider client.
+        service = copy(self)
+        service.model = self.model.model_copy(update={"reasoning_effort": level})
+        return service
 
     def execution_deadline(self) -> ExecutionDeadline:
         if self.settings.analytical_tools or self.settings.document_rag:

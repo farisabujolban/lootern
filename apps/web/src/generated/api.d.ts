@@ -265,6 +265,12 @@ export interface components {
              * @default false
              */
             supports_clarification?: boolean
+            /**
+             * Thinking Level
+             * @default low
+             * @enum {string}
+             */
+            thinking_level?: 'minimal' | 'low' | 'medium' | 'high'
         }
         /** ConversationCreated */
         ConversationCreated: {
@@ -397,6 +403,12 @@ export interface components {
             /** Message */
             message: string
             submission_id?: never
+            /**
+             * Thinking Level
+             * @default low
+             * @enum {string}
+             */
+            thinking_level?: 'minimal' | 'low' | 'medium' | 'high'
         }
         /** SubmissionOutcome */
         SubmissionOutcome: {

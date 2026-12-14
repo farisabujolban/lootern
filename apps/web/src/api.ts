@@ -14,6 +14,8 @@ import type { operations } from './generated/api'
 type ChatRequest =
     operations['chat']['requestBody']['content']['application/json']
 
+export type ThinkingLevel = NonNullable<ChatRequest['thinking_level']>
+
 export type ChatResponse = Extract<
     operations['chat']['responses'][200]['content']['application/json'],
     { answer: string }
@@ -50,6 +52,7 @@ export type PendingSubmission = {
     submission_id: string
     expected_revision: number
     message: string
+    thinking_level?: ThinkingLevel
 }
 
 const responseMessage = 'The server returned an unexpected response.'
@@ -298,22 +301,27 @@ export function sendMessage(
     message: string,
     handle: Handle | undefined,
     pending: PendingSubmission | undefined,
+    thinkingLevel?: ThinkingLevel,
 ): Promise<ChatResponse | ClarificationResponse>
 export async function sendMessage(
     message: string,
     handle?: Handle,
     pending?: PendingSubmission,
+    thinkingLevel?: ThinkingLevel,
 ): Promise<ChatResponse | ClarificationResponse> {
+    const level = pending?.thinking_level ?? thinkingLevel
+    const thinking = level && level !== 'low' ? { thinking_level: level } : {}
     const body: ChatRequest =
         handle && pending
             ? {
                   message,
+                  ...thinking,
                   supports_clarification: true,
                   conversation_id: handle.conversation_id,
                   submission_id: pending.submission_id,
                   expected_revision: pending.expected_revision,
               }
-            : { message, history: [] }
+            : { message, history: [], ...thinking }
 
     // The presence of a snapshot selects the lifecycle contract, even if other
     // fields happen to resemble an answer.
