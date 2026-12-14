@@ -219,8 +219,8 @@ test('generation is deterministic, checks never write, and contract changes fail
             api,
             (await readFile(api, 'utf8'))
                 .replace(
-                    '{ message, history: [] }',
-                    "{ message, history: [], locale: 'en' }",
+                    '{ message, history: [], ...thinking }',
+                    "{ message, history: [], ...thinking, locale: 'en' }",
                 )
                 .replace(
                     'conversation_id: handle.conversation_id,',
