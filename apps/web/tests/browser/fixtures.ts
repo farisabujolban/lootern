@@ -36,6 +36,17 @@ export const test = base.extend<{ externalRequests: string[] }>({
     ],
 })
 
+export async function enableResetChatButton(page: Page) {
+    await page.route('**/', async (route) => {
+        const response = await route.fetch()
+        const body = (await response.text()).replace(
+            /<meta name="lootern-show-reset-chat-button"[^>]*>/,
+            '<meta name="lootern-show-reset-chat-button" content="true">',
+        )
+        await route.fulfill({ response, body })
+    })
+}
+
 export async function scenario(
     request: APIRequestContext,
     mode: 'success' | 'pending' | 'error-once' | 'long' | 'tables',

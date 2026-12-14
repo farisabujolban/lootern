@@ -1,4 +1,10 @@
-import { test, expect, expectDraft, scan } from './fixtures'
+import {
+    test,
+    expect,
+    expectDraft,
+    scan,
+    enableResetChatButton,
+} from './fixtures'
 import type { Page } from '@playwright/test'
 import { z } from 'zod'
 
@@ -358,6 +364,7 @@ test('cancellation and reset invalidate questionnaires and continuation failure 
     page,
     request,
 }) => {
+    await enableResetChatButton(page)
     await request.post('/__fixture/reset', {
         data: { mode: 'clarification', memory: true },
     })

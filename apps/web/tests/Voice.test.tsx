@@ -298,7 +298,7 @@ test.each(['idle', 'submitting', 'refreshing'])(
         vi.stubGlobal('fetch', fetchMock)
 
         const user = userEvent.setup()
-        render(<App createVoiceRoom={() => room} />)
+        render(<App createVoiceRoom={() => room} showResetChatButton />)
         await user.click(
             await screen.findByRole('button', { name: 'Start voice' }),
         )

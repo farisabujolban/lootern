@@ -4,8 +4,17 @@ import './index.css'
 import App from './App.tsx'
 import Documents from './Documents.tsx'
 
+const showResetChatButton =
+    document.querySelector<HTMLMetaElement>(
+        'meta[name="lootern-show-reset-chat-button"]',
+    )?.content === 'true'
+
 createRoot(document.getElementById('root')!).render(
     <StrictMode>
-        {window.location.pathname === '/documents' ? <Documents /> : <App />}
+        {window.location.pathname === '/documents' ? (
+            <Documents />
+        ) : (
+            <App showResetChatButton={showResetChatButton} />
+        )}
     </StrictMode>,
 )

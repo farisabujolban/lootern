@@ -1,5 +1,15 @@
 import { z } from 'zod'
-import { test, expect, renderedAnswer, calls } from './fixtures'
+import {
+    test,
+    expect,
+    renderedAnswer,
+    calls,
+    enableResetChatButton,
+} from './fixtures'
+
+test.beforeEach(async ({ page }) => {
+    await enableResetChatButton(page)
+})
 
 test('memory survives refresh, replays a lost response, and resets explicitly', async ({
     page,

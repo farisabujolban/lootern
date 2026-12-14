@@ -74,8 +74,10 @@ function UserMessage({ text, sentAt }: { text: string; sentAt: string }) {
 
 export default function App({
     createVoiceRoom,
+    showResetChatButton = false,
 }: {
     createVoiceRoom?: () => Room
+    showResetChatButton?: boolean
 }) {
     const [message, setMessage] = useState('')
     const [thinkingLevel, setThinkingLevel] =
@@ -730,6 +732,9 @@ export default function App({
         }
     }
 
+    const resetButtonVisible =
+        showResetChatButton && (mode === 'memory' || mode === 'unavailable')
+
     return (
         <main className="mx-auto flex h-dvh max-w-212.5 flex-col px-7 pt-9.5 pb-7.5 max-[500px]:px-5 max-[500px]:py-6.25 max-[360px]:px-3">
             <header className="flex shrink-0 items-center justify-between gap-3 pr-3.25 max-[500px]:pr-1.75 max-[360px]:pr-1.25">
@@ -741,7 +746,7 @@ export default function App({
                         lootern<span className="text-brand-accent">.</span>
                     </span>
                 </a>
-                {(mode === 'memory' || mode === 'unavailable') && (
+                {(mode === 'unavailable' || resetButtonVisible) && (
                     <div className="flex items-center gap-2 max-[500px]:gap-1">
                         {mode === 'unavailable' && (
                             <>
@@ -774,22 +779,24 @@ export default function App({
                                 </Button>
                             </>
                         )}
-                        <Button
-                            type="button"
-                            variant="chat-ghost"
-                            size="icon"
-                            className="size-chat-control bg-panel dark:bg-input/30"
-                            aria-label="Reset chat"
-                            title="Reset chat"
-                            disabled={
-                                mode === 'unavailable' ||
-                                pending ||
-                                !!voice.releaseState
-                            }
-                            onClick={() => void reset()}
-                        >
-                            <MaterialSymbol name="ink_eraser" />
-                        </Button>
+                        {resetButtonVisible && (
+                            <Button
+                                type="button"
+                                variant="chat-ghost"
+                                size="icon"
+                                className="size-chat-control bg-panel dark:bg-input/30"
+                                aria-label="Reset chat"
+                                title="Reset chat"
+                                disabled={
+                                    mode === 'unavailable' ||
+                                    pending ||
+                                    !!voice.releaseState
+                                }
+                                onClick={() => void reset()}
+                            >
+                                <MaterialSymbol name="ink_eraser" />
+                            </Button>
+                        )}
                     </div>
                 )}
             </header>
