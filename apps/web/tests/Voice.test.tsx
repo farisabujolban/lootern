@@ -3,22 +3,11 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Room, RoomEvent } from 'livekit-client'
 import type { RemoteParticipant } from 'livekit-client'
-import { beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { z } from 'zod'
 import App from '../src/App'
 import type { Snapshot } from '../src/api'
 import { completed, handle } from './clarification-fixtures'
-
-beforeAll(() => {
-    // jsdom has no native dialog top layer. Browser checks exercise its modal behavior.
-    HTMLDialogElement.prototype.showModal = function () {
-        this.open = true
-    }
-
-    HTMLDialogElement.prototype.close = function () {
-        this.open = false
-    }
-})
 
 function workerEvent(room: Room, event: Record<string, string>) {
     room.emit(
@@ -122,11 +111,17 @@ test('stopping voice waits for revocation and reconciliation while preserving th
 
     for (const draft of ['Unsent question', '   ']) {
         edit(draft)
-        expect(start).toBeDisabled()
+        expect(screen.queryByRole('button', { name: 'Start voice' })).toBeNull()
+        const send = screen.getByRole('button', { name: 'Ask Lootern' })
+        expect(send).toBe(start)
+        expect(send).toHaveAttribute('type', 'submit')
+
+        if (draft.trim()) expect(send).toBeEnabled()
+        else expect(send).toBeDisabled()
+
         expect(
             screen.getByRole('button', { name: 'Dictate into composer' }),
         ).toBeEnabled()
-        await user.click(start)
     }
 
     expect(fetchMock.mock.calls.map(([path]) => path)).not.toContain(
@@ -134,6 +129,8 @@ test('stopping voice waits for revocation and reconciliation while preserving th
     )
 
     edit('')
+    expect(screen.getByRole('button', { name: 'Start voice' })).toBe(start)
+    expect(start).toHaveAttribute('type', 'button')
     expect(start).toBeEnabled()
     await user.click(start)
     await waitFor(() =>
@@ -159,7 +156,7 @@ test('stopping voice waits for revocation and reconciliation while preserving th
             text: voiceTurn.message,
         }),
     )
-    expect(screen.getByRole('button', { name: 'Working…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Stop voice' })).toBeEnabled()
 
     const stop = screen.getByRole('button', { name: 'Stop voice' })
     expect(stop).toBeEnabled()
@@ -205,7 +202,7 @@ test('stopping voice waits for revocation and reconciliation while preserving th
     )
     expect(screen.getByRole('button', { name: 'Ask Lootern' })).toBeEnabled()
     expect(disconnect).toHaveBeenCalledOnce()
-    expect(screen.getByRole('button', { name: 'Start voice' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Start voice' })).toBeNull()
     expect(editor.state.doc.toString()).toBe('Draft while voice is active')
     expect(sessionStorage.getItem('lootern-conversation')).toBe(
         JSON.stringify(handle),
@@ -456,7 +453,7 @@ test('a transcript acknowledgment timeout reopens the composer while voice keeps
     })
 
     expect(screen.getByText('Compare games')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Working…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Stop voice' })).toBeEnabled()
     expect(publishData).toHaveBeenCalledOnce()
 
     act(() => {

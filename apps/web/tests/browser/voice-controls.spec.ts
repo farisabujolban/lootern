@@ -20,17 +20,19 @@ test.beforeEach(async ({ page }) => {
     )
 })
 
-test('voice covers the chat and the X returns to the same thread', async ({
+test('voice floats over scrolling chat and the composer button becomes stop', async ({
     page,
     request,
 }) => {
     const reset = await request.post('/__fixture/reset', {
-        data: { mode: 'success', memory: true },
+        data: { mode: 'long', memory: true },
     })
 
     expect(reset.ok()).toBe(true)
 
-    const dialog = page.getByRole('dialog', { name: 'Voice mode' })
+    const voice = page.getByRole('region', { name: 'Voice mode' })
+    const conversation = page.getByLabel('Conversation', { exact: true })
+    const editor = page.getByRole('textbox', { name: 'Your question' })
     const answer = page.getByRole('article', { name: 'Answer' })
     let completeDispatch!: () => void
 
@@ -48,31 +50,109 @@ test('voice covers the chat and the X returns to the same thread', async ({
     await expect(answer).toHaveCount(1)
 
     try {
-        await page.getByRole('button', { name: 'Start voice' }).click()
-        await expect(dialog).toBeVisible()
-        await expect(dialog.getByRole('status')).toHaveText('Connecting')
-        expect(
-            await dialog.evaluate((element) => element.matches(':modal')),
-        ).toBe(true)
-        expect(await dialog.boundingBox()).toEqual({
-            x: 0,
-            y: 0,
-            ...page.viewportSize(),
+        const start = page.getByRole('button', { name: 'Start voice' })
+        const model = page.getByRole('button', { name: /^Model:/ })
+        const dictation = page.getByRole('button', {
+            name: 'Dictate into composer',
         })
+        const [modelBox, dictationBox, voiceBox] = await Promise.all([
+            model.boundingBox(),
+            dictation.boundingBox(),
+            start.boundingBox(),
+        ])
+        const gap = page.viewportSize()!.width <= 500 ? 4 : 8
+        expect(dictationBox!.x - modelBox!.x - modelBox!.width).toBeCloseTo(gap)
+        expect(voiceBox!.x - dictationBox!.x - dictationBox!.width).toBeCloseTo(
+            gap,
+        )
+        await expect(start.locator('[data-symbol="graphic_eq"]')).toBeVisible()
+        const previousChatHeight = (await conversation.boundingBox())!.height
+        const startColor = await start.evaluate(
+            (button) => getComputedStyle(button).backgroundColor,
+        )
+        await start.click()
+        await expect(voice).toBeVisible()
+        await expect(voice.getByRole('status')).toHaveText('Connecting')
+        await expect(answer).toBeInViewport()
+        await expect(editor).toBeEditable()
+        const chatBox = (await conversation.boundingBox())!
+        const orbBox = (await voice.boundingBox())!
+        expect(orbBox.height).toBeCloseTo(orbBox.width)
         expect(
-            await dialog.evaluate((element) =>
-                element.contains(document.elementFromPoint(10, 10)),
+            await voice.locator(':scope > [aria-hidden="true"]').boundingBox(),
+        ).toEqual(orbBox)
+        const editorBox = (await editor.boundingBox())!
+        expect(chatBox.height).toBeCloseTo(previousChatHeight)
+        expect(orbBox.y).toBeGreaterThan(chatBox.y)
+        expect(orbBox.y + orbBox.height).toBeLessThanOrEqual(
+            chatBox.y + chatBox.height,
+        )
+        expect(orbBox.y + orbBox.height).toBeLessThan(editorBox.y)
+
+        const end = page.getByRole('button', { name: 'Stop voice' })
+        await expect(end).toBeFocused()
+        expect(await end.boundingBox()).toEqual(voiceBox)
+        await conversation.hover()
+        await expect(end).toHaveCSS('background-color', startColor)
+        await expect(end.locator('svg')).toBeVisible()
+        await expect(voice.getByRole('button')).toHaveCount(0)
+        const x = orbBox.x + orbBox.width / 2
+        await conversation.evaluate((viewport) => {
+            viewport.scrollTop = 0
+        })
+        await page.mouse.wheel(0, 240)
+        await expect
+            .poll(() => conversation.evaluate((viewport) => viewport.scrollTop))
+            .toBeGreaterThan(0)
+        await expect
+            .poll(() =>
+                answer.evaluate(
+                    (message, point) =>
+                        message.contains(
+                            document.elementFromPoint(point.x, point.y),
+                        ),
+                    { x, y: orbBox.y + orbBox.height / 2 },
+                ),
+            )
+            .toBe(true)
+        await page.getByRole('button', { name: 'Scroll to end' }).click()
+        await expect
+            .poll(async () => {
+                const box = (await answer.boundingBox())!
+
+                return box.y + box.height
+            })
+            .toBeLessThan(orbBox.y)
+
+        await editor.fill('Show Steam reviews')
+        await page.getByRole('button', { name: /^Grammar / }).click()
+        const review = page.getByRole('region', { name: 'Grammar review' })
+        await expect(review).toBeVisible()
+        await expect(end).toBeEnabled()
+        const reviewBox = (await review.boundingBox())!
+        const y = Math.max(orbBox.y, reviewBox.y) + 2
+        expect(y).toBeLessThan(
+            Math.min(orbBox.y + orbBox.height, reviewBox.y + reviewBox.height),
+        )
+        expect(
+            await review.evaluate(
+                (panel, point) =>
+                    panel.contains(document.elementFromPoint(point.x, point.y)),
+                { x, y },
             ),
         ).toBe(true)
-        const end = dialog.getByRole('button', { name: 'Stop voice' })
-        await expect(end).toBeFocused()
+        await review
+            .getByRole('button', { name: 'Close grammar review' })
+            .click()
         await end.click()
-        await expect(dialog).toHaveCount(0)
+        await expect(voice).toHaveCount(0)
+        await expectDraft(editor, 'Show Steam reviews')
         await expect(answer).toHaveCount(1)
     } finally {
         completeDispatch()
     }
 
+    await editor.fill('')
     await expect(
         page.getByRole('button', { name: 'Start voice' }),
     ).toBeEnabled()
@@ -112,11 +192,42 @@ test('dictation inserts at the cursor and waits for Send', async ({
     await expect(page.getByText('Recording', { exact: true })).toBeVisible()
     const waveform = page.locator('form canvas')
     await expect(waveform).toBeVisible()
+
+    const originalViewport = page.viewportSize()!
+    await page.setViewportSize({ ...originalViewport, width: 320 })
+    const controls = [
+        page.getByRole('button', { name: /^Grammar / }),
+        page.getByRole('button', { name: /^Model:/ }),
+        page.getByRole('button', { name: 'Finish dictation' }),
+        page.getByRole('button', { name: 'Cancel dictation' }),
+        page.getByRole('button', { name: 'Ask Lootern' }),
+    ]
+    for (const control of controls) {
+        await expect(control).toBeInViewport({ ratio: 1 })
+    }
+    await expect
+        .poll(async () => {
+            const boxes = await Promise.all(
+                controls.map((control) => control.boundingBox()),
+            )
+            const centers = boxes.map((box) => box!.y + box!.height / 2)
+            return Math.max(...centers) - Math.min(...centers)
+        })
+        .toBeLessThanOrEqual(0.5)
+    const modelLabel = page
+        .getByRole('button', { name: /^Model:/ })
+        .getByText('Gemini 3.5 Flash-Lite')
+    expect(
+        await modelLabel.evaluate(
+            (label) => label.scrollWidth <= label.clientWidth,
+        ),
+    ).toBe(true)
+    await page.setViewportSize(originalViewport)
     await expect(page.locator('body')).toHaveAttribute(
         'data-microphone-requests',
         '1',
     )
-    await expect(page.getByRole('dialog', { name: 'Voice mode' })).toHaveCount(
+    await expect(page.getByRole('region', { name: 'Voice mode' })).toHaveCount(
         0,
     )
     await page.getByRole('button', { name: 'Finish dictation' }).press('Enter')

@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react'
-import type { FormEventHandler, ReactNode, RefObject } from 'react'
+import type { FormEventHandler, RefObject } from 'react'
 import type { ThinkingLevel } from '@/api'
 import type { EditorView } from '@codemirror/view'
 import { safePrefix } from '@/lib/editor/input-extensions'
 import { LiveWaveform } from '@/components/elevenlabs-ui/live-waveform'
-import { VoiceIcon } from './voice-icon'
+import { MaterialSymbol } from '@/components/ui/material-symbol'
 import { ModelSelector } from '@/components/chat/model-selector'
+import { Button } from '@/components/ui/button'
 import { TextInput } from '@/components/ui/text-input'
 import {
     InputGroup,
@@ -23,7 +24,11 @@ type QuestionFormProps = {
     disabled?: boolean
     onMessageChange: (message: string) => void
     onSubmit: FormEventHandler<HTMLFormElement>
-    handsFree?: ReactNode
+    handsFree?: {
+        active: boolean
+        releaseState: 'stopping' | 'failed' | null
+        onClick: () => void
+    }
     dictation?: 'Starting microphone' | 'Recording' | 'Transcribing' | null
     dictationStream?: MediaStream | null
     onDictate?: (insert: (transcript: string) => void) => void
@@ -59,6 +64,25 @@ export function QuestionForm({
     )
 
     const sendBlocked = blocked || !!dictation
+    const sendDisabled = sendBlocked || !message.trim() || message.length > 4000
+    const releaseState = handsFree?.releaseState
+    const voiceActive = handsFree?.active
+    const voiceAction =
+        handsFree && (voiceActive || releaseState || (!message && !pending))
+            ? handsFree
+            : undefined
+    const showActionText = !!releaseState || (pending && !voiceActive)
+    const actionLabel = voiceActive
+        ? 'Stop voice'
+        : releaseState === 'failed'
+          ? 'Retry stopping voice'
+          : releaseState === 'stopping'
+            ? 'Stopping voice…'
+            : voiceAction
+              ? 'Start voice'
+              : pending
+                ? 'Working…'
+                : 'Ask Lootern'
 
     function insertTranscript(transcript: string) {
         const view = editorRef.current
@@ -83,11 +107,15 @@ export function QuestionForm({
         view.focus()
     }
 
+    const sendIcon = (
+        <MaterialSymbol name="arrow_upward" className="text-white" />
+    )
+
     return (
         <form
             className="shrink-0"
             onSubmit={(event) => {
-                if (sendBlocked || !message.trim() || message.length > 4000) {
+                if (sendDisabled) {
                     event.preventDefault()
 
                     return
@@ -131,10 +159,12 @@ export function QuestionForm({
                             level={thinkingLevel}
                             onLevelChange={onThinkingLevelChange}
                         />
-                        {handsFree}
                         {onDictate && (
-                            <InputGroupButton
+                            <Button
                                 type="button"
+                                variant="chat-ghost"
+                                size="icon"
+                                className="size-chat-control"
                                 aria-label={
                                     dictation === 'Recording'
                                         ? 'Finish dictation'
@@ -151,35 +181,78 @@ export function QuestionForm({
                                 }
                                 onClick={() => onDictate(insertTranscript)}
                             >
-                                <VoiceIcon
-                                    kind={
+                                <MaterialSymbol
+                                    name={
                                         dictation === 'Recording'
                                             ? 'stop'
                                             : 'mic'
                                     }
                                 />
-                            </InputGroupButton>
+                            </Button>
                         )}
                         {dictation && (
-                            <InputGroupButton
+                            <Button
                                 type="button"
+                                variant="chat-ghost"
+                                size="icon"
+                                className="size-chat-control"
+                                aria-label="Cancel dictation"
+                                title="Cancel dictation"
                                 onClick={onCancelDictation}
                             >
-                                Cancel dictation
+                                <MaterialSymbol name="close" />
+                            </Button>
+                        )}
+                        {voiceActive && message && (
+                            <InputGroupButton
+                                type="submit"
+                                variant="chat-ghost"
+                                size="icon-sm"
+                                className="size-chat-control"
+                                aria-label="Ask Lootern"
+                                title="Ask Lootern"
+                                disabled={sendDisabled}
+                            >
+                                {sendIcon}
                             </InputGroupButton>
                         )}
                         <InputGroupButton
-                            className="h-9 shrink-0 cursor-pointer rounded-lg px-3"
-                            variant="default"
-                            size="sm"
-                            disabled={
-                                sendBlocked ||
-                                !message.trim() ||
-                                message.length > 4000
+                            className={
+                                showActionText
+                                    ? 'h-chat-control min-w-0 shrink cursor-pointer rounded-full'
+                                    : 'size-chat-control cursor-pointer rounded-full'
                             }
-                            type="submit"
+                            variant="default"
+                            size={showActionText ? 'sm' : 'icon-sm'}
+                            aria-label={actionLabel}
+                            title={actionLabel}
+                            disabled={
+                                voiceAction
+                                    ? releaseState === 'stopping' ||
+                                      (!releaseState &&
+                                          !voiceActive &&
+                                          sendBlocked)
+                                    : sendDisabled
+                            }
+                            type={voiceAction ? 'button' : 'submit'}
+                            onClick={voiceAction?.onClick}
+                            onKeyDown={(event) => {
+                                if (voiceActive && event.key === 'Escape')
+                                    voiceAction?.onClick()
+                            }}
                         >
-                            {pending ? 'Working…' : 'Ask Lootern'}
+                            {showActionText ? (
+                                <span className="truncate">{actionLabel}</span>
+                            ) : voiceActive ? (
+                                <MaterialSymbol name="close" />
+                            ) : voiceAction ? (
+                                <MaterialSymbol
+                                    name="graphic_eq"
+                                    className="text-white"
+                                />
+                            ) : (
+                                sendIcon
+                            )}
                         </InputGroupButton>
                     </div>
                 </InputGroupAddon>

@@ -732,9 +732,6 @@ export default function App({
 
     return (
         <main className="mx-auto flex h-dvh max-w-212.5 flex-col px-7 pt-9.5 pb-7.5 max-[500px]:px-5 max-[500px]:py-6.25 max-[360px]:px-3">
-            {voice.status && (
-                <VoiceView status={voice.status} onEnd={toggleVoice} />
-            )}
             <header className="flex shrink-0 items-center justify-between gap-3 pr-3.25 max-[500px]:pr-1.75 max-[360px]:pr-1.25">
                 <a
                     className="inline-flex h-chat-control items-center text-(length:--chat-control-size) leading-none font-[750] tracking-[-1.3px] text-brand no-underline"
@@ -804,7 +801,7 @@ export default function App({
                 </p>
             )}
             <MessageScrollerProvider autoScroll>
-                <MessageScroller className="my-6 flex-1 flex-row">
+                <MessageScroller className="my-6 flex-1 flex-row [--voice-orb-size:min(5rem,16dvh)]">
                     <ThreadMap
                         viewportRef={conversationViewport}
                         entries={turns.map((turn) => ({
@@ -819,7 +816,11 @@ export default function App({
                         className="scroll-fade-t rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <MessageScrollerContent
-                            className="gap-6 px-1 py-2"
+                            className={
+                                voice.status
+                                    ? 'gap-6 px-1 pt-2 pb-[calc(var(--voice-orb-size)+0.75rem)]'
+                                    : 'gap-6 px-1 py-2'
+                            }
                             aria-label="Chat messages"
                             aria-live="polite"
                             aria-relevant="additions text"
@@ -960,7 +961,15 @@ export default function App({
                             )}
                         </MessageScrollerContent>
                     </MessageScrollerViewport>
-                    <MessageScrollerButton variant="chat-ghost" />
+                    {voice.status && <VoiceView status={voice.status} />}
+                    <MessageScrollerButton
+                        variant="chat-ghost"
+                        className={
+                            voice.status
+                                ? 'data-[direction=end]:bottom-[calc(var(--voice-orb-size)+0.75rem)]'
+                                : undefined
+                        }
+                    />
                 </MessageScroller>
             </MessageScrollerProvider>
             {turns.length === 0 && activeQuestion === null && (
@@ -1025,30 +1034,13 @@ export default function App({
             <QuestionForm
                 editorRef={editorRef}
                 handsFree={
-                    voice.enabled && mode === 'memory' && handle ? (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={
-                                !!voice.status ||
-                                voice.releaseState === 'stopping' ||
-                                (!voice.releaseState &&
-                                    (message.length > 0 ||
-                                        pending ||
-                                        running ||
-                                        awaitingClarification ||
-                                        voiceRefreshNeeded))
-                            }
-                            onClick={toggleVoice}
-                        >
-                            {voice.releaseState === 'failed'
-                                ? 'Retry stopping voice'
-                                : voice.releaseState === 'stopping'
-                                  ? 'Stopping voice…'
-                                  : 'Start voice'}
-                        </Button>
-                    ) : undefined
+                    voice.enabled && mode === 'memory' && handle
+                        ? {
+                              active: !!voice.status,
+                              releaseState: voice.releaseState,
+                              onClick: toggleVoice,
+                          }
+                        : undefined
                 }
                 dictation={voice.dictation}
                 dictationStream={voice.dictationStream}
