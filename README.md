@@ -521,10 +521,11 @@ pending button. These are starting defaults, not measured service capacity:
 
 All values must be positive integers. Set them in the root `.env`
 or process environment; process values win. Admission settings need no
-provider/database credentials. Invalid values fail startup, including in
-development. The API development task receives shell overrides; the Compose
-`app` service passes these four settings at runtime. Preserve existing `.env`
-values when adding the examples.
+provider/database credentials. Invalid values fail startup, including bare
+settings such as `CHAT_RATE_LIMIT_REQUESTS` and empty assignments when the API
+reads the root `.env` directly. The API development task receives shell
+overrides. The Compose `app` service passes these four settings at runtime.
+Preserve existing `.env` values when adding the examples.
 
 Every attempted chat POST counts, including malformed input and failed runs.
 Typed and spoken submissions share the browser IP's request budget. Authorized

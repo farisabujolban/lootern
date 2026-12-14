@@ -13,6 +13,26 @@ from pydantic import ValidationError
 from starlette.types import ASGIApp
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+ADMISSION_ENVIRONMENT = {
+    "requests": "CHAT_RATE_LIMIT_REQUESTS",
+    "window_seconds": "CHAT_RATE_LIMIT_WINDOW_SECONDS",
+    "max_runs": "CHAT_MAX_CONCURRENT_RUNS",
+    "max_clients": "CHAT_RATE_LIMIT_MAX_CLIENTS",
+}
+
+
+@pytest.fixture
+def admission_files(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[Path, Path]:
+    for field, setting in ADMISSION_ENVIRONMENT.items():
+        monkeypatch.delenv(setting, raising=False)
+        monkeypatch.delenv(field, raising=False)
+    root = tmp_path / ".env"
+    override = tmp_path / ".env.override"
+    monkeypatch.setitem(AdmissionSettings.model_config, "env_file", root)
+    return root, override
+
 
 class Clock:
     now = 100.0
@@ -272,12 +292,7 @@ def test_nonchat_routes_do_not_consume_budget_and_logs_hide_text(
 
 @pytest.mark.parametrize(
     "setting",
-    [
-        "CHAT_RATE_LIMIT_REQUESTS",
-        "CHAT_RATE_LIMIT_WINDOW_SECONDS",
-        "CHAT_MAX_CONCURRENT_RUNS",
-        "CHAT_RATE_LIMIT_MAX_CLIENTS",
-    ],
+    ADMISSION_ENVIRONMENT.values(),
 )
 @pytest.mark.parametrize("value", ["0", "-1", "1.5", "invalid", ""])
 def test_invalid_admission_settings_fail_without_credentials(
@@ -286,6 +301,68 @@ def test_invalid_admission_settings_fail_without_credentials(
     monkeypatch.setenv(setting, value)
     with pytest.raises(ValidationError, match=setting):
         create_app(service=Service())
+
+
+@pytest.mark.parametrize("setting", ADMISSION_ENVIRONMENT.values())
+@pytest.mark.parametrize("file_index", [0, 1], ids=["root", "override"])
+@pytest.mark.parametrize("assignment", ["", "="], ids=["bare", "empty"])
+def test_valueless_admission_settings_fail_startup(
+    monkeypatch: pytest.MonkeyPatch,
+    admission_files: tuple[Path, Path],
+    setting: str,
+    file_index: int,
+    assignment: str,
+) -> None:
+    if file_index == 1:
+        monkeypatch.setitem(AdmissionSettings.model_config, "env_file", admission_files)
+        admission_files[0].write_text(f"{setting}=1\n")
+    admission_files[file_index].write_text(f"{setting}{assignment}\n")
+    with pytest.raises(ValidationError, match=setting):
+        create_app(service=Service())
+
+
+@pytest.mark.parametrize(("field", "setting"), ADMISSION_ENVIRONMENT.items())
+@pytest.mark.parametrize("override", ["dotenv", "process"])
+def test_valid_higher_priority_values_override_bare_admission_settings(
+    monkeypatch: pytest.MonkeyPatch,
+    admission_files: tuple[Path, Path],
+    field: str,
+    setting: str,
+    override: str,
+) -> None:
+    root, override_file = admission_files
+    root.write_text(f"{setting}\n")
+    if override == "dotenv":
+        monkeypatch.setitem(AdmissionSettings.model_config, "env_file", admission_files)
+        override_file.write_text(f"{setting}=1\n")
+    else:
+        monkeypatch.setenv(setting, "1")
+    app = create_app(service=Service())
+    assert getattr(app.state.admission.settings, field) == 1
+
+
+def test_admission_defaults_and_source_precedence(
+    monkeypatch: pytest.MonkeyPatch, admission_files: tuple[Path, Path]
+) -> None:
+    assert AdmissionSettings().model_dump() == {
+        "requests": 10,
+        "window_seconds": 60,
+        "max_runs": 2,
+        "max_clients": 10_000,
+    }
+    monkeypatch.setitem(AdmissionSettings.model_config, "env_file", admission_files)
+    for value, file in enumerate(admission_files, start=1):
+        file.write_text(
+            "".join(
+                f"{setting}={value}\n" for setting in ADMISSION_ENVIRONMENT.values()
+            )
+        )
+        assert set(AdmissionSettings().model_dump().values()) == {value}
+    for setting in ADMISSION_ENVIRONMENT.values():
+        monkeypatch.setenv(setting, "3")
+    assert set(AdmissionSettings().model_dump().values()) == {3}
+    settings = AdmissionSettings(**dict.fromkeys(ADMISSION_ENVIRONMENT, 4))
+    assert set(settings.model_dump().values()) == {4}
 
 
 def test_message_boundaries_and_app_state_isolation() -> None:
