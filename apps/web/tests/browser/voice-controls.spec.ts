@@ -20,6 +20,94 @@ test.beforeEach(async ({ page }) => {
     )
 })
 
+test('composer controls keep their size and alignment across resizes', async ({
+    page,
+    request,
+}) => {
+    const reset = await request.post('/__fixture/reset', {
+        data: { mode: 'success', memory: true },
+    })
+    expect(reset.ok()).toBe(true)
+    await page.setViewportSize({ width: 1280, height: 812 })
+    await page.goto('/')
+
+    const logo = page.getByRole('link', { name: 'lootern.' })
+    const selector = page.getByRole('button', { name: /^Model:/ })
+    const modelName = selector.getByText('Gemini 3.5 Flash-Lite')
+    const brain = selector.locator('[data-symbol="neurology"]')
+    const composer = page.locator('form [data-slot="input-group"]')
+    const grammar = page.getByRole('button', { name: /^Grammar / })
+    const mic = page.getByRole('button', { name: 'Dictate into composer' })
+    const voice = page.getByRole('button', { name: 'Start voice' })
+    await expect(page.getByRole('button', { name: 'Reset chat' })).toHaveCount(
+        0,
+    )
+    const controls = [grammar, mic, voice]
+    const supportsHover = await page.evaluate(
+        () => matchMedia('(hover: hover)').matches,
+    )
+
+    await expect(modelName).toBeVisible()
+    if (supportsHover) {
+        for (const control of [grammar, mic, selector]) {
+            await control.hover()
+            await expect(control).toHaveCSS(
+                'background-color',
+                'rgb(69, 69, 69)',
+            )
+        }
+        await logo.hover()
+    }
+    for (const width of [1280, 501, 500, 361, 360, 320]) {
+        await page.setViewportSize({ width, height: 812 })
+        await expect(logo).toHaveCSS('height', '36px')
+        await expect(logo).toHaveCSS('font-size', '36px')
+        await expect(selector).toHaveCSS('height', '36px')
+        for (const button of controls) {
+            await expect(button).toHaveCSS('width', '36px')
+            await expect(button).toHaveCSS('height', '36px')
+            await expect(button).toBeInViewport({ ratio: 1 })
+            await expect(button.locator('svg')).toHaveCSS('width', '20px')
+            await expect(button.locator('svg')).toHaveCSS('height', '20px')
+        }
+        const [composerBox, modelBox, micBox, voiceBox] = await Promise.all([
+            composer.boundingBox(),
+            selector.boundingBox(),
+            mic.boundingBox(),
+            voice.boundingBox(),
+        ])
+        if (!composerBox || !modelBox || !micBox || !voiceBox) {
+            throw new Error('Expected the composer controls to be visible')
+        }
+        expect(micBox.x - modelBox.x - modelBox.width).toBe(8)
+        expect(voiceBox.x - micBox.x - micBox.width).toBe(8)
+        expect(
+            composerBox.x + composerBox.width - voiceBox.x - voiceBox.width,
+        ).toBe(9)
+    }
+    await expect(brain).toBeVisible()
+    await expect(selector).toHaveCSS('width', '36px')
+    await expect(modelName).toBeHidden()
+    await expect(selector).toBeInViewport({ ratio: 1 })
+    if (supportsHover) {
+        await selector.hover()
+        await expect(selector).toHaveCSS('background-color', 'rgb(69, 69, 69)')
+    }
+
+    await grammar.click()
+    const closeReview = page.getByRole('button', {
+        name: 'Close grammar review',
+    })
+    await expect(closeReview).toHaveCSS('background-color', 'rgb(43, 43, 43)')
+    if (supportsHover) {
+        await closeReview.hover()
+        await expect(closeReview).toHaveCSS(
+            'background-color',
+            'rgb(69, 69, 69)',
+        )
+    }
+})
+
 test('voice floats over scrolling chat and the composer button becomes stop', async ({
     page,
     request,
@@ -60,11 +148,8 @@ test('voice floats over scrolling chat and the composer button becomes stop', as
             dictation.boundingBox(),
             start.boundingBox(),
         ])
-        const gap = page.viewportSize()!.width <= 500 ? 4 : 8
-        expect(dictationBox!.x - modelBox!.x - modelBox!.width).toBeCloseTo(gap)
-        expect(voiceBox!.x - dictationBox!.x - dictationBox!.width).toBeCloseTo(
-            gap,
-        )
+        expect(dictationBox!.x - modelBox!.x - modelBox!.width).toBe(8)
+        expect(voiceBox!.x - dictationBox!.x - dictationBox!.width).toBe(8)
         await expect(start.locator('[data-symbol="graphic_eq"]')).toBeVisible()
         const previousChatHeight = (await conversation.boundingBox())!.height
         const startColor = await start.evaluate(
@@ -193,13 +278,27 @@ test('dictation inserts at the cursor and waits for Send', async ({
     const waveform = page.locator('form canvas')
     await expect(waveform).toBeVisible()
 
+    const finish = page.getByRole('button', { name: 'Finish dictation' })
+    const cancel = page.getByRole('button', { name: 'Cancel dictation' })
+    await expect(finish).toHaveCSS('background-color', 'rgb(36, 36, 36)')
+    await expect(cancel).toHaveCSS('background-color', 'rgb(43, 43, 43)')
+    if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
+        for (const control of [finish, cancel]) {
+            await control.hover()
+            await expect(control).toHaveCSS(
+                'background-color',
+                'rgb(69, 69, 69)',
+            )
+        }
+    }
+
     const originalViewport = page.viewportSize()!
     await page.setViewportSize({ ...originalViewport, width: 320 })
     const controls = [
         page.getByRole('button', { name: /^Grammar / }),
         page.getByRole('button', { name: /^Model:/ }),
-        page.getByRole('button', { name: 'Finish dictation' }),
-        page.getByRole('button', { name: 'Cancel dictation' }),
+        finish,
+        cancel,
         page.getByRole('button', { name: 'Ask Lootern' }),
     ]
     for (const control of controls) {

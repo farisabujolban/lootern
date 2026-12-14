@@ -148,12 +148,9 @@ export function QuestionForm({
                         <LiveWaveform stream={dictationStream} />
                     </InputGroupAddon>
                 )}
-                <InputGroupAddon
-                    align="block-end"
-                    className="gap-2 max-[500px]:gap-1 max-[500px]:px-1.5 max-[360px]:px-1"
-                >
+                <InputGroupAddon align="block-end" className="px-2">
                     <div className="shrink-0" ref={setGrammarControls} />
-                    <div className="ml-auto flex min-w-0 items-center justify-end gap-2 max-[500px]:gap-1 max-[360px]:gap-0.5">
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
                         <ModelSelector
                             disabled={blocked || thinkingLevelLocked}
                             level={thinkingLevel}
@@ -164,7 +161,11 @@ export function QuestionForm({
                                 type="button"
                                 variant="chat-ghost"
                                 size="icon"
-                                className="size-chat-control"
+                                className={
+                                    dictation === 'Recording'
+                                        ? 'size-chat-control bg-muted'
+                                        : 'size-chat-control'
+                                }
                                 aria-label={
                                     dictation === 'Recording'
                                         ? 'Finish dictation'
@@ -195,7 +196,7 @@ export function QuestionForm({
                                 type="button"
                                 variant="chat-ghost"
                                 size="icon"
-                                className="size-chat-control"
+                                className="size-chat-control bg-secondary"
                                 aria-label="Cancel dictation"
                                 title="Cancel dictation"
                                 onClick={onCancelDictation}

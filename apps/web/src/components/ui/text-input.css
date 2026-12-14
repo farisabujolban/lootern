@@ -202,7 +202,6 @@
 [data-grammar-review] button:hover:enabled {
     background-color: var(--border, #454545);
 }
-[data-grammar-review] [data-grammar-close],
 [data-grammar-actions='management'] button {
     border-color: transparent;
     background: transparent;
@@ -211,6 +210,7 @@
     width: var(--chat-control-size);
     min-height: var(--chat-control-size);
     padding: 0;
+    border-color: transparent;
     border-radius: 50%;
     color: var(--color-white);
 }

@@ -1,14 +1,15 @@
 import { Popover } from '@base-ui/react/popover'
+import { useEffect, useRef, useState } from 'react'
 import type { ThinkingLevel } from '@/api'
 import { CompactAdaptiveSlider } from '@/components/ui/adaptive-slider'
-import { InputGroupButton } from '@/components/ui/input-group'
 import { MaterialSymbol } from '@/components/ui/material-symbol'
-import { thinkingLevelColors, thinkingLevelLabels } from '@/lib/thinking-level'
 import { cn } from '@/lib/utils'
+import { thinkingLevelColors, thinkingLevelLabels } from '@/lib/thinking-level'
 // Gemini spark by Google LLC, https://commons.wikimedia.org/wiki/File:Google_Gemini_icon_2025.svg
 import geminiSpark from '@/assets/gemini-spark.svg?no-inline'
 
 const modelName = 'Gemini 3.5 Flash-Lite'
+const minimumClearance = 12
 
 export function ModelSelector({
     disabled,
@@ -20,36 +21,72 @@ export function ModelSelector({
     onLevelChange: (level: ThinkingLevel) => void
 }) {
     const label = thinkingLevelLabels[level]
+    const slotRef = useRef<HTMLDivElement>(null)
+    const fullLabelRef = useRef<HTMLSpanElement>(null)
+    const [compact, setCompact] = useState(
+        () => typeof ResizeObserver !== 'undefined',
+    )
+
+    useEffect(() => {
+        const slot = slotRef.current
+        const fullLabel = fullLabelRef.current
+        if (!slot || !fullLabel || typeof ResizeObserver === 'undefined') return
+
+        const resize = new ResizeObserver(() => {
+            const available = slot.getBoundingClientRect().width
+            const required = fullLabel.getBoundingClientRect().width
+            setCompact(available < required + minimumClearance)
+        })
+        resize.observe(slot)
+        resize.observe(fullLabel)
+        return () => resize.disconnect()
+    }, [])
 
     return (
         <Popover.Root>
-            <Popover.Trigger
-                render={<InputGroupButton size="sm" variant="chat-ghost" />}
-                className="group h-chat-control min-w-0 shrink cursor-pointer rounded-2xl bg-panel text-[11px] font-semibold shadow-lg ring-1 ring-panel-border/60 transition-colors ring-inset hover:bg-panel data-popup-open:ring-panel-border max-[500px]:gap-1 max-[500px]:px-1 max-[360px]:px-0 max-[360px]:ring-0 dark:hover:bg-panel"
-                aria-label={`Model: ${modelName} · ${label}`}
-                disabled={disabled}
+            <div
+                ref={slotRef}
+                className="flex min-w-chat-control flex-1 justify-end"
             >
-                <img src={geminiSpark} alt="" className="size-3.5 shrink-0" />
-                <span className="truncate text-white">{modelName}</span>
-                <span
-                    aria-hidden="true"
-                    className="font-mono text-zinc-500 max-[360px]:hidden"
-                >
-                    ·
-                </span>
-                <span
+                <Popover.Trigger
                     className={cn(
-                        'w-11 shrink-0 text-center max-[360px]:hidden',
-                        thinkingLevelColors[level].text,
+                        'relative inline-flex h-chat-control shrink-0 cursor-pointer items-center justify-center rounded-full bg-transparent text-[11px] font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring hover:enabled:bg-border disabled:cursor-default disabled:opacity-50',
+                        compact && 'w-chat-control overflow-hidden',
                     )}
+                    aria-label={`Model: ${modelName} · ${label}`}
+                    disabled={disabled}
                 >
-                    {label}
-                </span>
-                <MaterialSymbol
-                    name="chevron_right"
-                    className="size-3 rotate-90 text-zinc-400 transition-transform group-data-popup-open:-rotate-90 motion-reduce:transition-none max-[500px]:hidden"
-                />
-            </Popover.Trigger>
+                    <span
+                        ref={fullLabelRef}
+                        className={cn(
+                            'inline-flex w-max items-center gap-1.5 pr-1.5 pl-2',
+                            compact && 'invisible absolute',
+                        )}
+                    >
+                        <img
+                            src={geminiSpark}
+                            alt=""
+                            className="size-3.5 shrink-0"
+                        />
+                        <span className="text-white">{modelName}</span>
+                        <span
+                            aria-hidden="true"
+                            className="shrink-0 text-zinc-500"
+                        >
+                            ·
+                        </span>
+                        <span className={thinkingLevelColors[level].text}>
+                            {label}
+                        </span>
+                    </span>
+                    {compact && (
+                        <MaterialSymbol
+                            name="neurology"
+                            className="text-white"
+                        />
+                    )}
+                </Popover.Trigger>
+            </div>
             <Popover.Portal>
                 <Popover.Positioner
                     side="top"

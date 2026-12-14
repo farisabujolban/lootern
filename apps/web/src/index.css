@@ -49,10 +49,6 @@
         color-scheme: dark;
         --chat-control-size: 2.25rem;
 
-        @media (width <= 500px) {
-            --chat-control-size: 1.75rem;
-        }
-
         --card: #1e1e1e;
         --foreground: #e6e6e6;
         --primary: #fbb828;

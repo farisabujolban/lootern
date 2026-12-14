@@ -620,11 +620,7 @@ test('model selector changes Gemini thinking, resets to Low, and supports keyboa
         'rgb(255, 255, 255)',
     )
     await expect(panel.getByText(name)).toHaveCSS('color', 'rgb(255, 255, 255)')
-    const composer = page.locator('form [data-slot="input-group"]')
-    const composerBackground = await composer.evaluate(
-        (element) => getComputedStyle(element).backgroundColor,
-    )
-    await expect(selector).toHaveCSS('background-color', composerBackground)
+    await expect(selector).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 
     const horizontalEdges = async () => {
         const [button, popup] = await Promise.all([
@@ -636,10 +632,20 @@ test('model selector changes Gemini thinking, resets to Low, and supports keyboa
         return {
             anchor: Math.round(button.x + button.width),
             panel: Math.round(popup.x + popup.width),
-            width: Math.round(button.width),
         }
     }
+    const selectorWidth = async (level: string) => {
+        const button = await selector.boundingBox()
+        const label = await selector
+            .getByText(level, { exact: true })
+            .boundingBox()
+        if (!button || !label)
+            throw new Error('Expected the expanded model selector')
+        expect(button.x + button.width - label.x - label.width).toBeCloseTo(6)
+        return button.width
+    }
     const initial = await horizontalEdges()
+    const lowWidth = await selectorWidth('Low')
     expect(initial.panel).toBe(initial.anchor)
     const slider = panel.getByRole('slider', { name: 'Thinking level' })
     const reset = panel.getByRole('button', { name: 'Reset to default (Low)' })
@@ -654,6 +660,8 @@ test('model selector changes Gemini thinking, resets to Low, and supports keyboa
         ),
     ).toBe('none')
     await expect.poll(horizontalEdges).toEqual(initial)
+    const minimalWidth = await selectorWidth('Minimal')
+    expect(minimalWidth).toBeGreaterThan(lowWidth)
     await slider.press('ArrowRight')
     await slider.press('ArrowRight')
     await expect(slider).toHaveAttribute('aria-valuetext', 'Medium')
@@ -664,11 +672,13 @@ test('model selector changes Gemini thinking, resets to Low, and supports keyboa
     await expect(selector).toHaveAccessibleName(
         'Model: Gemini 3.5 Flash-Lite · High',
     )
+    expect(await selectorWidth('High')).toBeLessThan(minimalWidth)
     await reset.click()
     await expect(slider).toHaveAttribute('aria-valuetext', 'Low')
     await expect(selector).toHaveAccessibleName(
         'Model: Gemini 3.5 Flash-Lite · Low',
     )
+    expect(await selectorWidth('Low')).toBe(lowWidth)
     await slider.press('End')
     for (const control of [selector, panel]) {
         await expect(control.locator('img')).toBeVisible()
@@ -702,6 +712,98 @@ test('model selector changes Gemini thinking, resets to Low, and supports keyboa
     expect((await sent).postData()).toContain('"thinking_level":"high"')
     await expect(page.getByText(renderedAnswer, { exact: true })).toBeVisible()
     expect(violations).toEqual([])
+})
+
+test('model selector collapses to a single brain icon when its row runs out of room', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 420, height: 812 })
+    await page.goto('/')
+    const selector = page.getByRole('button', {
+        name: 'Model: Gemini 3.5 Flash-Lite · Low',
+    })
+    const modelName = selector.getByText('Gemini 3.5 Flash-Lite')
+    const brain = selector.locator('[data-symbol="neurology"]')
+    const grammar = page.locator('[data-grammar-controls]')
+    await expect(modelName).toBeVisible()
+    await expect(brain).toBeHidden()
+
+    await grammar.evaluate((control) =>
+        control.style.setProperty('width', '180px'),
+    )
+    await expect(brain).toBeVisible()
+    await expect(modelName).toBeHidden()
+    await expect(selector.locator('img')).toBeHidden()
+    await expect(selector.getByText('·', { exact: true })).toBeHidden()
+    await expect(selector.getByText('Low', { exact: true })).toBeHidden()
+    await expect(selector).toBeInViewport({ ratio: 1 })
+    await selector.click()
+    const panel = page.getByRole('dialog', { name: 'Model' })
+    await expect(panel).toBeVisible()
+    await expect(panel.getByText('Gemini 3.5 Flash-Lite')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await grammar.evaluate((control) => control.style.removeProperty('width'))
+    await expect(modelName).toBeVisible()
+    await expect(brain).toBeHidden()
+
+    await modelName.evaluate((name) =>
+        name.style.setProperty('font-size', '30px'),
+    )
+    await expect(brain).toBeVisible()
+    await modelName.evaluate((name) => name.style.removeProperty('font-size'))
+    await expect(modelName).toBeVisible()
+    await expect(brain).toBeHidden()
+})
+
+test('composer and model selector space shrink continuously as the viewport narrows', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 812 })
+    await page.goto('/')
+    const composer = page.locator('form [data-slot="input-group"]')
+    const selector = page.getByRole('button', { name: /^Model:/ })
+    const fullLabel = selector.getByText('Gemini 3.5 Flash-Lite')
+    await expect(fullLabel).toBeVisible()
+
+    const initial = await composer.boundingBox()
+    if (!initial) throw new Error('Expected a visible composer')
+
+    let previousClearance = Infinity
+    for (const width of [
+        1280, 827, 826, 825, 520, 501, 500, 499, 361, 360, 359, 320,
+    ]) {
+        await page.setViewportSize({ width, height: 812 })
+        const bounds = await composer.boundingBox()
+        if (!bounds) throw new Error('Expected a visible composer')
+        const clearance = await fullLabel.evaluate((name) => {
+            const label = name.parentElement
+            const slot = name.closest('button')?.parentElement
+            if (!label || !slot) throw new Error('Expected the model selector')
+            return (
+                slot.getBoundingClientRect().width -
+                label.getBoundingClientRect().width
+            )
+        })
+        const expectedGutter = Math.max(16, (width - 794) / 2)
+        expect(bounds.x, `left gutter at ${width}px`).toBe(expectedGutter)
+        expect(
+            width - bounds.x - bounds.width,
+            `right gutter at ${width}px`,
+        ).toBe(expectedGutter)
+        expect(
+            clearance,
+            `selector clearance at ${width}px`,
+        ).toBeLessThanOrEqual(previousClearance)
+        expect(bounds.height, `composer height at ${width}px`).toBe(
+            initial.height,
+        )
+        expect(
+            bounds.y + bounds.height,
+            `composer bottom edge at ${width}px`,
+        ).toBe(initial.y + initial.height)
+        previousClearance = clearance
+    }
 })
 
 test('renders Markdown schema answers and contains wide code and tables', async ({
