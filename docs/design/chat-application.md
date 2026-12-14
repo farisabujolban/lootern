@@ -1541,18 +1541,16 @@ question anchors, and a scroll-to-end button. The viewport uses shadcn's
 [scroll-fade utility](https://ui.shadcn.com/docs/utils/scroll-fade), imported through
 `shadcn/tailwind.css`, to fade edges where more conversation content is available.
 Input Group combines the reusable CodeMirror text input, grammar controls,
-and send button. Alert presents failures and limitations. A second shared UI
-package is unnecessary for one frontend.
+and send button. Alert presents request failures. A second shared UI package
+is unnecessary for one frontend.
 
 `components/chat/` owns the question form and answer layout. The conversation
 fills the space above the composer and scrolls as one region, including long
-answers and their limitations. Completed turns remain visible until refresh,
-but each API request still sends `history: []`. The form states that questions
-are independent. Success clears the draft; failure preserves it for editing
-and manual retry without discarding completed turns. General catalog caveats
-appear once in a collapsed "About this data" section above the composer, after
-the API returns them. Response-specific and unfamiliar limitations stay beside
-their answer with a note role; failures retain the alert role. The original submission behavior is preserved:
+answers. Completed turns remain visible until refresh, but each API request
+still sends `history: []`. The form states that questions are independent.
+Success clears the draft. Failure preserves it for editing and manual retry
+without discarding completed turns. Response limitations remain available in
+the API payload. The original submission behavior is preserved:
 Enter inserts a newline, and the send button supports keyboard submission.
 Enter-to-send remains future work. Reset and agent memory follow the
 [conversation behavior](#chat-contract-and-conversation-state).

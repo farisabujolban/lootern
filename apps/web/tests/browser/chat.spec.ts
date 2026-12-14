@@ -10,7 +10,9 @@ import {
     expectDraft,
 } from './fixtures'
 
-test('initial page has an empty composer and a suggestion and makes no chat request', async ({
+const genreQuestion = 'How are games and genres related?'
+
+test('initial page shows two suggestions and makes no chat request', async ({
     page,
     request,
 }, info) => {
@@ -27,15 +29,26 @@ test('initial page has an empty composer and a suggestion and makes no chat requ
     await expect(
         page.getByText('A first look inside', { exact: false }),
     ).toHaveCount(0)
-    await expect(
-        page.getByRole('button', { name: initialQuestion }),
-    ).toBeVisible()
+    const suggestions = page.getByRole('group', { name: 'Suggested questions' })
+    await expect(suggestions.getByRole('button')).toHaveCount(2)
+    for (const question of [initialQuestion, genreQuestion]) {
+        const suggestion = suggestions.getByRole('button', { name: question })
+        await expect(suggestion).toBeInViewport({ ratio: 1 })
+        expect(
+            await suggestion.evaluate(
+                (button) =>
+                    parseFloat(getComputedStyle(button).borderTopLeftRadius) >=
+                    button.getBoundingClientRect().height / 2,
+            ),
+        ).toBe(true)
+    }
     await scan(page, info, 'initial')
     expect(await calls(request)).toEqual([])
 })
 
 for (const question of [
     initialQuestion,
+    genreQuestion,
     'Describe the synthetic game table.',
 ]) {
     test(`submits exactly once: ${question}`, async ({
@@ -46,8 +59,8 @@ for (const question of [
         const field = page.getByRole('textbox', { name: 'Your question' })
         await expectDraft(field, '')
 
-        if (question === initialQuestion) {
-            await page.getByRole('button', { name: initialQuestion }).click()
+        if (question === initialQuestion || question === genreQuestion) {
+            await page.getByRole('button', { name: question }).click()
         } else {
             await field.fill(question)
             await page.getByRole('button', { name: 'Ask Lootern' }).click()
@@ -56,10 +69,9 @@ for (const question of [
         await expect(page.getByRole('article', { name: 'Answer' })).toHaveText(
             renderedAnswer,
         )
-        await expect(page.getByRole('note')).toContainText(
-            'Schema inspection only',
-        )
-        const responseBox = await page.getByRole('note').boundingBox()
+        const responseBox = await page
+            .getByRole('article', { name: 'Answer' })
+            .boundingBox()
         const inputBox = await field.boundingBox()
         expect(responseBox).not.toBeNull()
         expect(inputBox).not.toBeNull()
@@ -200,6 +212,10 @@ test('supports keyboard submission and literal editor newlines', async ({
         page.getByRole('button', { name: initialQuestion }),
     ).toBeFocused()
     await page.keyboard.press('Tab')
+    await expect(
+        page.getByRole('button', { name: genreQuestion }),
+    ).toBeFocused()
+    await page.keyboard.press('Tab')
     const field = page.getByRole('textbox', { name: 'Your question' })
     await expect(field).toBeFocused()
     await field.fill('First line')
@@ -263,7 +279,9 @@ test('long literal answers fit the viewport and allow keyboard scrolling', async
         .poll(() => viewport.evaluate((node) => node.scrollTop))
         .toBeGreaterThan(previousScroll)
     await viewport.press('End')
-    await expect(page.getByRole('note')).toBeInViewport()
+    await expect(
+        page.getByRole('button', { name: 'Copy answer' }),
+    ).toBeInViewport()
     await page.getByRole('textbox', { name: 'Your question' }).focus()
     expect(
         await page.evaluate(
@@ -332,6 +350,27 @@ test('keeps completed turns on screen while sending independent requests', async
     ])
     expect(await calls(request)).toEqual([initialQuestion, 'Find Half-Life'])
     await scan(page, info, 'multiple-turns')
+
+    const viewport = page.getByRole('region', { name: 'Conversation' })
+    // Simulate a jump with no scroll room, even with the scroller's anchor spacer.
+    await viewport.evaluate((el) => {
+        el.style.overflowY = 'clip'
+    })
+    await expect(
+        page.getByText('Find Half-Life', { exact: true }),
+    ).toBeInViewport()
+    const map = page.getByRole('navigation', { name: 'Conversation map' })
+    const first = map.getByRole('button', { name: initialQuestion })
+    const second = map.getByRole('button', { name: 'Find Half-Life' })
+    await second.click()
+    await expect(viewport).toHaveJSProperty('scrollTop', 0)
+    await expect(second).toHaveAttribute('aria-current', 'true')
+    await expect(second.locator('span')).toHaveCSS(
+        'background-color',
+        'rgb(251, 184, 40)',
+    )
+    await expect(first).not.toHaveAttribute('aria-current', 'true')
+
     await page.reload()
     await expect(
         page.getByRole('article', { name: 'Answer', exact: true }),
@@ -360,7 +399,9 @@ test('scrolls the thread without moving the composer off screen', async ({
     const jump = page.getByRole('button', { name: 'Scroll to end' })
     await expect(jump).toBeVisible()
     await jump.click()
-    await expect(page.getByRole('note')).toBeInViewport()
+    await expect(
+        page.getByRole('button', { name: 'Copy answer' }),
+    ).toBeInViewport()
     await expect(field).toBeInViewport()
     await field.fill('Another independent question')
     await page.getByRole('button', { name: 'Ask Lootern' }).click()
@@ -374,53 +415,75 @@ test('scrolls the thread without moving the composer off screen', async ({
     await scan(page, info, 'long-thread')
 })
 
-test('general data notes collapse once while answer-specific warnings remain visible', async ({
+test('the conversation map clears the top fade and follows a touch drag', async ({
     page,
-}, info) => {
-    const caveat =
-        'Results describe only loaded catalog data; empty results do not establish absence from Steam.'
-
-    const warning =
-        'The row limit omitted results; this subset cannot establish a global total.'
-
-    await page.route('**/api/chat', (route) =>
-        route.fulfill({
-            json: {
-                request_id: 'data-notes',
-                answer: 'Synthetic results.',
-                limitations: [
-                    caveat,
-                    'NULL means unknown, not zero. Snapshot values do not establish historical trends or observation dates.',
-                    'Price currency and free-to-play definitions are unresolved; DLC, derived ranking and similarity are unsupported.',
-                    warning,
-                ],
-            },
-        }),
-    )
+    request,
+}) => {
+    await scenario(request, 'long')
     await page.goto('/')
-    await page.getByRole('button', { name: initialQuestion }).click()
-    const summary = page.getByText('About this data', { exact: true })
-    await expect(summary).toBeVisible()
-    await expect(page.getByText(caveat, { exact: true })).toBeHidden()
-    await expect(page.getByRole('note')).toHaveText(warning)
-    await summary.focus()
-    await page.keyboard.press('Enter')
-    await expect(page.getByText(caveat, { exact: true })).toBeVisible()
-    await expect(
-        page.getByRole('textbox', { name: 'Your question' }),
-    ).toBeInViewport()
-    await scan(page, info, 'expanded-data-notes')
-    await page.keyboard.press('Enter')
-    await expect(page.getByText(caveat, { exact: true })).toBeHidden()
-    await page
-        .getByRole('textbox', { name: 'Your question' })
-        .fill('Next question')
-    await page.getByRole('button', { name: 'Ask Lootern' }).click()
-    await expect(page.getByRole('article', { name: 'Answer' })).toHaveCount(2)
-    await expect(summary).toHaveCount(1)
-    await expect(page.getByText(caveat, { exact: true })).toHaveCount(1)
-    await expect(page.getByRole('note')).toHaveCount(2)
-    await scan(page, info, 'collapsed-data-notes')
+    const field = page.getByRole('textbox', { name: 'Your question' })
+    const send = page.getByRole('button', { name: 'Ask Lootern' })
+
+    for (const [index, question] of [
+        'First question',
+        'Second question',
+        'Third question',
+    ].entries()) {
+        await field.fill(question)
+        await send.click()
+        await expect(page.getByRole('article', { name: 'Answer' })).toHaveCount(
+            index + 1,
+        )
+    }
+
+    const viewport = page.getByRole('region', { name: 'Conversation' })
+    const map = page.getByRole('navigation', { name: 'Conversation map' })
+    const first = map.getByRole('button', { name: 'First question' })
+    const second = map.getByRole('button', { name: 'Second question' })
+    const third = map.getByRole('button', { name: 'Third question' })
+
+    async function questionInset(index: number) {
+        return viewport.evaluate((element, index) => {
+            const question = element.querySelectorAll('[data-map-turn]')[index]
+            return (
+                question.getBoundingClientRect().top -
+                element.getBoundingClientRect().top
+            )
+        }, index)
+    }
+
+    await second.click()
+    await expect(second).toHaveAttribute('aria-current', 'true')
+    await expect
+        .poll(async () => Math.abs((await questionInset(1)) - 42))
+        .toBeLessThanOrEqual(1)
+
+    const client = await page.context().newCDPSession(page)
+    const secondBox = (await second.boundingBox())!
+    const thirdBox = (await third.boundingBox())!
+    const x = secondBox.x + secondBox.width / 2
+
+    await client.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x, y: secondBox.y + secondBox.height / 2 }],
+    })
+    await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + 32, y: thirdBox.y + thirdBox.height / 2 }],
+    })
+    await client.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: [],
+    })
+    await expect(third).toHaveAttribute('aria-current', 'true')
+    await expect
+        .poll(async () => Math.abs((await questionInset(2)) - 42))
+        .toBeLessThanOrEqual(1)
+
+    await viewport.focus()
+    await viewport.press('Home')
+    await expect(first).toHaveAttribute('aria-current', 'true')
+    await expect(viewport).toHaveJSProperty('scrollTop', 0)
 })
 
 test('copies questions and answers with confirmation', async ({
@@ -449,19 +512,23 @@ test('copies questions and answers with confirmation', async ({
         expect(Number.isNaN(Date.parse(timestamp!))).toBe(false)
     const questionCopy = page.getByRole('button', { name: 'Copy question' })
     await questionCopy.click()
-    await expect(questionCopy).toHaveText('Copied')
+    await expect(questionCopy.locator('[data-symbol="check"]')).toBeVisible()
+    await expect(questionCopy).toHaveText('')
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
         initialQuestion,
     )
     const answerCopy = page.getByRole('button', { name: 'Copy answer' })
     await answerCopy.focus()
     await page.keyboard.press('Enter')
-    await expect(answerCopy).toHaveText('Copied')
+    await expect(answerCopy.locator('[data-symbol="check"]')).toBeVisible()
+    await expect(answerCopy).toHaveText('')
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
         answer,
     )
     await scan(page, info, 'copied')
-    await expect(answerCopy).toHaveText('Copy')
+    await expect(
+        answerCopy.locator('[data-symbol="content_copy"]'),
+    ).toBeVisible()
     expect(
         await page
             .locator('time')

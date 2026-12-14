@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { MaterialSymbol } from '@/components/ui/material-symbol'
 
 import {
     Collapsible,
@@ -105,14 +106,7 @@ function TraceCollapsibleTrigger({
         >
             {children}
             <TraceIcon className="transition-transform group-aria-expanded/trace-collapsible-trigger:rotate-90">
-                <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                >
-                    <path d="m9 6 6 6-6 6" />
-                </svg>
+                <MaterialSymbol name="chevron_right" className="size-4" />
             </TraceIcon>
         </CollapsibleTrigger>
     )

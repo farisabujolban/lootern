@@ -1,6 +1,7 @@
 import * as React from 'react'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
 import { cn } from '@/lib/utils'
+import { MaterialSymbol } from '@/components/ui/material-symbol'
 
 const DropdownMenu = DropdownMenuPrimitive.Root
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
@@ -56,19 +57,7 @@ function DropdownMenuRadioItem({
         >
             <span className="absolute left-2 flex size-4 items-center justify-center">
                 <DropdownMenuPrimitive.ItemIndicator>
-                    <svg
-                        aria-hidden="true"
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                    >
-                        <path d="m5 12 4 4L19 6" />
-                    </svg>
+                    <MaterialSymbol name="check" className="size-4" />
                 </DropdownMenuPrimitive.ItemIndicator>
             </span>
             {children}

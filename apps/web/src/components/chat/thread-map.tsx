@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { ConversationMap } from '@/components/ui/conversation-map'
 import type { ConversationMapEntry } from '@/components/ui/conversation-map'
+
+// The chat fade reaches 40px at most. Leave two more pixels above the question.
+const jumpInset = 42
 
 export function ThreadMap({
     entries,
@@ -14,6 +17,8 @@ export function ThreadMap({
         activeId?: string
         visibleIds: string[]
     }>({ visibleIds: [] })
+
+    const selected = useRef<{ id: string; scrollTop: number } | null>(null)
 
     const firstId = entries[0]?.id
     const lastId = entries.at(-1)?.id
@@ -38,10 +43,23 @@ export function ThreadMap({
                 if (!id) continue
                 const rect = marker.getBoundingClientRect()
 
-                if (rect.top <= bounds.top + 12) activeId = id
+                if (rect.top <= bounds.top + jumpInset + 1) activeId = id
 
                 if (rect.bottom > bounds.top && rect.top < bounds.bottom)
                     visibleIds.push(id)
+            }
+
+            const selection = selected.current
+
+            // A short thread or the end of the viewport can prevent exact alignment.
+            if (
+                selection &&
+                Math.abs(viewport.scrollTop - selection.scrollTop) <= 1 &&
+                visibleIds.includes(selection.id)
+            ) {
+                activeId = selection.id
+            } else {
+                selected.current = null
             }
 
             setPosition({ activeId, visibleIds })
@@ -82,11 +100,15 @@ export function ThreadMap({
 
                 if (!viewport || !marker) return
                 viewport.scrollTo({
+                    behavior: 'instant',
                     top:
                         viewport.scrollTop +
                         marker.getBoundingClientRect().top -
-                        viewport.getBoundingClientRect().top,
+                        viewport.getBoundingClientRect().top -
+                        jumpInset,
                 })
+                selected.current = { id, scrollTop: viewport.scrollTop }
+                setPosition((current) => ({ ...current, activeId: id }))
             }}
         />
     )

@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { MaterialSymbol } from '@/components/ui/material-symbol'
 import { MessageFooter } from '@/components/ui/message'
 
 export function CopyMessage({
     text,
     label,
     timestamp,
+    actions,
 }: {
     text: string
     label: string
     timestamp?: string
+    actions?: ReactNode
 }) {
     const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'error'>(
         'idle',
@@ -37,40 +40,23 @@ export function CopyMessage({
         <MessageFooter>
             <Button
                 type="button"
-                variant="ghost"
-                size="sm"
-                className="cursor-pointer"
+                variant="chat-ghost"
+                size="icon"
+                className="size-chat-control cursor-pointer rounded-lg text-muted-foreground"
                 aria-label={state === 'copied' ? `${label}: Copied` : label}
                 disabled={state === 'copying'}
                 onClick={() => void copy()}
             >
-                <svg
-                    aria-hidden="true"
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                >
-                    {state === 'copied' ? (
-                        <path d="m5 12 4 4L19 6" />
-                    ) : (
-                        <>
-                            <rect width="14" height="14" x="8" y="8" rx="2" />
-                            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                        </>
-                    )}
-                </svg>
-                {state === 'copied' ? 'Copied' : 'Copy'}
+                <MaterialSymbol
+                    name={state === 'copied' ? 'check' : 'content_copy'}
+                />
             </Button>
+            {actions}
             {timestamp && (
                 <time
                     dateTime={timestamp}
                     title={new Date(timestamp).toLocaleString()}
-                    className="ml-1 shrink-0 text-xs tabular-nums"
+                    className="shrink-0 text-xs tabular-nums group-data-[align=end]/message:order-first"
                 >
                     {new Date(timestamp).toLocaleTimeString([], {
                         hour: 'numeric',

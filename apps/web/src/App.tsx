@@ -28,10 +28,9 @@ import { ThreadMap } from '@/components/chat/thread-map'
 import { QuestionForm } from '@/components/chat/question-form'
 import { useVoice } from './voice'
 import { VoiceView } from '@/components/chat/voice-view'
-import { VoiceIcon } from '@/components/chat/voice-icon'
+import { MaterialSymbol } from '@/components/ui/material-symbol'
 import { Answer } from '@/components/chat/answer'
 import { CopyMessage } from '@/components/chat/copy-message'
-import { DataNotes } from '@/components/chat/data-notes'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
@@ -48,6 +47,11 @@ import {
 type Question = { id: string; text: string; sentAt: string }
 
 type Turn = Question & { result: ChatResponse; answeredAt: string }
+
+const suggestedQuestions = [
+    'What tables and columns are available?',
+    'How are games and genres related?',
+]
 
 function UserMessage({ text, sentAt }: { text: string; sentAt: string }) {
     return (
@@ -727,42 +731,72 @@ export default function App({
     }
 
     return (
-        <main className="mx-auto flex h-dvh max-w-212.5 flex-col px-7 pt-9.5 pb-7.5 max-[500px]:px-5 max-[500px]:py-6.25">
+        <main className="mx-auto flex h-dvh max-w-212.5 flex-col px-7 pt-9.5 pb-7.5 max-[500px]:px-5 max-[500px]:py-6.25 max-[360px]:px-3">
             {voice.status && (
                 <VoiceView status={voice.status} onEnd={toggleVoice} />
             )}
-            <header className="shrink-0">
+            <header className="flex shrink-0 items-center justify-between gap-3 pr-3.25 max-[500px]:pr-1.75 max-[360px]:pr-1.25">
                 <a
-                    className="text-[29px] font-[750] tracking-[-1.3px] text-brand no-underline"
+                    className="inline-flex h-chat-control items-center text-(length:--chat-control-size) leading-none font-[750] tracking-[-1.3px] text-brand no-underline"
                     href="/"
                 >
-                    lootern<span className="text-brand-accent">.</span>
+                    <span className="-translate-y-px">
+                        lootern<span className="text-brand-accent">.</span>
+                    </span>
                 </a>
+                {(mode === 'memory' || mode === 'unavailable') && (
+                    <div className="flex items-center gap-2 max-[500px]:gap-1">
+                        {mode === 'unavailable' && (
+                            <>
+                                <Button
+                                    type="button"
+                                    variant="chat-ghost"
+                                    size="icon"
+                                    className="size-chat-control"
+                                    aria-label="Retry connection"
+                                    title="Retry connection"
+                                    disabled={pending || !!voice.releaseState}
+                                    onClick={() => {
+                                        setError('')
+                                        void initialize()
+                                    }}
+                                >
+                                    <MaterialSymbol name="refresh" />
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="chat-ghost"
+                                    size="icon"
+                                    className="size-chat-control"
+                                    aria-label="Start a new chat"
+                                    title="Start a new chat"
+                                    disabled={pending || !!voice.releaseState}
+                                    onClick={() => void reset(true)}
+                                >
+                                    <MaterialSymbol name="add_comment" />
+                                </Button>
+                            </>
+                        )}
+                        <Button
+                            type="button"
+                            variant="chat-ghost"
+                            size="icon"
+                            className="size-chat-control bg-panel dark:bg-input/30"
+                            aria-label="Reset chat"
+                            title="Reset chat"
+                            disabled={
+                                mode === 'unavailable' ||
+                                pending ||
+                                !!voice.releaseState
+                            }
+                            onClick={() => void reset()}
+                        >
+                            <MaterialSymbol name="ink_eraser" />
+                        </Button>
+                    </div>
+                )}
             </header>
             <h1 className="sr-only">Lootern chat</h1>
-            {mode === 'memory' && (
-                <Button
-                    variant="outline"
-                    disabled={pending || !!voice.releaseState}
-                    onClick={() => void reset()}
-                >
-                    Reset chat
-                </Button>
-            )}
-            {mode === 'unavailable' && (
-                <>
-                    <p>
-                        This chat may have expired or been lost when the server
-                        restarted.
-                    </p>
-                    <Button onClick={() => void reset(true)}>
-                        Start a new chat
-                    </Button>
-                    <Button variant="outline" onClick={() => void initialize()}>
-                        Retry connection
-                    </Button>
-                </>
-            )}
             {truncated && (
                 <p>
                     Older turns were removed. Lootern remembers only the
@@ -782,7 +816,7 @@ export default function App({
                     <MessageScrollerViewport
                         ref={conversationViewport}
                         aria-label="Conversation"
-                        className="scroll-fade rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="scroll-fade-t rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                         <MessageScrollerContent
                             className="gap-6 px-1 py-2"
@@ -815,8 +849,9 @@ export default function App({
                                                     voice.enabled ? (
                                                         <Button
                                                             type="button"
-                                                            variant="ghost"
+                                                            variant="chat-ghost"
                                                             size="icon"
+                                                            className="size-chat-control rounded-lg text-muted-foreground"
                                                             aria-label={
                                                                 voice.reading ===
                                                                 turn.id
@@ -841,12 +876,12 @@ export default function App({
                                                                 )
                                                             }
                                                         >
-                                                            <VoiceIcon
-                                                                kind={
+                                                            <MaterialSymbol
+                                                                name={
                                                                     voice.reading ===
                                                                     turn.id
                                                                         ? 'stop'
-                                                                        : 'speaker'
+                                                                        : 'volume_up'
                                                                 }
                                                             />
                                                         </Button>
@@ -890,52 +925,69 @@ export default function App({
                             )}
                             {error && (
                                 <MessageScrollerItem messageId="error">
-                                    <Alert variant="destructive">
-                                        <AlertTitle>
-                                            Could not complete your question
-                                        </AlertTitle>
-                                        <AlertDescription className="block wrap-anywhere">
-                                            {error}{' '}
-                                            {mode === 'independent' &&
-                                                'You can send your question again.'}
-                                        </AlertDescription>
-                                    </Alert>
+                                    {mode === 'unavailable' ? (
+                                        <Message>
+                                            <MessageContent>
+                                                <Bubble
+                                                    variant="ghost"
+                                                    className="w-full"
+                                                >
+                                                    <BubbleContent
+                                                        role="alert"
+                                                        className="w-full leading-[1.8] wrap-anywhere"
+                                                    >
+                                                        <p className="font-medium">
+                                                            Chat unavailable
+                                                        </p>
+                                                        <p>{error}</p>
+                                                    </BubbleContent>
+                                                </Bubble>
+                                            </MessageContent>
+                                        </Message>
+                                    ) : (
+                                        <Alert variant="destructive">
+                                            <AlertTitle>
+                                                Could not complete your question
+                                            </AlertTitle>
+                                            <AlertDescription className="block wrap-anywhere">
+                                                {error}{' '}
+                                                {mode === 'independent' &&
+                                                    'You can send your question again.'}
+                                            </AlertDescription>
+                                        </Alert>
+                                    )}
                                 </MessageScrollerItem>
                             )}
                         </MessageScrollerContent>
                     </MessageScrollerViewport>
-                    <MessageScrollerButton />
+                    <MessageScrollerButton variant="chat-ghost" />
                 </MessageScroller>
             </MessageScrollerProvider>
-            <DataNotes
-                limitations={turns.flatMap((turn) => turn.result.limitations)}
-            />
             {turns.length === 0 && activeQuestion === null && (
                 <div
                     role="group"
                     aria-label="Suggested questions"
-                    className="mb-3 flex shrink-0 scrollbar-none gap-2 overflow-x-auto overscroll-x-contain py-1"
+                    className="mb-3 flex shrink-0 flex-wrap gap-2 py-1"
                 >
-                    <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="shrink-0 cursor-pointer"
-                        disabled={
-                            pending ||
-                            !!voice.releaseState ||
-                            voiceRefreshNeeded ||
-                            mode === 'loading' ||
-                            mode === 'unavailable'
-                        }
-                        onClick={() =>
-                            void submit(
-                                'What tables and columns are available?',
-                            )
-                        }
-                    >
-                        What tables and columns are available?
-                    </Button>
+                    {suggestedQuestions.map((question) => (
+                        <Button
+                            key={question}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0 cursor-pointer rounded-full"
+                            disabled={
+                                pending ||
+                                !!voice.releaseState ||
+                                voiceRefreshNeeded ||
+                                mode === 'loading' ||
+                                mode === 'unavailable'
+                            }
+                            onClick={() => void submit(question)}
+                        >
+                            {question}
+                        </Button>
+                    ))}
                 </div>
             )}
             {(voice.dictation || voice.releaseState === 'stopping') && (
@@ -1018,11 +1070,6 @@ export default function App({
                     voiceRefreshNeeded ||
                     snapshot?.attempt?.status === 'running' ||
                     snapshot?.attempt?.status === 'awaiting_clarification'
-                }
-                context={
-                    mode === 'memory'
-                        ? 'Follow-up questions use the displayed conversation. Chats expire and disappear on server restart.'
-                        : 'Each question is independent.'
                 }
                 onMessageChange={setMessage}
                 onSubmit={(event) => {

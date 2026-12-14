@@ -103,7 +103,6 @@ test('prevents duplicate sends while pending and renders an answer', async () =>
     const region = await screen.findByRole('article', { name: 'Answer' })
     expect(within(region).getByText(answer.answer)).toBeVisible()
     expect(region.querySelector('strong, script')).toBeNull()
-    expect(screen.getByRole('note')).toHaveTextContent('Synthetic schema only.')
     expect(input).toHaveAttribute('aria-disabled', 'false')
     expect(
         screen.queryByText('The agent is checking your question.'),
@@ -253,31 +252,27 @@ test('a failed later question preserves completed turns and the draft for retry'
     )
 })
 
-test('deduplicates general data caveats and keeps response warnings on the answer', async () => {
+test('keeps response limitations out of the transcript', async () => {
     const caveat =
         'Results describe only loaded catalog data; empty results do not establish absence from Steam.'
 
-    const warning =
-        'The row limit omitted results; this subset cannot establish a global total.'
+    const warning = 'SQL is outside the supported policy.'
+    const schemaRequired =
+        'Inspect the schema successfully before analytical SQL.'
 
     fetchMock.mockImplementation(() =>
         Promise.resolve(
             Response.json({
                 ...answer,
-                limitations: [caveat, warning],
+                limitations: [caveat, warning, schemaRequired],
             }),
         ),
     )
     const user = userEvent.setup()
     await renderApp()
     edit(screen.getByRole('textbox'), 'What tables and columns are available?')
-    expect(screen.queryByText('About this data')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Ask Lootern' }))
     await screen.findByRole('article', { name: 'Answer' })
-    expect(screen.getByRole('note')).toHaveTextContent(warning)
-    expect(screen.getByText(caveat)).not.toBeVisible()
-    await user.click(screen.getByText('About this data'))
-    expect(screen.getByText(caveat)).toBeVisible()
     edit(
         screen.getByRole('textbox', { name: 'Your question' }),
         'Next question',
@@ -288,8 +283,11 @@ test('deduplicates general data caveats and keeps response warnings on the answe
             2,
         ),
     )
-    expect(screen.getAllByText(caveat)).toHaveLength(1)
-    expect(screen.getAllByRole('note')).toHaveLength(2)
+    expect(screen.queryByText('About this data')).toBeNull()
+    expect(screen.queryByText(caveat)).toBeNull()
+    expect(screen.queryByText(warning)).toBeNull()
+    expect(screen.queryByText(schemaRequired)).toBeNull()
+    expect(screen.queryByRole('note')).toBeNull()
 })
 
 test('starts empty and sends the suggestion once without restoring it after failure or success', async () => {
@@ -426,7 +424,11 @@ test('rejects malformed tool activity instead of showing invented execution stat
 
 async function renderApp() {
     render(<App />)
-    await screen.findByText('Each question is independent.')
+    await waitFor(() =>
+        expect(
+            screen.getByRole('textbox', { name: 'Your question' }),
+        ).toHaveAttribute('contenteditable', 'true'),
+    )
     await waitFor(() =>
         expect(screen.queryByRole('button', { name: 'Working…' })).toBeNull(),
     )

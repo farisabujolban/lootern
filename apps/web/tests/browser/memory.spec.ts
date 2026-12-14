@@ -72,8 +72,49 @@ test('restart loss offers a new chat without replaying the old text', async ({
         data: { mode: 'success', memory: true },
     })
     await page.reload()
-    await page.getByRole('button', { name: 'Start a new chat' }).click()
-    await expect(page.getByRole('button', { name: 'Reset chat' })).toBeVisible()
+
+    const header = page.locator('main > header')
+    const retry = header.getByRole('button', { name: 'Retry connection' })
+    const newChat = header.getByRole('button', { name: 'Start a new chat' })
+    const reset = header.getByRole('button', { name: 'Reset chat' })
+    const notice = page
+        .getByRole('region', { name: 'Conversation' })
+        .getByRole('alert')
+    await expect(notice).toContainText('Chat unavailable')
+    await expect(notice).toContainText(
+        'This conversation is no longer available.',
+    )
+    await expect(header.getByRole('alert')).toHaveCount(0)
+    await expect(
+        page.getByText('This chat may have expired', { exact: false }),
+    ).toHaveCount(0)
+    for (const button of [retry, newChat, reset]) {
+        await expect(button).toHaveAttribute('data-variant', 'chat-ghost')
+    }
+    expect((await retry.boundingBox())!.x).toBeLessThan(
+        (await newChat.boundingBox())!.x,
+    )
+    await expect(retry.locator('[data-symbol="refresh"]')).toBeVisible()
+    await expect(newChat.locator('[data-symbol="add_comment"]')).toBeVisible()
+    await expect(reset.locator('[data-symbol="ink_eraser"]')).toBeVisible()
+
+    const retried = page.waitForResponse(
+        (response) =>
+            response.request().method() === 'GET' &&
+            new URL(response.url()).pathname.startsWith(
+                '/api/conversations/',
+            ) &&
+            response.status() === 404,
+    )
+    await retry.click()
+    await retried
+    await expect(notice).toBeVisible()
+    await newChat.click()
+    await expect(
+        header.getByRole('button', { name: 'Reset chat' }),
+    ).toBeEnabled()
+    await expect(retry).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
     expect(await calls(request)).toEqual([])
     await expect(page.getByRole('article', { name: 'Answer' })).toHaveCount(0)
 })

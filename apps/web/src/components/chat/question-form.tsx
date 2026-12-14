@@ -16,7 +16,6 @@ import {
 type QuestionFormProps = {
     editorRef: RefObject<EditorView | null>
     message: string
-    context?: string
     pending: boolean
     thinkingLevel: ThinkingLevel
     thinkingLevelLocked: boolean
@@ -34,7 +33,6 @@ type QuestionFormProps = {
 export function QuestionForm({
     editorRef,
     message,
-    context = 'Each question is independent.',
     pending,
     thinkingLevel,
     thinkingLevelLocked,
@@ -108,7 +106,6 @@ export function QuestionForm({
                     scrollFade
                     id="message"
                     aria-labelledby="message-label"
-                    aria-describedby="question-context"
                     value={message}
                     placeholder="Ask about Steam games..."
                     maxLength={4000}
@@ -187,12 +184,6 @@ export function QuestionForm({
                     </div>
                 </InputGroupAddon>
             </InputGroup>
-            <p
-                id="question-context"
-                className="mt-2 px-1 text-xs text-muted-foreground"
-            >
-                {context}
-            </p>
         </form>
     )
 }
