@@ -42,3 +42,10 @@ Vite includes the notices in every browser build at
 `/assets/editor-dependencies.txt`. The existing Docker notice copy includes them
 at `/usr/share/licenses/lootern/editor-dependencies.txt`. Image checks require
 the browser notice, worker entry, and WASM binary as well as the runtime notice.
+
+## Chat icons
+
+The chat controls use 20 px [Google Material Symbols Outlined](https://github.com/google/material-design-icons/tree/master/symbols/web) artwork.
+The [MaterialSymbol component](../../apps/web/src/components/ui/material-symbol.tsx) preserves the upstream paths and adapts the SVG wrappers to use the interface colors and sizes.
+The browser build includes the [Apache License 2.0](../../apps/web/public/assets/material-symbols-LICENSE.txt)
+at `/assets/material-symbols-LICENSE.txt`.

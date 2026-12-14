@@ -1593,8 +1593,9 @@ leave the document and selection alone. External edits replace only their change
 range. A successful empty replacement resets history so Undo cannot restore a
 sent question. Failed sends preserve history. The form also checks blank,
 pending, and over-limit values because contenteditable has no native constraint
-validation. The measured composer remains 80 px initially and caps its scroller
-at 144 px, with 12 px vertical and 16 px horizontal padding.
+validation. The composer fits two lines in its initial 68 px typing area and caps
+its scroller at 144 px. The typing area has 12 px top, 4 px bottom, and 16 px
+horizontal padding.
 
 The default plain input checks English through Harper's plaintext parser.
 Code mode installs only an explicitly configured language parser/highlighter and

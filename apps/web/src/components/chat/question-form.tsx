@@ -97,7 +97,8 @@ export function QuestionForm({
             <InputGroup className="rounded-2xl border-panel-border bg-panel">
                 <TextInput
                     onEditor={onEditor}
-                    className="text-base text-question"
+                    className="text-base text-question [--text-input-min-height:68px] [--text-input-padding:12px_16px_4px]"
+                    scrollFade
                     id="message"
                     aria-labelledby="message-label"
                     aria-describedby="question-context"

@@ -25,6 +25,12 @@ import type {
     RequestBody,
 } from './types'
 
+type GrammarSuggestionAction = Action & { label: string }
+
+export type GrammarManagementAction = Action & {
+    kind: 'ignore' | 'dictionary'
+}
+
 type Configuration = Omit<GrammarSettings, 'onEnabledChange'> & {
     parser: 'plaintext' | 'markdown'
     disabled: boolean
@@ -357,48 +363,53 @@ export class HarperController {
             return true
         }
 
-        const actions: Action[] = finding.edits.map((edit) => ({
-            name: edit.insert
-                ? `${edit.from === edit.to ? 'Insert' : 'Replace with'} "${edit.insert}"`
-                : 'Remove',
-            apply: (view, from, to) => {
-                if (!validate(view, from, to)) return
+        const actions: (GrammarSuggestionAction | GrammarManagementAction)[] =
+            finding.edits.map((edit) => ({
+                name: edit.insert
+                    ? `${edit.from === edit.to ? 'Insert' : 'Replace with'} "${edit.insert}"`
+                    : 'Remove',
+                label:
+                    edit.insert.trim() ||
+                    (edit.insert ? 'Insert whitespace' : 'Remove'),
+                apply: (view, from, to) => {
+                    if (!validate(view, from, to)) return
 
-                if (
-                    textLength(
-                        text.slice(0, edit.from) +
-                            edit.insert +
-                            text.slice(edit.to),
-                        this.settings.maxLengthUnit,
-                    ) > this.settings.maxLength
-                ) {
-                    this.report(
-                        'ready',
-                        this.status.count,
-                        'This correction exceeds the character limit.',
-                    )
+                    if (
+                        textLength(
+                            text.slice(0, edit.from) +
+                                edit.insert +
+                                text.slice(edit.to),
+                            this.settings.maxLengthUnit,
+                        ) > this.settings.maxLength
+                    ) {
+                        this.report(
+                            'ready',
+                            this.status.count,
+                            'This correction exceeds the character limit.',
+                        )
 
-                    return
-                }
+                        return
+                    }
 
-                if (!this.allowed(edit.from, edit.to)) {
-                    this.schedule()
+                    if (!this.allowed(edit.from, edit.to)) {
+                        this.schedule()
 
-                    return
-                }
+                        return
+                    }
 
-                view.dispatch({
-                    changes: edit,
-                    annotations: [
-                        isolateHistory.of('full'),
-                        Transaction.userEvent.of('input.correct'),
-                    ],
-                })
-            },
-        }))
+                    view.dispatch({
+                        changes: edit,
+                        annotations: [
+                            isolateHistory.of('full'),
+                            Transaction.userEvent.of('input.correct'),
+                        ],
+                    })
+                },
+            }))
 
         actions.push({
             name: 'Ignore',
+            kind: 'ignore',
             apply: (view, from, to) => {
                 if (validate(view, from, to))
                     void this.mutate({
@@ -416,6 +427,7 @@ export class HarperController {
         ) {
             actions.push({
                 name: 'Add to dictionary',
+                kind: 'dictionary',
                 apply: (view, from, to) => {
                     if (validate(view, from, to))
                         void this.mutate({
