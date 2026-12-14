@@ -128,6 +128,7 @@ export function CompactAdaptiveSlider({
                     onChange={(event) => {
                         const next =
                             thinkingLevels[event.currentTarget.valueAsNumber]
+
                         if (next) onLevelChange(next)
                     }}
                     className="peer absolute inset-0 z-40 m-0 h-7 w-full cursor-pointer appearance-none opacity-0 [&::-moz-range-thumb]:size-7 [&::-moz-range-thumb]:border-0 [&::-webkit-slider-thumb]:size-7 [&::-webkit-slider-thumb]:appearance-none"

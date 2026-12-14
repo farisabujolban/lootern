@@ -20,19 +20,23 @@ test('initial page shows two suggestions and makes no chat request', async ({
     const field = page.getByRole('textbox', { name: 'Your question' })
     await expectDraft(field, '')
     await expect(field.getByText('Ask Lootern', { exact: true })).toBeVisible()
+
     const prompt = page.getByRole('heading', {
         name: 'Ask anything about Steam games',
     })
+
     await expect(prompt).toBeInViewport({ ratio: 1 })
     const wordmark = page.getByRole('link', { name: 'lootern.' })
     await expect(wordmark).toBeVisible()
     await expect(page.locator('main > header')).toHaveCount(0)
+
     const [logoBox, promptBox, emptyBox, threadBox] = await Promise.all([
         wordmark.boundingBox(),
         prompt.boundingBox(),
         prompt.locator('..').boundingBox(),
         page.locator('[data-slot="message-scroller"]').boundingBox(),
     ])
+
     if (!logoBox || !promptBox || !emptyBox || !threadBox)
         throw new Error('Expected a visible empty chat')
     expect(threadBox.y).toBe(0)
@@ -58,6 +62,7 @@ test('initial page shows two suggestions and makes no chat request', async ({
     ).toHaveCount(0)
     const suggestions = page.getByRole('group', { name: 'Suggested questions' })
     await expect(suggestions.getByRole('button')).toHaveCount(2)
+
     for (const question of [initialQuestion, genreQuestion]) {
         const suggestion = suggestions.getByRole('button', { name: question })
         await expect(suggestion).toBeInViewport({ ratio: 1 })
@@ -69,6 +74,7 @@ test('initial page shows two suggestions and makes no chat request', async ({
             ),
         ).toBe(true)
     }
+
     await scan(page, info, 'initial')
     expect(await calls(request)).toEqual([])
 })
@@ -96,9 +102,11 @@ for (const question of [
         await expect(page.getByRole('article', { name: 'Answer' })).toHaveText(
             renderedAnswer,
         )
+
         const responseBox = await page
             .getByRole('article', { name: 'Answer' })
             .boundingBox()
+
         const inputBox = await field.boundingBox()
         expect(responseBox).not.toBeNull()
         expect(inputBox).not.toBeNull()
@@ -427,14 +435,17 @@ test('scrolls the thread without moving the composer off screen', async ({
         name: 'Conversation',
         exact: true,
     })
+
     const scrollGutter = await viewport.evaluate((element) => {
         const rightEdge =
             element.getBoundingClientRect().left +
             element.clientLeft +
             element.clientWidth
+
         const messages = element.querySelectorAll(
             '[data-slot="message-scroller-item"]',
         )
+
         return (
             rightEdge -
             Math.max(
@@ -445,6 +456,7 @@ test('scrolls the thread without moving the composer off screen', async ({
             )
         )
     })
+
     expect(scrollGutter).toBeGreaterThanOrEqual(20)
 
     await viewport.focus()
@@ -498,6 +510,7 @@ test('the conversation map clears the top fade and follows a touch drag', async 
     async function questionInset(index: number) {
         return viewport.evaluate((element, index) => {
             const question = element.querySelectorAll('[data-map-turn]')[index]
+
             return (
                 question.getBoundingClientRect().top -
                 element.getBoundingClientRect().top
@@ -627,23 +640,30 @@ test('model selector changes Gemini thinking, resets to Low, and supports keyboa
             selector.boundingBox(),
             panel.boundingBox(),
         ])
+
         if (!button || !popup)
             throw new Error('Expected the open model selector')
+
         return {
             anchor: Math.round(button.x + button.width),
             panel: Math.round(popup.x + popup.width),
         }
     }
+
     const selectorWidth = async (level: string) => {
         const button = await selector.boundingBox()
+
         const label = await selector
             .getByText(level, { exact: true })
             .boundingBox()
+
         if (!button || !label)
             throw new Error('Expected the expanded model selector')
         expect(button.x + button.width - label.x - label.width).toBeCloseTo(6)
+
         return button.width
     }
+
     const initial = await horizontalEdges()
     const lowWidth = await selectorWidth('Low')
     expect(initial.panel).toBe(initial.anchor)
@@ -680,6 +700,7 @@ test('model selector changes Gemini thinking, resets to Low, and supports keyboa
     )
     expect(await selectorWidth('Low')).toBe(lowWidth)
     await slider.press('End')
+
     for (const control of [selector, panel]) {
         await expect(control.locator('img')).toBeVisible()
         await expect
@@ -694,6 +715,7 @@ test('model selector changes Gemini thinking, resets to Low, and supports keyboa
             )
             .toBeGreaterThan(0)
     }
+
     await scan(page, info, 'model-selector')
     await page.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
@@ -704,10 +726,12 @@ test('model selector changes Gemini thinking, resets to Low, and supports keyboa
     await expect(panel).toHaveCount(0)
     await expect(selector).toBeFocused()
     expect(await calls(request)).toEqual([])
+
     const sent = page.waitForRequest(
         (request) =>
             request.url().endsWith('/api/chat') && request.method() === 'POST',
     )
+
     await page.getByRole('button', { name: initialQuestion }).click()
     expect((await sent).postData()).toContain('"thinking_level":"high"')
     await expect(page.getByText(renderedAnswer, { exact: true })).toBeVisible()
@@ -719,9 +743,11 @@ test('model selector collapses to a single brain icon when its row runs out of r
 }) => {
     await page.setViewportSize({ width: 420, height: 812 })
     await page.goto('/')
+
     const selector = page.getByRole('button', {
         name: 'Model: Gemini 3.5 Flash-Lite · Low',
     })
+
     const modelName = selector.getByText('Gemini 3.5 Flash-Lite')
     const brain = selector.locator('[data-symbol="neurology"]')
     const grammar = page.locator('[data-grammar-controls]')
@@ -767,24 +793,31 @@ test('composer and model selector space shrink continuously as the viewport narr
     await expect(fullLabel).toBeVisible()
 
     const initial = await composer.boundingBox()
+
     if (!initial) throw new Error('Expected a visible composer')
 
     let previousClearance = Infinity
+
     for (const width of [
         1280, 827, 826, 825, 520, 501, 500, 499, 361, 360, 359, 320,
     ]) {
         await page.setViewportSize({ width, height: 812 })
         const bounds = await composer.boundingBox()
+
         if (!bounds) throw new Error('Expected a visible composer')
+
         const clearance = await fullLabel.evaluate((name) => {
             const label = name.parentElement
             const slot = name.closest('button')?.parentElement
+
             if (!label || !slot) throw new Error('Expected the model selector')
+
             return (
                 slot.getBoundingClientRect().width -
                 label.getBoundingClientRect().width
             )
         })
+
         const expectedGutter = Math.max(16, (width - 794) / 2)
         expect(bounds.x, `left gutter at ${width}px`).toBe(expectedGutter)
         expect(

@@ -6,6 +6,7 @@ export const thinkingLevels = [
     'medium',
     'high',
 ] as const satisfies readonly ThinkingLevel[]
+
 export const defaultThinkingLevel: ThinkingLevel = 'low'
 
 export const thinkingLevelLabels: Record<ThinkingLevel, string> = {

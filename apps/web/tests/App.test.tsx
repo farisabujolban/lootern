@@ -257,6 +257,7 @@ test('keeps response limitations out of the transcript', async () => {
         'Results describe only loaded catalog data; empty results do not establish absence from Steam.'
 
     const warning = 'SQL is outside the supported policy.'
+
     const schemaRequired =
         'Inspect the schema successfully before analytical SQL.'
 

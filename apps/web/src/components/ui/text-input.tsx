@@ -25,7 +25,10 @@ import {
 } from '@/lib/editor/input-extensions'
 import type { InputMode, LengthUnit } from '@/lib/editor/input-extensions'
 import { HarperController } from '@/lib/grammar/harper-extension'
-import type { GrammarManagementAction } from '@/lib/grammar/harper-extension'
+import type {
+    GrammarManagementAction,
+    GrammarSuggestionAction,
+} from '@/lib/grammar/harper-extension'
 import type { GrammarSettings, GrammarStatus } from '@/lib/grammar/types'
 
 type TextInputProps = {
@@ -588,6 +591,7 @@ export function TextInput(props: TextInputProps) {
                                             onAction={(action) => {
                                                 const view =
                                                     instance.current?.view
+
                                                 if (view)
                                                     action.apply(view, from, to)
                                                 reviewPanel.current?.focus()
@@ -637,6 +641,10 @@ function isManagementAction(action: Action): action is GrammarManagementAction {
     )
 }
 
+function isSuggestionAction(action: Action): action is GrammarSuggestionAction {
+    return 'kind' in action && action.kind === 'suggestion'
+}
+
 function GrammarReviewItem({
     diagnostic,
     disabled,
@@ -662,10 +670,7 @@ function GrammarReviewItem({
                             disabled={disabled}
                             onClick={() => onAction(action)}
                         >
-                            {'label' in action &&
-                            typeof action.label === 'string'
-                                ? action.label
-                                : action.name}
+                            {isSuggestionAction(action) ? action.label : action.name}
                         </button>
                     ))}
                 </div>

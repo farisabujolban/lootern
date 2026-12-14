@@ -67,11 +67,14 @@ export function QuestionForm({
     const sendDisabled = sendBlocked || !message.trim() || message.length > 4000
     const releaseState = handsFree?.releaseState
     const voiceActive = handsFree?.active
+
     const voiceAction =
         handsFree && (voiceActive || releaseState || (!message && !pending))
             ? handsFree
             : undefined
+
     const showActionText = !!releaseState || (pending && !voiceActive)
+
     const actionLabel = voiceActive
         ? 'Stop voice'
         : releaseState === 'failed'

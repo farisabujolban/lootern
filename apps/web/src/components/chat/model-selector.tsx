@@ -23,6 +23,7 @@ export function ModelSelector({
     const label = thinkingLevelLabels[level]
     const slotRef = useRef<HTMLDivElement>(null)
     const fullLabelRef = useRef<HTMLSpanElement>(null)
+
     const [compact, setCompact] = useState(
         () => typeof ResizeObserver !== 'undefined',
     )
@@ -30,6 +31,7 @@ export function ModelSelector({
     useEffect(() => {
         const slot = slotRef.current
         const fullLabel = fullLabelRef.current
+
         if (!slot || !fullLabel || typeof ResizeObserver === 'undefined') return
 
         const resize = new ResizeObserver(() => {
@@ -37,8 +39,10 @@ export function ModelSelector({
             const required = fullLabel.getBoundingClientRect().width
             setCompact(available < required + minimumClearance)
         })
+
         resize.observe(slot)
         resize.observe(fullLabel)
+
         return () => resize.disconnect()
     }, [])
 

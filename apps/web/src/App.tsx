@@ -80,8 +80,10 @@ export default function App({
     showResetChatButton?: boolean
 }) {
     const [message, setMessage] = useState('')
+
     const [thinkingLevel, setThinkingLevel] =
         useState<ThinkingLevel>(defaultThinkingLevel)
+
     const conversationViewport = useRef<HTMLDivElement>(null)
     const editorRef = useRef<EditorView>(null)
     const [turns, setTurns] = useState<Turn[]>([])
@@ -110,6 +112,7 @@ export default function App({
         submission.current = next
         setThinkingLevelLocked(!!next)
     }
+
     // Releasing a transport identity must not give an older attempt ownership
     // of the current draft. Terminal snapshots may also be applied repeatedly.
     const draftOwner = useRef<string | undefined>(undefined)
@@ -733,6 +736,7 @@ export default function App({
     }
 
     const emptyThread = turns.length === 0 && activeQuestion === null
+
     const resetButtonVisible =
         showResetChatButton && (mode === 'memory' || mode === 'unavailable')
 

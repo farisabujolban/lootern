@@ -44,6 +44,7 @@ export function ConversationMap({
     side?: 'left' | 'right'
 }) {
     const railRef = useRef<HTMLElement>(null)
+
     const touch = useRef<{ pointerId: number; selectedId?: string } | null>(
         null,
     )
@@ -100,9 +101,11 @@ export function ConversationMap({
         if (gesture?.pointerId !== event.pointerId || !onSelect) return
 
         const ticks = Array.from(event.currentTarget.querySelectorAll(TICK))
+
         const index = ticks.findIndex(
             (tick) => event.clientY <= tick.getBoundingClientRect().bottom,
         )
+
         const entry = entries[index === -1 ? ticks.length - 1 : index]
 
         if (!entry || entry.id === gesture.selectedId) return
@@ -139,6 +142,7 @@ export function ConversationMap({
             }}
             onPointerMove={(event) => {
                 onPointerMove?.(event)
+
                 if (!event.defaultPrevented) selectTouchTick(event)
             }}
             onLostPointerCapture={(event) => {

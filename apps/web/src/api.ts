@@ -311,6 +311,7 @@ export async function sendMessage(
 ): Promise<ChatResponse | ClarificationResponse> {
     const level = pending?.thinking_level ?? thinkingLevel
     const thinking = level && level !== 'low' ? { thinking_level: level } : {}
+
     const body: ChatRequest =
         handle && pending
             ? {

@@ -87,9 +87,11 @@ test('restart loss offers a new chat without replaying the old text', async ({
     const retry = header.getByRole('button', { name: 'Retry connection' })
     const newChat = header.getByRole('button', { name: 'Start a new chat' })
     const reset = header.getByRole('button', { name: 'Reset chat' })
+
     const notice = page
         .getByRole('region', { name: 'Conversation' })
         .getByRole('alert')
+
     await expect(notice).toContainText('Chat unavailable')
     await expect(notice).toContainText(
         'This conversation is no longer available.',
@@ -98,9 +100,11 @@ test('restart loss offers a new chat without replaying the old text', async ({
     await expect(
         page.getByText('This chat may have expired', { exact: false }),
     ).toHaveCount(0)
+
     for (const button of [retry, newChat, reset]) {
         await expect(button).toHaveAttribute('data-variant', 'chat-ghost')
     }
+
     expect((await retry.boundingBox())!.x).toBeLessThan(
         (await newChat.boundingBox())!.x,
     )
@@ -116,6 +120,7 @@ test('restart loss offers a new chat without replaying the old text', async ({
             ) &&
             response.status() === 404,
     )
+
     await retry.click()
     await retried
     await expect(notice).toBeVisible()

@@ -25,7 +25,10 @@ import type {
     RequestBody,
 } from './types'
 
-type GrammarSuggestionAction = Action & { label: string }
+export type GrammarSuggestionAction = Action & {
+    kind: 'suggestion'
+    label: string
+}
 
 export type GrammarManagementAction = Action & {
     kind: 'ignore' | 'dictionary'
@@ -365,6 +368,7 @@ export class HarperController {
 
         const actions: (GrammarSuggestionAction | GrammarManagementAction)[] =
             finding.edits.map((edit) => ({
+                kind: 'suggestion',
                 name: edit.insert
                     ? `${edit.from === edit.to ? 'Insert' : 'Replace with'} "${edit.insert}"`
                     : 'Remove',

@@ -29,14 +29,17 @@ test('real worker checks English with emoji offsets, corrects once, and supports
     await expect(review).toBeVisible({ timeout: 15_000 })
     await expect(review.locator('[data-symbol="spellcheck"]')).toBeVisible()
     const model = page.getByRole('button', { name: /^Model:/ })
+
     const [reviewBox, modelBox] = await Promise.all([
         review.boundingBox(),
         model.boundingBox(),
     ])
+
     expect(reviewBox!.y).toBeCloseTo(modelBox!.y)
     expect(modelBox!.x).toBeGreaterThanOrEqual(reviewBox!.x + reviewBox!.width)
 
     const panel = page.getByRole('region', { name: 'Grammar review' })
+
     const toggleReview = () =>
         info.project.name === 'narrow' ? review.tap() : review.click()
 
@@ -58,10 +61,12 @@ test('real worker checks English with emoji offsets, corrects once, and supports
     ).toHaveCSS('border-radius', '50%')
     const suggestions = panel.locator('[data-grammar-actions="suggestions"]')
     const management = panel.locator('[data-grammar-actions="management"]')
+
     const correction = suggestions.getByRole('button', {
         name: 'sentence',
         exact: true,
     })
+
     await expect(correction).toBeVisible()
     await expect(
         management.getByRole('button', { name: 'Ignore' }),
@@ -199,6 +204,7 @@ test('matches composer height caps and UTF-16 paste limits, including replacemen
     expect((await scroller.boundingBox())?.height).toBe(94)
     await field.fill('line\n'.repeat(30))
     expect((await scroller.boundingBox())?.height).toBe(144)
+
     const fade = (edge: 't' | 'b') =>
         scroller.evaluate(
             (element, side) =>
@@ -207,6 +213,7 @@ test('matches composer height caps and UTF-16 paste limits, including replacemen
                 ),
             edge,
         )
+
     await scroller.evaluate((element) => {
         element.scrollTop = 0
     })
