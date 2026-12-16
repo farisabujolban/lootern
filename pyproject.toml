@@ -32,7 +32,7 @@ analysis = [
     "numpy>=2.2.6",
 ]
 prompt-guard = [
-    "protobuf==7.36.2",
+    "protobuf==7.37.0",
     "sentencepiece==0.2.3",
     "torch==2.14.1",
     "transformers==5.20.2",
